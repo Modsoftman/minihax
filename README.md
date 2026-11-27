@@ -16,7 +16,10 @@ is involved.
 dotnet run --project src/minihax.GUI
 ```
 
-Or open the folder in VS Code and press **F5**. Set `MINIHAX_MODEL` to use a model other than
+Or open the folder in VS Code, pick **Debug minihax GUI** in Run and Debug, and press **F5**.
+For the command line instead, run `dotnet run --project src/minihax.CLI` (or pick **Debug
+minihax CLI**, which runs in the integrated terminal) and type `/help`. It appends its log to
+`minihax.log` in the working directory. Set `MINIHAX_MODEL` to use a model other than
 `gpt-6-luna`. When minihax says the login has expired, run `codex` to refresh it.
 
 ## Use it

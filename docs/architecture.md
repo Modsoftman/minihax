@@ -1,16 +1,17 @@
 # How minihax works
 
-minihax is a Windows desktop app that runs one agent loop against one model endpoint, with
-one read-only tool. This document explains how the pieces fit together, how they map to hax,
+minihax is a Windows desktop app, with a minimal command-line twin, that runs one agent loop
+against one model endpoint, with one read-only tool. This document explains how the pieces fit together, how they map to hax,
 and how to work on the code. The README covers setup.
 
 ## Projects and files
 
-`minihax.slnx` at the top level holds three projects:
+`minihax.slnx` at the top level holds four projects:
 
 | Project | Target | Holds | References |
 |---|---|---|---|
 | `src/minihax.Agent/` | `net10.0` class library | `Agent.cs` | nothing beyond .NET |
+| `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
 | `tests/minihax.Tests/` | `net10.0` xUnit tests | the tests | `minihax.Agent` |
 
@@ -18,13 +19,15 @@ and how to work on the code. The README covers setup.
 |---|---|
 | `Agent.cs` | The agent: system prompt, tools, context and the loop. No UI code. |
 | `MainForm.cs` | The window: transcript, prompt box, internal log. No agent logic. |
-| `Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
+| `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
+| `minihax.CLI/Program.cs` | The command line: prompt loop, `/` commands, log file. No agent logic. |
 
-The split between the agent and the window is the main design rule, and the projects enforce
-it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any other
-Windows-only API. `Agent` reports everything it does through a single callback,
+The split between the agent and its front ends is the main design rule, and the projects
+enforce it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any
+other Windows-only API. `Agent` reports everything it does through a single callback,
 `Action<string, string> log`, which takes a one-line summary and the full detail (or null).
-`MainForm` passes its own `Log` method as that callback, and the tests pass one of their own.
+`MainForm` passes its own `Log` method as that callback, the CLI passes one that appends to
+`minihax.log`, and the tests pass one of their own.
 
 ```
  ┌─────────────────────────── MainForm (UI thread) ───────────────────────────┐
@@ -165,6 +168,25 @@ scrolls to the bottom.
 - `OnNavigationStarting` cancels navigation to `http://` and `https://` links and opens them in
   the default browser, so a clicked link doesn't replace the transcript.
 
+## The command line
+
+`minihax.CLI` is the same agent with the window taken away. `Main` creates the `Agent` (steps
+1 and 2; if that throws, it prints the error and exits with code 1), then reads one line at a
+time. A line that does not start with `/` goes to `agent.Ask()`, and the answer is printed as
+raw Markdown. There is no window to keep responsive, so `Ask()` simply runs on the main thread.
+End of input (Ctrl+Z then Enter) quits. The commands are:
+
+| Command | Effect |
+|---|---|
+| `/help` | Lists the commands. |
+| `/clear` | Calls `agent.Clear()`, like the window's **Clear**. |
+| `/exit` | Quits. |
+
+Any other `/` line prints "Unknown command". The log callback appends each entry to
+`minihax.log` in the working directory: an `HH:mm:ss` time and the summary on one line, the
+detail (if any) indented four spaces below it, then a blank line. The file is never truncated,
+and each run starts with a dated `--- minihax CLI started ... ---` line. `.gitignore` lists it.
+
 ## Credentials and the endpoint
 
 minihax has no API key. It reads `access_token` and `account_id` from
@@ -214,14 +236,23 @@ hax has all of these.
 
 ### Build and debug
 
-From the top-level folder, `dotnet build` builds both projects and
-`dotnet run --project src/minihax.GUI` starts the app. A running copy locks
-`src\minihax.GUI\bin\Debug\net10.0-windows\minihax.dll`, so stop it before you rebuild.
+From the top-level folder, `dotnet build` builds every project,
+`dotnet run --project src/minihax.GUI` starts the app, and `dotnet run --project src/minihax.CLI`
+starts the command line. A running copy of either locks its files in `bin\Debug`, so stop it
+before you rebuild.
 
-In VS Code with the C# extension (`ms-dotnettools.csharp`), **F5** builds and starts the app
-under the debugger (`.vscode/launch.json` and `.vscode/tasks.json`). Build errors appear in the
-Problems panel, and the app does not start. Breakpoints in `Agent.Ask` stop on the background
-thread that runs the loop. Useful locals there:
+In VS Code with the C# extension (`ms-dotnettools.csharp`), pick a configuration in **Run and
+Debug** (`.vscode/launch.json`), then press **F5**. Both build the whole solution first, with the
+`build minihax` task in `.vscode/tasks.json`, and start in the repository root.
+
+- **Debug minihax GUI** starts the window.
+- **Debug minihax CLI** starts the command line in VS Code's integrated terminal, where you type
+  prompts and commands. It cannot use the Debug Console, which does not pass input to
+  `Console.ReadLine`. Its log goes to `minihax.log` in the repository root.
+
+Build errors appear in the Problems panel, and the program does not start. Breakpoints in
+`Agent.Ask` stop on the thread that runs the loop: a background thread in the window, the main
+thread in the CLI. Useful locals there:
 
 - `requestBody`: the exact JSON sent;
 - `responseBody`: the raw stream received;

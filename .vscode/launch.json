@@ -2,13 +2,23 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Debug minihax",
+            "name": "Debug minihax GUI",
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build minihax",
             "program": "${workspaceFolder}/src/minihax.GUI/bin/Debug/net10.0-windows/minihax.dll",
             "cwd": "${workspaceFolder}",
             "console": "internalConsole",
+            "stopAtEntry": false
+        },
+        {
+            "name": "Debug minihax CLI",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build minihax",
+            "program": "${workspaceFolder}/src/minihax.CLI/bin/Debug/net10.0/minihax-cli.dll",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
             "stopAtEntry": false
         }
     ]

@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/minihax.Agent/minihax.Agent.csproj" />
+  <Project Path="src/minihax.CLI/minihax.CLI.csproj" />
   <Project Path="src/minihax.GUI/minihax.GUI.csproj" />
   <Project Path="tests/minihax.Tests/minihax.Tests.csproj" />
 </Solution>
