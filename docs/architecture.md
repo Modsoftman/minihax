@@ -368,7 +368,9 @@ and the total tokens the API reported for the last turn and for the whole conver
 setting at minihax's default says so, and an effort minihax had to leave out says why.
 
 **File > Exit** closes the window. **View > Internal Log** (Ctrl+L) and **View > Context**
-(Ctrl+K) are check boxes that show and hide those columns; both start checked.
+(Ctrl+K) are check boxes that show and hide those columns; both start checked. **View > Clear
+Internal Log** (Ctrl+Shift+L) empties the log and the Selected entry box. It clears only the
+window's copy: the agent, its context and the conversation are unchanged.
 
 The **Model** menu has four items:
 
@@ -401,8 +403,14 @@ takes the focus when clicked and then draws its splitter hatched, so `PreviewSpl
 cannot be selected.
 
 The log list draws its own entries (`OnDrawLogEntry`), so the time is grey and the summary
-black. An owner-drawn list box cannot measure its items, so `Log` sets `HorizontalExtent` to
-the widest entry for the sideways scroll bar.
+black. A summary too long for the column wraps onto more lines, breaking only between words.
+The time is not repeated: the extra lines are indented to start under the summary's first
+word. Entries therefore differ in height, so the list is `OwnerDrawVariable` and
+`OnMeasureLogEntry` gives each its height when it is added (at most 255 pixels, the list
+box's limit; anything below that is cut off). A list box measures an entry only once, so
+when the column's width changes `RewrapLog` takes the entries out and adds them again. A
+single word wider than the column, such as a long path, is kept whole, and
+`OnMeasureLogEntry` sets `HorizontalExtent` so the sideways scroll bar reaches it.
 
 ### The context panel
 
@@ -684,7 +692,9 @@ so together they show the pieces still fit.
   wait for the agent and the model list, type a prompt, press **Send**, and find the answer in the WebView2
   transcript and the steps in the internal log. It then sends `/clear` and checks that the
   transcript starts again without a request to the model. It also checks that the context
-  panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`. Each page's WebView2 control
+  panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`.
+  Last, it chooses **View > Clear Internal Log** and checks that the log empties and then
+  takes the next entry. Each page's WebView2 control
   has a `Name` (`transcript` or `context`), which UI Automation reports as its automation id,
   so the test looks for text in one page at a time. A window opens briefly, so it needs
   a desktop session. At the end, whether the test passed or failed, it saves a picture of the window to

@@ -184,6 +184,14 @@ public class SmokeTests
                 "The context is empty. A prompt adds the first item."));
             Assert.Null(PageText(window, "context", "Say hello"));
             Assert.Single(t.Server.Requests);
+
+            // View > Clear Internal Log empties the log, and later entries still arrive.
+            ChooseMenuItem(window, "View", "Clear Internal Log");
+            WaitFor("the log to empty",
+                    () => LogEntry(window, "Context cleared") == null ? window : null);
+            Send(window, "/clear");
+            WaitFor("the next entry", () => LogEntry(window, "Context cleared"));
+            Assert.Null(LogEntry(window, "2. Tools defined"));
         } finally {
             gui.Refresh();
             if(!gui.HasExited && gui.MainWindowHandle != IntPtr.Zero) {
@@ -247,6 +255,20 @@ public class SmokeTests
         ((ValuePattern)promptBox.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
         AutomationElement send = SendButton(window);
         ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
+
+    // Opens one of the window's menus and chooses an item from it, as clicks would.
+    static void ChooseMenuItem(AutomationElement window, string menuName, string itemName)
+    {
+        AutomationElement menu = window.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+            new PropertyCondition(AutomationElement.NameProperty, menuName)));
+        ((ExpandCollapsePattern)menu.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        AutomationElement item = WaitFor(itemName, () => menu.FindFirst(TreeScope.Descendants,
+            new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+                new PropertyCondition(AutomationElement.NameProperty, itemName))));
+        ((InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
     }
 
     // The Send button. It is disabled while a turn runs or the model list is being fetched.

@@ -4,12 +4,13 @@
 //
 // - Conversation: each prompt in a box, then the answer rendered from Markdown. Below it is
 //   the prompt box, which also takes the / commands in Commands.cs.
-// - Internal log: the agent's log. Click an entry to see its full detail below it, such as
-//   the exact request JSON or the raw server-sent events of a response.
+// - Internal log: the agent's log, each entry wrapped to the column's width. Click an entry to
+//   see its full detail below it, such as the exact request JSON or the raw server-sent events
+//   of a response.
 // - Context: everything the model receives, item by item, colored by who wrote it: the user,
 //   the scaffold (minihax itself) or the model.
 //
-// The View menu shows and hides the last two. The Model menu chooses the model, its reasoning
+// The View menu shows and hides the last two, and clears the log. The Model menu chooses the model, its reasoning
 // effort and its reasoning summary, and the status bar at the bottom shows them with the token
 // totals. None of the agent's logic is here; see Agent.cs.
 
@@ -134,6 +135,9 @@ class MainForm : Form
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.K,
     };
+    readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
+        ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
+    };
     // The Model menu. The three choice lists are filled in each time they open, from the
     // agent's current settings and model catalog, so they are never out of date.
     readonly ToolStripMenuItem modelMenu = new ToolStripMenuItem("&Model") { Enabled = false };
@@ -173,7 +177,7 @@ class MainForm : Form
         IntegralHeight = false,
         HorizontalScrollbar = true,
         BorderStyle = BorderStyle.None,
-        DrawMode = DrawMode.OwnerDrawFixed,
+        DrawMode = DrawMode.OwnerDrawVariable, // entries wrap, so their heights differ
         Font = new Font("Consolas", 9.5f),
     };
     readonly TextBox logDetail = new TextBox {
@@ -200,6 +204,8 @@ class MainForm : Form
 
     // logDetails[i] is the full detail of logList.Items[i].
     readonly List<string> logDetails = new List<string>();
+    int logWrapWidth;   // the width the log entries were last wrapped to
+    bool rewrappingLog; // true while RewrapLog adds the entries again
     readonly StringBuilder transcriptHtml = new StringBuilder();
     Agent agent;
     bool busy;                 // true while a turn runs or the model list is being fetched
@@ -252,11 +258,14 @@ class MainForm : Form
             split.SplitterWidth = 8;
         }
 
-        // The menu: File > Exit, and View with a check box for each column that can be hidden.
+        // The menu: File > Exit, and View with a check box for each column that can be hidden
+        // and an item that clears the log.
         var exitItem = new ToolStripMenuItem("E&xit") { ShortcutKeyDisplayString = "Alt+F4" };
         exitItem.Click += (sender, e) => Close();
         menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
-        menu.Items.Add(new ToolStripMenuItem("&View", null, logMenuItem, contextMenuItem));
+        menu.Items.Add(new ToolStripMenuItem("&View", null,
+            logMenuItem, contextMenuItem, new ToolStripSeparator(), clearLogItem));
+        clearLogItem.Click += (sender, e) => ClearLog();
         // A placeholder in each list, so it shows its arrow before it is first opened.
         foreach(ToolStripMenuItem list in new[] { selectModelItem, effortItem, summaryItem }) {
             list.DropDownItems.Add("(none)");
@@ -287,8 +296,9 @@ class MainForm : Form
         sendButton.EnabledChanged += (sender, e) =>
             sendButton.BackColor = sendButton.Enabled ? Accent : AccentDisabled;
         sendButton.Click += OnSend;
-        logList.ItemHeight = logList.Font.Height + 6;
+        logList.MeasureItem += OnMeasureLogEntry;
         logList.DrawItem += OnDrawLogEntry;
+        logList.Resize += (sender, e) => RewrapLog();
         logList.SelectedIndexChanged += OnLogSelected;
         logMenuItem.CheckedChanged += (sender, e) =>
             conversationSplit.Panel2Collapsed = !logMenuItem.Checked;
@@ -659,15 +669,63 @@ class MainForm : Form
         }
         string entry = $"{DateTime.Now:HH:mm:ss}  {summary}";
         logDetails.Add(detail);
-        logList.Items.Add(entry);
-        // An owner-drawn list box cannot measure its items, so it is told how wide the
-        // widest one is to know how far to scroll sideways.
-        int width = TextRenderer.MeasureText(entry, logList.Font).Width + 16;
-        logList.HorizontalExtent = Math.Max(logList.HorizontalExtent, width);
+        logList.Items.Add(entry); // OnMeasureLogEntry wraps it
         logList.TopIndex = logList.Items.Count - 1;
     }
 
-    // Draws one log entry: the time in grey, then the summary, on a highlight if selected.
+    // How log entries are measured and drawn. NoPadding makes a measured width exactly what
+    // is drawn, so the wrapped lines fit.
+    const TextFormatFlags LogTextFlags =
+        TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+
+    // Where a log entry's summary starts, after the margin and the time. The lines it wraps
+    // onto start here too, so they line up under the first one rather than under the time.
+    int LogIndent => 8 + MeasureLogText("00:00:00  ");
+
+    // How wide a summary's lines may be: the list less the indent, a right margin and room
+    // for the vertical scroll bar. It uses the list's whole width, not the part inside the
+    // scroll bar, so that the scroll bar coming and going does not wrap everything again.
+    int LogLineWidth =>
+        Math.Max(1, logList.Width - SystemInformation.VerticalScrollBarWidth - LogIndent - 8);
+
+    int MeasureLogText(string text)
+    {
+        return TextRenderer.MeasureText(text, logList.Font, Size.Empty, LogTextFlags).Width;
+    }
+
+    // Splits a summary into lines no wider than width, breaking only between words. A word
+    // too wide for a line of its own is kept whole, and the sideways scroll bar reaches it.
+    List<string> WrapLogText(string text, int width)
+    {
+        var lines = new List<string>();
+        string line = null;
+        foreach(string word in text.Split(' ')) {
+            string longer = line == null ? word : $"{line} {word}";
+            if(line != null && MeasureLogText(longer) > width) {
+                lines.Add(line);
+                line = word;
+            } else {
+                line = longer;
+            }
+        }
+        lines.Add(line);
+        return lines;
+    }
+
+    // Gives a log entry the height of its wrapped lines. If one of its words is too wide for
+    // the column, the sideways scroll range is widened to reach it.
+    void OnMeasureLogEntry(object sender, MeasureItemEventArgs e)
+    {
+        string summary = ((string)logList.Items[e.Index]).Substring(10);
+        List<string> lines = WrapLogText(summary, LogLineWidth);
+        // A list box entry can be at most 255 pixels high, so a very long one is cut off.
+        e.ItemHeight = Math.Min(255, lines.Count * logList.Font.Height + 6);
+        int width = LogIndent + lines.Max(MeasureLogText) + 8;
+        logList.HorizontalExtent = Math.Max(logList.HorizontalExtent, width);
+    }
+
+    // Draws one log entry: the time in grey, then the summary on as many lines as it needs,
+    // on a highlight if selected.
     void OnDrawLogEntry(object sender, DrawItemEventArgs e)
     {
         if(e.Index < 0) {
@@ -678,19 +736,59 @@ class MainForm : Form
             e.Graphics.FillRectangle(background, e.Bounds);
         }
         string entry = (string)logList.Items[e.Index];
-        string time = entry.Substring(0, 8);
-        string summary = entry.Substring(10);
-        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
-                    TextFormatFlags.SingleLine;
-        var bounds = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width, e.Bounds.Height);
-        TextRenderer.DrawText(e.Graphics, time, logList.Font, bounds, Muted, flags);
-        bounds.X += TextRenderer.MeasureText(time + "  ", logList.Font).Width;
-        TextRenderer.DrawText(e.Graphics, summary, logList.Font, bounds, Ink, flags);
+        int top = e.Bounds.Y + 3;
+        TextRenderer.DrawText(e.Graphics, entry.Substring(0, 8), logList.Font,
+                              new Point(e.Bounds.X + 8, top), Muted, LogTextFlags);
+        foreach(string line in WrapLogText(entry.Substring(10), LogLineWidth)) {
+            if(top + logList.Font.Height > e.Bounds.Bottom) {
+                break; // the rest of an entry taller than 255 pixels
+            }
+            TextRenderer.DrawText(e.Graphics, line, logList.Font,
+                                  new Point(e.Bounds.X + LogIndent, top), Ink, LogTextFlags);
+            top += logList.Font.Height;
+        }
+    }
+
+    // Wraps the log entries again when the column's width changes. A list box measures an
+    // entry only when it is added, so the entries are taken out and added again.
+    void RewrapLog()
+    {
+        if(LogLineWidth == logWrapWidth) {
+            return;
+        }
+        logWrapWidth = LogLineWidth;
+        int selected = logList.SelectedIndex;
+        var entries = new object[logList.Items.Count];
+        logList.Items.CopyTo(entries, 0);
+        rewrappingLog = true;
+        logList.BeginUpdate();
+        logList.Items.Clear();
+        logList.HorizontalExtent = 0;
+        logList.Items.AddRange(entries);
+        logList.SelectedIndex = selected;
+        if(selected < 0) {
+            logList.TopIndex = logList.Items.Count - 1;
+        }
+        logList.EndUpdate();
+        rewrappingLog = false;
+    }
+
+    // View > Clear Internal Log: empties the log and the Selected entry box. Only the window's
+    // copy of the log goes; the agent and its context are unchanged.
+    void ClearLog()
+    {
+        logList.Items.Clear();
+        logDetails.Clear();
+        logList.HorizontalExtent = 0;
+        logDetail.Text = "";
     }
 
     // Shows the full detail of the log entry just selected.
     void OnLogSelected(object sender, EventArgs e)
     {
+        if(rewrappingLog) {
+            return; // the same entry is selected again, or none, as before
+        }
         int i = logList.SelectedIndex;
         string detail = i < 0 ? "" : logDetails[i] ?? "(no more detail for this entry)";
         logDetail.Text = detail.ReplaceLineEndings("\r\n"); // a TextBox needs Windows line endings
