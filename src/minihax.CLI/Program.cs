@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // The minihax command line. It reads a prompt, runs the agent loop and prints the answer as
-// plain Markdown. Lines that start with / are commands; /help lists them. Everything the agent
-// logs is appended to minihax.log in the working directory, the file's version of the window's
-// internal log.
+// plain Markdown. Lines that start with / are commands (Commands.cs); /help lists them.
+// Everything the agent logs is appended to minihax.log in the working directory, the file's
+// version of the window's internal log.
 //
 // None of the agent's logic is here; see Agent.cs.
 
@@ -16,13 +16,6 @@ using System.Text;
 static class Program
 {
     static readonly string LogPath = Path.Combine(Environment.CurrentDirectory, "minihax.log");
-
-    const string Help = """
-        Type a prompt and press Enter to send it. Commands:
-          /help   show this list
-          /clear  forget the conversation
-          /exit   quit
-        """;
 
     // Runs the prompt loop. Returns 1 if the agent cannot be created, for example because
     // there is no codex login, and 0 otherwise.
@@ -54,16 +47,9 @@ static class Program
                 continue;
             }
 
-            if(line == "/exit") {
-                return 0;
-            } else if(line == "/help") {
-                Console.WriteLine(Help);
-            } else if(line == "/clear") {
-                agent.Clear();
-                Console.WriteLine("Conversation cleared.");
-            } else if(line.StartsWith("/")) {
-                Console.WriteLine("Unknown command. Type /help.");
-            } else {
+            // Lines that start with / are commands for minihax, not prompts (see Commands.cs).
+            CommandResult command = Commands.Run(agent, line);
+            if(command == null) {
                 // There is no window to keep responsive, so the loop simply runs on this
                 // thread and the prompt returns when the answer is complete.
                 Console.WriteLine("Working...");
@@ -73,6 +59,10 @@ static class Program
                     ShowError(ex);
                 }
                 Console.WriteLine();
+            } else if(command.Exit) {
+                return 0;
+            } else {
+                Console.WriteLine(command.Reply);
             }
         }
     }

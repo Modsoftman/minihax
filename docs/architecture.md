@@ -10,7 +10,7 @@ and how to work on the code. The README covers setup.
 
 | Project | Target | Holds | References |
 |---|---|---|---|
-| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs` | nothing beyond .NET |
+| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `Commands.cs` | nothing beyond .NET |
 | `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
 | `tests/minihax.Tests/` | `net10.0` xUnit tests | the agent loop tests | `minihax.Agent` |
@@ -19,9 +19,10 @@ and how to work on the code. The README covers setup.
 | File | Role |
 |---|---|
 | `Agent.cs` | The agent: system prompt, tools, context and the loop. No UI code. |
+| `Commands.cs` | The `/` commands that both front ends share. No UI code. |
 | `MainForm.cs` | The window: transcript, prompt box, internal log. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
-| `minihax.CLI/Program.cs` | The command line: prompt loop, `/` commands, log file. No agent logic. |
+| `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
 
 The split between the agent and its front ends is the main design rule, and the projects
 enforce it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any
@@ -141,14 +142,14 @@ After one question that needed one file read, `context` holds something like:
 ```
 
 A follow-up question is appended after the last item, and the whole array is sent again. That
-is all chat memory is. **Clear** replaces `context` with an empty array. The system prompt and
+is all chat memory is. `/clear` replaces `context` with an empty array. The system prompt and
 tools stay as they were.
 
 ## Threading
 
 `Ask()` blocks for as long as the model takes, so `MainForm.OnSend` runs it with `Task.Run`
-and awaits the result. While it runs, **Send** and **Clear** are disabled and the transcript
-shows "Working...".
+and awaits the result. While it runs, **Send** is disabled and the transcript shows
+"Working...".
 
 `Log` is called from the background thread. WinForms controls may only be touched on the UI
 thread, so `Log` checks `InvokeRequired` and re-posts itself with `BeginInvoke`. Each log entry
@@ -169,21 +170,53 @@ scrolls to the bottom.
 - `OnNavigationStarting` cancels navigation to `http://` and `https://` links and opens them in
   the default browser, so a clicked link doesn't replace the transcript.
 
+## Commands
+
+Text that starts with `/` is an instruction to minihax itself, not a prompt, and never
+reaches the model. Both front ends trim what was typed and pass it to
+`Commands.Run(agent, text)` before anything else. It returns null for text that does not start
+with `/`, which the front end then sends to `agent.Ask()`. The `/` must be the first character:
+a `/` later on, even at the start of a later line in the window's prompt box, leaves the text a
+prompt. Otherwise `Run` runs the command and returns a `CommandResult`: the `Reply` to show,
+plus `Cleared` and `Exit` flags for the front end to act on.
+
+`Run` does this in two parts:
+
+- `Commands.Split(text, out name, out parameter)` takes the first word, up to the first space,
+  tab or line break, as the name. It skips the white space after it, and everything that
+  follows, line breaks included, becomes one parameter string (`""` if there is none).
+- `Commands.Invoke(agent, name, parameter)` is the one entry point for every command. It looks
+  the name up in a table and calls that command's method, such as `RunClear(agent, parameter)`.
+
+Every command receives its parameter string. None of the commands below uses it yet, so they
+ignore it: `/clear please` clears, and so does `/clear` followed by more lines. To add a
+command, write a method with the same signature, add it to the table, and add a line to
+`HelpText`.
+
+| Command | Effect |
+|---|---|
+| `/help` | Replies with the list of commands. |
+| `/clear` | Calls `agent.Clear()` and sets `Cleared`. |
+| `/exit` | Sets `Exit`. |
+
+A name that is not in the table, such as `/quit`, gets the reply "Unknown command. Type
+/help." The commands are not part of the
+loop, so they are not in `Agent.cs`. They are in the library because both front ends use it,
+so the two cannot drift apart. Quitting is left to the front end, because only it knows how.
+
+In the window, a command runs at once on the UI thread. The command as typed and its reply are
+added to the transcript, with the reply in a fixed-width `.command` box. `/clear` empties the
+transcript first (the internal log is kept), and `/exit` closes the window. The window has no
+buttons for these: **Send** is its only button.
+
 ## The command line
 
 `minihax.CLI` is the same agent with the window taken away. `Main` creates the `Agent` (steps
 1 and 2; if that throws, it prints the error and exits with code 1), then reads one line at a
-time. A line that does not start with `/` goes to `agent.Ask()`, and the answer is printed as
-raw Markdown. There is no window to keep responsive, so `Ask()` simply runs on the main thread.
-End of input (Ctrl+Z then Enter) quits. The commands are:
-
-| Command | Effect |
-|---|---|
-| `/help` | Lists the commands. |
-| `/clear` | Calls `agent.Clear()`, like the window's **Clear**. |
-| `/exit` | Quits. |
-
-Any other `/` line prints "Unknown command". The log callback appends each entry to
+time. A command's reply is printed, and `/exit` returns from `Main`. Any other line goes to
+`agent.Ask()`, and the answer is printed as raw Markdown. There is no window to keep
+responsive, so `Ask()` simply runs on the main thread. End of input (Ctrl+Z then Enter) also
+quits. The log callback appends each entry to
 `minihax.log` in the working directory: an `HH:mm:ss` time and the summary on one line, the
 detail (if any) indented four spaces below it, then a blank line. The file is never truncated,
 and each run starts with a dated `--- minihax CLI started ... ---` line. `.gitignore` lists it.
@@ -270,7 +303,8 @@ There are two test projects. Run both with `dotnet test` from the top-level fold
 (`ms-dotnettools.csdevkit`) provides, which can also debug a single test. To run one project,
 name it: `dotnet test tests/minihax.Tests`.
 
-`tests/minihax.Tests` holds xUnit integration tests for the agent loop. They check the details.
+`tests/minihax.Tests` holds xUnit integration tests for the agent loop (`AgentLoopTests.cs`)
+and the `/` commands (`CommandsTests.cs`). They check the details.
 
 - The tests reference the `minihax.Agent` library, not the apps.
 - Each test runs the real loop, the real `read` tool on temporary files, and the real request
@@ -280,8 +314,8 @@ name it: `dotnet test tests/minihax.Tests`.
   `log` callback. They need no hooks of their own in `Agent.cs`.
 - Some tests change the working directory, so the tests run one at a time.
 
-`tests/minihax.SmokeTests` holds three smoke tests. Each runs minihax the way a person would and
-checks that a prompt gets an answer, so together they show the pieces still fit.
+`tests/minihax.SmokeTests` holds four smoke tests. Each runs minihax the way a person would,
+so together they show the pieces still fit.
 
 - **Live** creates an `Agent` with no test arguments, so it sends real requests to the Codex
   endpoint with the login of whoever runs the tests (`CODEX_HOME` or `%USERPROFILE%\.codex`).
@@ -294,10 +328,13 @@ checks that a prompt gets an answer, so together they show the pieces still fit.
   on its standard input, and checks its output, its `minihax.log` and the requests it sent.
 - **GUI** runs the built `minihax.exe`, then uses UI Automation (the API screen readers use) to
   wait for the agent, type a prompt, press **Send**, and find the answer in the WebView2
-  transcript and the steps in the internal log. A window opens briefly, so it needs a desktop
-  session. At the end, whether the test passed or failed, it saves a picture of the window to
+  transcript and the steps in the internal log. It then sends `/clear` and checks that the
+  transcript starts again without a request to the model. A window opens briefly, so it needs
+  a desktop session. At the end, whether the test passed or failed, it saves a picture of the window to
   `smoke-test-gui.png` in the top folder, which `.gitignore` lists. `PrintWindow` draws it, so
   the picture is right even when another window covers minihax.
+- **GUI exit** starts `minihax.exe` the same way, sends `/exit`, and checks that the window
+  closes without sending anything to the model.
 - The CLI and GUI tests use the same `FakeCodexServer` as the agent loop tests. A separate
   process cannot be handed an `HttpMessageHandler`, so `FakeCodexServer.Listen()` also serves
   its replies over HTTP on a free localhost port. The tests set two environment variables on

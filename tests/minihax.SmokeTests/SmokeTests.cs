@@ -111,29 +111,20 @@ public class SmokeTests
             // The agent is created once WebView2 has started. Until then Send has no agent.
             WaitFor("the agent", () => LogEntry(window, "2. Tools defined"));
 
-            // The prompt box is the only text box that can be typed in; the log detail box
-            // is read-only.
-            AutomationElement promptBox = window
-                .FindAll(TreeScope.Descendants,
-                         new PropertyCondition(AutomationElement.ControlTypeProperty,
-                                               ControlType.Edit))
-                .Cast<AutomationElement>()
-                .Single(edit => edit.TryGetCurrentPattern(ValuePattern.Pattern, out object value)
-                                && !((ValuePattern)value).Current.IsReadOnly);
-            ((ValuePattern)promptBox.GetCurrentPattern(ValuePattern.Pattern)).SetValue("Say hello");
-            AutomationElement send = window.FindFirst(TreeScope.Descendants, new AndCondition(
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-                new PropertyCondition(AutomationElement.NameProperty, "Send")));
-            ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-
+            Send(window, "Say hello");
             WaitFor("the final answer in the log", () => LogEntry(window, "8-9. No tool calls"));
-            // WebView2 exposes the transcript page's text to UI Automation too.
-            WaitFor("the answer in the transcript", () => window.FindFirst(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.NameProperty,
-                                      "Hello from the fake server.")));
+            WaitFor("the answer in the transcript",
+                    () => TranscriptText(window, "Hello from the fake server."));
             RecordedRequest request = Assert.Single(t.Server.Requests);
             Assert.Equal("Say hello", (string)request.Body["input"][0]["content"]);
+
+            // /clear is a command, so minihax answers it without asking the model, and the
+            // transcript starts again.
+            Send(window, "/clear");
+            WaitFor("/clear's reply", () => TranscriptText(window, "Conversation cleared."));
+            Assert.NotNull(LogEntry(window, "Context cleared"));
+            Assert.Null(TranscriptText(window, "Hello from the fake server."));
+            Assert.Single(t.Server.Requests);
         } finally {
             gui.Refresh();
             if(!gui.HasExited && gui.MainWindowHandle != IntPtr.Zero) {
@@ -152,6 +143,60 @@ public class SmokeTests
                 gui.Kill(entireProcessTree: true);
             }
         }
+    }
+
+    // minihax.exe: /exit closes the window instead of going to the model.
+    [Fact]
+    public void Gui_ExitCommandClosesTheWindow()
+    {
+        using var t = new TestSetup();
+        using Process gui =
+            Process.Start(StartInfo("minihax.GUI", "net10.0-windows", "minihax.exe", t));
+        try {
+            AutomationElement window = WaitFor("the window", () => {
+                gui.Refresh();
+                return gui.MainWindowHandle == IntPtr.Zero
+                    ? null
+                    : AutomationElement.FromHandle(gui.MainWindowHandle);
+            });
+            WaitFor("the agent", () => LogEntry(window, "2. Tools defined"));
+
+            Send(window, "/exit");
+
+            Assert.True(gui.WaitForExit(30_000), "minihax.exe did not exit.");
+            Assert.Equal(0, gui.ExitCode);
+            Assert.Empty(t.Server.Requests);
+        } finally {
+            if(!gui.HasExited) {
+                gui.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    // Types text into the window's prompt box and presses Send. The prompt box is the only
+    // text box that can be typed in; the log detail box is read-only.
+    static void Send(AutomationElement window, string text)
+    {
+        AutomationElement promptBox = window
+            .FindAll(TreeScope.Descendants,
+                     new PropertyCondition(AutomationElement.ControlTypeProperty,
+                                           ControlType.Edit))
+            .Cast<AutomationElement>()
+            .Single(edit => edit.TryGetCurrentPattern(ValuePattern.Pattern, out object value)
+                            && !((ValuePattern)value).Current.IsReadOnly);
+        ((ValuePattern)promptBox.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
+        AutomationElement send = window.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+            new PropertyCondition(AutomationElement.NameProperty, "Send")));
+        ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
+
+    // The piece of the transcript whose whole text is this, or null if there is none.
+    // WebView2 exposes the transcript page's text to UI Automation.
+    static AutomationElement TranscriptText(AutomationElement window, string text)
+    {
+        return window.FindFirst(TreeScope.Descendants,
+                                new PropertyCondition(AutomationElement.NameProperty, text));
     }
 
     // How to start one of the built apps against the fake server and the fake login, in the

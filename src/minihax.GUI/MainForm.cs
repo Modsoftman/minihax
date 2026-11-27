@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // The minihax window. The left side is the conversation: each prompt in a box, then the
-// answer rendered from Markdown. Below it is the prompt box. The right side is the agent's
-// internal log: click an entry to see its full detail, such as the exact request JSON or the
-// raw server-sent events of a response.
+// answer rendered from Markdown. Below it is the prompt box, which also takes the / commands
+// in Commands.cs. The right side is the agent's internal log: click an entry to see its full
+// detail, such as the exact request JSON or the raw server-sent events of a response.
 //
 // None of the agent's logic is here; see Agent.cs.
 
@@ -38,6 +38,7 @@ class MainForm : Form
         .error { border: 1px solid #d9a0a0; background: #fbeeee; border-radius: 6px;
                  padding: 8px 12px; }
         .working { color: #777; font-style: italic; }
+        .command { margin: 0 4px 16px; font-family: Consolas, monospace; white-space: pre-wrap; }
         pre { background: #f4f4f4; padding: 8px; overflow-x: auto; }
         code { font-family: Consolas, monospace; }
         table { border-collapse: collapse; }
@@ -52,7 +53,6 @@ class MainForm : Form
         Font = new Font("Segoe UI", 11),
     };
     readonly Button sendButton = new Button { Text = "Send", Dock = DockStyle.Right, Width = 90 };
-    readonly Button clearButton = new Button { Text = "Clear", Dock = DockStyle.Right, Width = 90 };
     readonly ListBox logList = new ListBox {
         Dock = DockStyle.Fill,
         IntegralHeight = false,
@@ -94,7 +94,6 @@ class MainForm : Form
             Padding = new Padding(6),
         };
         inputPanel.Controls.Add(promptBox);
-        inputPanel.Controls.Add(clearButton);
         inputPanel.Controls.Add(sendButton);
         mainSplit.Panel1.Controls.Add(transcript);
         mainSplit.Panel1.Controls.Add(inputPanel);
@@ -108,7 +107,6 @@ class MainForm : Form
 
         AcceptButton = sendButton; // Enter sends; Ctrl+Enter starts a new line
         sendButton.Click += OnSend;
-        clearButton.Click += OnClear;
         logList.SelectedIndexChanged += OnLogSelected;
         Load += OnLoad;
     }
@@ -146,8 +144,9 @@ class MainForm : Form
         ShowTranscript("");
     }
 
-    // Send: puts the prompt in the transcript, runs the agent loop on a background thread, then
-    // shows the answer or the error. Send and Clear are disabled while the loop runs.
+    // Send: runs a / command at once and shows its reply. Otherwise puts the prompt in the
+    // transcript, runs the agent loop on a background thread, then shows the answer or the
+    // error. Send is disabled while the loop runs.
     async void OnSend(object sender, EventArgs e)
     {
         string prompt = promptBox.Text.Trim();
@@ -155,8 +154,26 @@ class MainForm : Form
             return;
         }
         promptBox.Clear();
+
+        // Text that starts with / is a command for minihax, not a prompt (see Commands.cs).
+        // Commands run at once, so they need no background thread.
+        CommandResult command = Commands.Run(agent, prompt);
+        if(command != null) {
+            if(command.Exit) {
+                Close();
+                return;
+            }
+            if(command.Cleared) {
+                transcriptHtml.Clear(); // the internal log is kept
+            }
+            transcriptHtml.Append($"<div class=\"prompt\">{WebUtility.HtmlEncode(prompt)}</div>");
+            transcriptHtml.Append(
+                $"<div class=\"command\">{WebUtility.HtmlEncode(command.Reply)}</div>");
+            ShowTranscript("");
+            return;
+        }
+
         sendButton.Enabled = false;
-        clearButton.Enabled = false;
         transcriptHtml.Append($"<div class=\"prompt\">{WebUtility.HtmlEncode(prompt)}</div>");
         ShowTranscript("<div class=\"working\">Working...</div>");
 
@@ -172,7 +189,6 @@ class MainForm : Form
 
         ShowTranscript("");
         sendButton.Enabled = true;
-        clearButton.Enabled = true;
         promptBox.Focus();
     }
 
@@ -182,14 +198,6 @@ class MainForm : Form
     {
         Log($"Error: {ex.Message}", ex.ToString());
         transcriptHtml.Append($"<div class=\"error\">{WebUtility.HtmlEncode(ex.Message)}</div>");
-    }
-
-    // Clear: forgets the conversation in the agent and empties the transcript. The log stays.
-    void OnClear(object sender, EventArgs e)
-    {
-        agent?.Clear();
-        transcriptHtml.Clear();
-        ShowTranscript("");
     }
 
     // Called by the agent, usually from its background thread. Controls may only be used
