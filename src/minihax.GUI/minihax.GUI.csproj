@@ -4,12 +4,18 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- The project is minihax.GUI, but the app it builds is minihax.exe. -->
     <AssemblyName>minihax</AssemblyName>
     <!-- Explicit `using` lines show what the program depends on. -->
     <ImplicitUsings>disable</ImplicitUsings>
     <!-- Nullable annotations would put a `!` on nearly every JSON access. -->
     <Nullable>disable</Nullable>
   </PropertyGroup>
+
+  <!-- The window. The agent loop itself is in the minihax.Agent library. -->
+  <ItemGroup>
+    <ProjectReference Include="..\minihax.Agent\minihax.Agent.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Markdig" Version="1.6.0" />

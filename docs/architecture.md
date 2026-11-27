@@ -4,18 +4,27 @@ minihax is a Windows desktop app that runs one agent loop against one model endp
 one read-only tool. This document explains how the pieces fit together, how they map to hax,
 and how to work on the code. The README covers setup.
 
-## The three files
+## Projects and files
 
-| File | Role | Depends on |
-|---|---|---|
-| `Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. | `MainForm` |
-| `MainForm.cs` | The window: transcript, prompt box, internal log. No agent logic. | `Agent`, WinForms, WebView2, Markdig |
-| `Agent.cs` | The agent: system prompt, tools, context and the loop. No UI code and no Windows APIs. | `System.Net.Http`, `System.Text.Json` |
+`minihax.slnx` at the top level holds three projects:
 
-The split is the main design rule. `Agent` reports everything it does through a single
-callback, `Action<string, string> log`, which takes a one-line summary and the full detail (or
-null). `MainForm` passes its own `Log` method as that callback. Because `Agent` knows nothing
-about the window, it can be compiled into a console program to test the loop on its own.
+| Project | Target | Holds | References |
+|---|---|---|---|
+| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs` | nothing beyond .NET |
+| `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
+| `tests/minihax.Tests/` | `net10.0` xUnit tests | the tests | `minihax.Agent` |
+
+| File | Role |
+|---|---|
+| `Agent.cs` | The agent: system prompt, tools, context and the loop. No UI code. |
+| `MainForm.cs` | The window: transcript, prompt box, internal log. No agent logic. |
+| `Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
+
+The split between the agent and the window is the main design rule, and the projects enforce
+it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any other
+Windows-only API. `Agent` reports everything it does through a single callback,
+`Action<string, string> log`, which takes a one-line summary and the full detail (or null).
+`MainForm` passes its own `Log` method as that callback, and the tests pass one of their own.
 
 ```
  ┌─────────────────────────── MainForm (UI thread) ───────────────────────────┐
@@ -173,8 +182,8 @@ against your ChatGPT plan's usage limits. The saved access token lasts several d
 | Setting | Where | Effect |
 |---|---|---|
 | `MINIHAX_MODEL` | environment variable | Model name. Default `gpt-6-luna`. |
-| `MOCK_API` | build define (`-p:DefineConstants=MOCK_API`) | Sends requests to `http://127.0.0.1:47999` for use with a local mock server. |
-| Working directory | where the app starts; shown in the title bar | Relative `read` paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the project folder, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
+| `httpHandler`, `authPath` | optional `Agent` constructor arguments | Used by the tests: `httpHandler` answers requests in place of the network, and `authPath` replaces `~/.codex/auth.json`. The window passes neither. |
+| Working directory | where the app starts; shown in the title bar | Relative `read` paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
 | Constants in `Agent.cs` | source | `ReasoningEffort`, `MaxTurns`, `MaxReadLines`, `MaxReadChars`. |
 
 ## What is deliberately missing
@@ -205,8 +214,9 @@ hax has all of these.
 
 ### Build and debug
 
-Run `dotnet build` and `dotnet run` from the project folder. A running copy locks
-`bin\Debug\net10.0-windows\minihax.dll`, so stop it before you rebuild.
+From the top-level folder, `dotnet build` builds both projects and
+`dotnet run --project src/minihax.GUI` starts the app. A running copy locks
+`src\minihax.GUI\bin\Debug\net10.0-windows\minihax.dll`, so stop it before you rebuild.
 
 In VS Code with the C# extension (`ms-dotnettools.csharp`), **F5** builds and starts the app
 under the debugger (`.vscode/launch.json` and `.vscode/tasks.json`). Build errors appear in the
@@ -217,17 +227,27 @@ thread that runs the loop. Useful locals there:
 - `responseBody`: the raw stream received;
 - `context`: the conversation, as a JSON tree you can expand.
 
-### Testing without the real endpoint
+### Tests
 
-There is no test project. Because `Agent.cs` uses no Windows APIs, a scratch console project
-outside this repository can compile it alone and call `Ask()`. Build it with
-`-p:DefineConstants=MOCK_API` to send requests to a mock server at `http://127.0.0.1:47999`.
+`tests/minihax.Tests` holds xUnit integration tests for the agent loop. The window has no
+tests. Run them with `dotnet test` from the top-level folder, from **Tasks: Run Test Task** in
+VS Code, or from the Test Explorer that C# Dev Kit (`ms-dotnettools.csdevkit`) provides, which
+can also debug a single test.
+
+- The tests reference the `minihax.Agent` library, not the app.
+- Each test runs the real loop, the real `read` tool on temporary files, and the real request
+  building and stream parsing. Only the network is replaced: `FakeCodexServer` is an
+  `HttpMessageHandler` that records each request and answers with canned server-sent events.
+- Tests observe the agent the way the window does: through `Ask()`'s return value and the
+  `log` callback. They need no hooks of their own in `Agent.cs`.
+- Some tests change the working directory, so the tests run one at a time.
 
 ### Conventions
 
 - Keep it small and readable. Don't add retries, abstractions or extra files unless the change
   is the point of the lesson.
-- `Agent.cs` must not reference WinForms or WebView2, and `MainForm.cs` holds no agent logic.
+- Agent logic goes in `minihax.Agent`, and UI code goes in `minihax.GUI`. Keep the library free of
+  Windows-only packages, and keep it targeting plain `net10.0`.
 - `ImplicitUsings` and `Nullable` are disabled on purpose. Write explicit `using` lines and
   don't add nullable annotations.
 - Code style: 4-space indent. Braces go on their own line for types and methods, and on the
@@ -237,5 +257,6 @@ outside this repository can compile it alone and call `Ask()`. Build it with
   this document must stay in step.
 - Comments explain why, in plain sentences, for a reader learning how agents work.
 - Every source file starts with `// SPDX-License-Identifier: MIT`.
-- When behavior changes, update this document. Update the README only if setup changes.
+- When behavior changes, add or update a test, and update this document. Update the README only
+  if setup changes.
 - Files are committed as mode 644, and `bin/` and `obj/` are not committed.

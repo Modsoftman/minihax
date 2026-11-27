@@ -39,13 +39,9 @@ using System.Text.Json.Nodes;
 
 // The agent: the system prompt, the tools, the conversation context, and Ask(), which runs the
 // agent loop for one prompt. It does all its work synchronously; the caller picks the thread.
-class Agent
+public class Agent
 {
-#if MOCK_API // build with -p:DefineConstants=MOCK_API to talk to a local mock server instead
-    const string ApiUrl = "http://127.0.0.1:47999/backend-api/codex/responses";
-#else
     const string ApiUrl = "https://chatgpt.com/backend-api/codex/responses";
-#endif
     const string DefaultModel = "gpt-6-luna"; // override with MINIHAX_MODEL
     const string ReasoningEffort = "medium";
     const int MaxTurns = 20;        // guard against a model that never stops calling tools
@@ -101,9 +97,6 @@ class Agent
         }]
         """;
 
-    // Long answers take minutes, and the whole body is read before Send returns.
-    static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-
     // Indented JSON with "→" and quotes left unescaped, so logged JSON reads well.
     static readonly JsonSerializerOptions Readable = new JsonSerializerOptions {
         WriteIndented = true,
@@ -111,6 +104,7 @@ class Agent
     };
 
     readonly Action<string, string> log; // (one-line summary, full detail or null)
+    readonly HttpClient http;
     readonly string model;
     readonly string accessToken;
     readonly string accountId;
@@ -120,16 +114,23 @@ class Agent
 
     // Reads the codex CLI's saved login, then does steps 1 and 2. Everything the agent does is
     // reported to log as a one-line summary and the full detail (or null). Throws if there is
-    // no saved login.
-    public Agent(Action<string, string> log)
+    // no saved login. Tests pass the last two arguments: httpHandler answers requests in place
+    // of the network, and authPath replaces ~/.codex/auth.json.
+    public Agent(Action<string, string> log, HttpMessageHandler httpHandler = null,
+                 string authPath = null)
     {
         this.log = log;
         model = Environment.GetEnvironmentVariable("MINIHAX_MODEL") ?? DefaultModel;
 
+        // Long answers take minutes, and the whole body is read before Send returns.
+        http = new HttpClient(httpHandler ?? new HttpClientHandler()) {
+            Timeout = TimeSpan.FromMinutes(10),
+        };
+
         // Credentials: the codex CLI's saved login. minihax never refreshes it; running
         // `codex` does.
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string authPath = Path.Combine(home, ".codex", "auth.json");
+        authPath ??= Path.Combine(home, ".codex", "auth.json");
         JsonNode tokens = File.Exists(authPath)
             ? JsonNode.Parse(File.ReadAllText(authPath))["tokens"]
             : null;
@@ -338,7 +339,7 @@ class Agent
         request.Headers.Add("originator", "codex_cli_rs");
         request.Headers.Add("User-Agent", "codex_cli_rs/0.144.1 minihax");
         request.Content = new StringContent(body, Encoding.UTF8, "application/json");
-        HttpResponseMessage response = Http.Send(request); // throws on no connection or timeout
+        HttpResponseMessage response = http.Send(request); // throws on no connection or timeout
         status = (int)response.StatusCode;
         return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
     }

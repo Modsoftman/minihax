@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The agent loop, as a class library. It targets plain net10.0, not net10.0-windows, so
+       it cannot use WinForms, WebView2 or any other Windows-only API: the window lives in the
+       minihax.GUI project, which references this one. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Explicit `using` lines show what the agent depends on. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Nullable annotations would put a `!` on nearly every JSON access. -->
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+</Project>

@@ -7,11 +7,25 @@
             "command": "dotnet",
             "args": [
                 "build",
-                "${workspaceFolder}/minihax.csproj"
+                "${workspaceFolder}/minihax.slnx"
             ],
             "problemMatcher": "$msCompile",
             "group": {
                 "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "test minihax",
+            "type": "process",
+            "command": "dotnet",
+            "args": [
+                "test",
+                "${workspaceFolder}/minihax.slnx"
+            ],
+            "problemMatcher": "$msCompile",
+            "group": {
+                "kind": "test",
                 "isDefault": true
             }
         }

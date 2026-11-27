@@ -13,7 +13,7 @@ Edge). You also need a ChatGPT login saved by the codex CLI: run `codex login` o
 is involved.
 
 ```
-dotnet run
+dotnet run --project src/minihax.GUI
 ```
 
 Or open the folder in VS Code and press **F5**. Set `MINIHAX_MODEL` to use a model other than
@@ -28,7 +28,7 @@ entry to see its full detail, such as the exact request JSON or the raw response
 ## How it works
 
 See [docs/architecture.md](docs/architecture.md). It covers the nine-step agent loop, how each
-step maps to hax, debugging, and testing without the real endpoint.
+step maps to hax, debugging, and the tests (`dotnet test`).
 
 ## License
 
