@@ -26,7 +26,7 @@ what reasoning models do inside the loop, and how to experiment with them.
 | `Tools/` | The tools the model can call: the `Tool` base class, one class per tool, the `Toolbox` that holds them and the `Files` helpers. No UI code. |
 | `Commands/` | The `/` commands that both front ends share: the `Command` base class, one class per command, and `Commands`, which finds and runs them. No UI code. |
 | `Discovery.cs` | Finds the tool and command classes by reflection. |
-| `MainForm.cs` | The window: menu, transcript, prompt box, internal log, context panel. No agent logic. |
+| `MainForm.cs` | The window: menu, transcript, prompt box, internal log, token usage panel, context panel. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
 
@@ -67,8 +67,8 @@ other Windows-only API. `Agent` reports everything it does through a single call
 2. The `MainForm` constructor builds every control in code (there are no designer files) and
    wires up the events.
 3. `MainForm.OnLoad` creates the WebView2 environment, with its user data folder at
-   `%LOCALAPPDATA%\minihax\WebView2`, and starts both pages in it: the transcript and the
-   context panel. The default location sits next to the host executable,
+   `%LOCALAPPDATA%\minihax\WebView2`, and starts its three pages in it: the transcript, the
+   usage panel and the context panel. The default location sits next to the host executable,
    which is `C:\Program Files\dotnet` when the app runs as `dotnet minihax.dll` under the VS
    Code debugger, and that folder is not writable.
 4. `OnLoad` then constructs the `Agent`. The constructor does the two one-time steps of the
@@ -161,7 +161,7 @@ keeps its summary and its encrypted content exactly as they came. After all of t
 tool result goes in as a `function_call_output` item, linked to its call by `call_id`.
 
 The removed ids go into `receivedIds`, a list kept beside `context` (null for the items
-minihax wrote), so the context panel can show them. It is never sent.
+minihax wrote), so a context item clicked in the window can show its id. It is never sent.
 
 **8. Repeat.** If the response had any tool calls, go back to step 4 so the model can see the
 results. `MaxRequests` (20) stops a model that never stops calling tools.
@@ -292,6 +292,10 @@ minihax: uncached input 2,282 · non-reasoning output 63 · 1.8 s · 1 tool call
 A sum over several requests counts only the requests that reported a figure, and when that is
 not all of them it says so: `2,270 from 2 of 3 requests`.
 
+`TokenSplit.Of` sums one count over several requests and divides it into a part and the rest
+(input into cached and uncached, output into reasoning and other), for the window's usage
+bars. A request that reported the count without the part is kept apart as unsplit.
+
 ## The tools
 
 Every tool is a subclass of the abstract class `Tool` in `src/minihax.Agent/Tools/`. A
@@ -328,6 +332,10 @@ writing its class. They come out sorted by name: `glob`, `grep`, `list`, `read`,
 Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls
 `Execute(name, arguments)`. The agent knows the tools only through the toolbox.
 
+`Toolbox.Summarize(name, arguments)` describes a call for people, such as
+`read(path: Program.cs, offset: 10)`, cutting each value to 40 characters from the middle. The
+context panel labels tool results with it. It is never sent to the model.
+
 The static class `Files` holds what several file tools share:
 
 - `Under(folder)` walks a folder tree for `glob` and `grep`, depth first and in name order. It
@@ -361,14 +369,16 @@ background. From left to right:
 - **Conversation**: the transcript (below) and the prompt box.
 - **Internal log** above **Selected entry**: one entry per log call, and the full detail of
   the entry you click.
-- **Context**: what the model receives on every request.
+- **Token Usage** above **Context**: token counts drawn as bars, and what the model receives on
+  every request.
 
 Below the columns, a status bar shows the model, effort and summary the next request will use,
 and the total tokens the API reported for the last turn and for the whole conversation. A
 setting at minihax's default says so, and an effort minihax had to leave out says why.
 
-**File > Exit** closes the window. **View > Internal Log** (Ctrl+L) and **View > Context**
-(Ctrl+K) are check boxes that show and hide those columns; both start checked. **View > Clear
+**File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Token Usage**
+(Ctrl+U) and **View > Context** (Ctrl+K) are check boxes that show and hide those parts; all
+start checked. With Token Usage and Context both off, their column goes. **View > Clear
 Internal Log** (Ctrl+Shift+L) empties the log and the Selected entry box. It clears only the
 window's copy: the agent, its context and the conversation are unchanged.
 
@@ -388,8 +398,10 @@ checks one item. If you choose another model when there is a conversation, the w
 whether to clear it first. With no conversation yet, it just switches. While a turn runs, or
 the catalog is being fetched, `SetBusy` disables **Send** and the whole **Model** menu. The log and its
 detail are one column and are hidden together. The columns come from two `SplitContainer`s
-(`contextSplit` holds `conversationSplit` and the context; `conversationSplit` holds the
-conversation and the log), so hiding a column collapses one side of a split.
+(`sideSplit` holds `conversationSplit` and `usageSplit`; `conversationSplit` holds the
+conversation and the log), so hiding a column collapses one side of a split. `usageSplit` puts
+token usage above the context, and `ShowSidePanels` collapses its panels, or the whole side column,
+to match the View menu.
 
 The splits are `PreviewSplitContainer`s. While you drag a splitter, a half-transparent bar
 (`PreviewBar`) shows where it will go, and the columns are resized once, when you let go. A
@@ -412,6 +424,23 @@ when the column's width changes `RewrapLog` takes the entries out and adds them 
 single word wider than the column, such as a long path, is kept whole, and
 `OnMeasureLogEntry` sets `HorizontalExtent` so the sideways scroll bar reaches it.
 
+### The token usage panel
+
+The token usage panel draws the conversation's totals from `agent.Stats` (see "Token usage"
+above): the number of requests, seconds and tool calls, then an input bar divided into cached
+and uncached tokens and an output bar divided into reasoning and other tokens, with the
+numbers below each.
+
+The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page
+before the window appears, so nothing jumps. After that the page reports its height whenever
+that changes, and `FitUsagePanel` moves the splitter to match, up to half the column. It keeps that height
+when the window is resized, so the context gets the rest.
+
+A count the API did not report is `n/a`, a count without its split is drawn grey, and a total
+that leaves requests out says so. The panel updates whenever the context does, so a request
+appears at step 7. `OnContextChanged` copies the figures on the loop's thread, before the loop
+can add to them.
+
 ### The context panel
 
 The context panel shows everything the model is sent, colored by who wrote it: blue for the
@@ -425,17 +454,18 @@ item of `context`, numbered as it is in the request's `input` array:
 | Item | Who | Shown as |
 |---|---|---|
 | `message`, role `user` | User | the prompt |
-| `reasoning` | Model | the id it arrived with; then, in a dashed box, its readable summary (or a note that there is none); then the length of its encrypted content |
-| `function_call` | Model | the tool name, its JSON arguments and its `call_id` |
-| `function_call_output` | Scaffold | the tool's result, exactly as the model reads it |
+| `reasoning` | Model | in a dashed box, its readable summary (or a note that there is none); then the length of its encrypted content |
+| `function_call` | Model | the tool name and its JSON arguments |
+| `function_call_output` | Scaffold | labelled with a summary of the call it answers, then the tool's result, exactly as the model reads it |
 | `message`, role `assistant` | Model | its text, as raw Markdown, since that is what the model sees |
 
 A reasoning item's two parts are shown apart because they are different things. The summary
 is text the server wrote about the reasoning, for people. The encrypted content is the
 reasoning itself. Its length is in characters of ciphertext, which is not a token count.
 
-A note at the top says that the panel shows what minihax keeps and sends, and that the server
-may add context of its own. Clicking an input item shows its JSON in **Selected entry**: the
+The panel shows no ids, which mean nothing to a reader. It shows what minihax keeps and
+sends; the server may add context of its own, which minihax never sees. Clicking an input item
+shows its JSON, `call_id` included, in **Selected entry**: the
 page posts the item's index with `chrome.webview.postMessage`, and `OnContextItemClicked`
 shows that item from the last copy the panel was given, with its received id.
 
@@ -445,7 +475,7 @@ steps 3 and 7 and in `Clear()`. It does so on the loop's thread, so the window h
 while the window reads its copy. The CLI and the tests that don't need it leave
 `ContextChanged` unset.
 
-The page is loaded once, and each update replaces its items with
+The usage and context pages are each loaded once, and each update replaces its items with
 `PostWebMessageAsString`, because `NavigateToString` refuses pages over 2 MB and a context
 full of file contents can be bigger than that.
 
@@ -692,7 +722,8 @@ so together they show the pieces still fit.
   wait for the agent and the model list, type a prompt, press **Send**, and find the answer in the WebView2
   transcript and the steps in the internal log. It then sends `/clear` and checks that the
   transcript starts again without a request to the model. It also checks that the context
-  panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`.
+  panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`; and
+  that the usage panel shows the figures, hides and returns with **View > Token Usage**, and empties.
   Last, it chooses **View > Clear Internal Log** and checks that the log empties and then
   takes the next entry. Each page's WebView2 control
   has a `Name` (`transcript` or `context`), which UI Automation reports as its automation id,

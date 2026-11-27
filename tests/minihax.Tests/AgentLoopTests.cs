@@ -358,6 +358,24 @@ public class AgentLoopTests
         Assert.True(JsonNode.DeepEquals(loggedRequest, t.Server.Requests[0].Body));
     }
 
+    // The context panel labels a tool result with a summary of its call instead of an id.
+    [Fact]
+    public void ToolCallSummary_NamesTheParameters_AndShortensLongValues()
+    {
+        Assert.Equal("read(path: a.txt, offset: 10)",
+                     Toolbox.Summarize("read", "{\"path\":\"a.txt\",\"offset\":10}"));
+        Assert.Equal("list()", Toolbox.Summarize("list", "{}"));
+        Assert.Equal("read(not json)", Toolbox.Summarize("read", "not json"));
+
+        string path = "src/" + new string('x', 100) + "/Program.cs";
+        string summary = Toolbox.Summarize("read", $"{{\"path\":\"{path}\"}}");
+
+        Assert.Equal("read(path: )".Length + Toolbox.MaxSummaryValue, summary.Length);
+        Assert.StartsWith("read(path: src/", summary);
+        Assert.EndsWith("/Program.cs)", summary);
+        Assert.Contains("…", summary);
+    }
+
     [Fact]
     public void MissingLogin_Throws()
     {

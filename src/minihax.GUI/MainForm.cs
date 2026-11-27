@@ -7,12 +7,13 @@
 // - Internal log: the agent's log, each entry wrapped to the column's width. Click an entry to
 //   see its full detail below it, such as the exact request JSON or the raw server-sent events
 //   of a response.
-// - Context: everything the model receives, item by item, colored by who wrote it: the user,
+// - Token Usage above Context. Token Usage draws the conversation's token counts as bars.
+//   Context is everything the model receives, item by item, colored by who wrote it: the user,
 //   the scaffold (minihax itself) or the model.
 //
-// The View menu shows and hides the last two, and clears the log. The Model menu chooses the model, its reasoning
-// effort and its reasoning summary, and the status bar at the bottom shows them with the token
-// totals. None of the agent's logic is here; see Agent.cs.
+// The View menu shows and hides the log, token usage and context, and clears the log. The Model menu
+// chooses the model, its reasoning effort and its reasoning summary, and the status bar at the
+// bottom shows them with the token totals. None of the agent's logic is here; see Agent.cs.
 
 using System;
 using System.Collections.Generic;
@@ -30,6 +31,7 @@ using System.Windows.Forms;
 using Markdig;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 // The main window. It owns the Agent, runs each prompt on a background thread, and shows the
 // answers, the agent's log and the agent's context.
@@ -66,7 +68,7 @@ class MainForm : Form
     static readonly Color AccentDisabled = Color.FromArgb(0x9D, 0xB9, 0xD6);
     static readonly Color Selection = Color.FromArgb(0xDC, 0xEB, 0xFA);
 
-    // Shared by both pages: fonts, and the user, scaffold and model colors.
+    // Shared by all the pages: fonts, and the user, scaffold and model colors.
     const string SharedStyle = """
         :root { --user: #2563eb; --user-bg: #eef4ff; --scaffold: #b45309;
                 --scaffold-bg: #fff6e5; --model: #15803d; --model-bg: #ecf8ef; }
@@ -115,7 +117,6 @@ class MainForm : Form
         .note { color: #656d76; font-style: italic; }
         .divider { color: #8b949e; font-size: 12px; margin: 14px 0 8px;
                    border-bottom: 1px solid #e3e6ea; padding-bottom: 3px; }
-        .intro { margin-bottom: 12px; }
         div.item[data-index] { cursor: pointer; }
         div.item[data-index]:hover { outline: 1px solid var(--c); }
         .sublabel { color: #656d76; font-size: 11px; font-weight: 600; }
@@ -124,11 +125,41 @@ class MainForm : Form
         .encrypted { font-size: 12px; color: #444; margin-top: 4px; }
         """;
 
+    // The usage page's bars. Input is drawn in two blues and output in two greens (the model's
+    // color), the named part darker than the rest; grey is a count whose split is unknown.
+    const string UsageStyle = """
+        body { font-size: 12px; padding: 8px 14px; font-variant-numeric: tabular-nums; }
+        .heading { font-weight: 600; margin: 0 0 4px; }
+        .heading span { color: #656d76; font-weight: normal; }
+        .total { display: grid; grid-template-columns: 44px 1fr auto; column-gap: 8px;
+                 align-items: center; margin-top: 4px; }
+        .total .count { text-align: right; font-weight: 600; }
+        .keys { grid-column: 1 / 4; display: flex; flex-wrap: wrap; column-gap: 12px;
+                color: #656d76; margin-top: 2px; }
+        .keys span::before { content: ""; display: inline-block; width: 8px; height: 8px;
+                             border-radius: 2px; margin-right: 4px; }
+        .bar { display: flex; gap: 2px; height: 10px; border-radius: 0 4px 4px 0;
+               overflow: hidden; }
+        .total .bar { height: 14px; background: #f0f2f5; }
+        .bar i { display: block; flex-basis: 0; min-width: 2px; }
+        .bar .in-part, .keys .in-part::before { background: #9ec5f4; }
+        .bar .in-rest, .keys .in-rest::before { background: #2a78d6; }
+        .bar .out-part, .keys .out-part::before { background: #008300; }
+        .bar .out-rest, .keys .out-rest::before { background: #8fce8f; }
+        .bar .unsplit, .keys .unsplit::before { background: #c3c2b7; }
+        .note { color: #656d76; font-style: italic; }
+        """;
+
     readonly MenuStrip menu = new MenuStrip { Padding = new Padding(6, 3, 0, 3) };
     readonly ToolStripMenuItem logMenuItem = new ToolStripMenuItem("&Internal Log") {
         CheckOnClick = true,
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.L,
+    };
+    readonly ToolStripMenuItem usageMenuItem = new ToolStripMenuItem("Token &Usage") {
+        CheckOnClick = true,
+        Checked = true,
+        ShortcutKeys = Keys.Control | Keys.U,
     };
     readonly ToolStripMenuItem contextMenuItem = new ToolStripMenuItem("&Context") {
         CheckOnClick = true,
@@ -153,6 +184,7 @@ class MainForm : Form
 
     // Name sets each page's UI Automation id, which the smoke tests use to tell them apart.
     readonly WebView2 transcript = new WebView2 { Dock = DockStyle.Fill, Name = "transcript" };
+    readonly WebView2 usageView = new WebView2 { Dock = DockStyle.Fill, Name = "usage" };
     readonly WebView2 contextView = new WebView2 { Dock = DockStyle.Fill, Name = "context" };
     readonly TextBox promptBox = new TextBox {
         Dock = DockStyle.Fill,
@@ -192,10 +224,15 @@ class MainForm : Form
         Font = new Font("Consolas", 9.5f),
     };
 
-    // Three columns from two splits: contextSplit puts the context on the right of
-    // conversationSplit, which puts the log (logSplit, with its detail) on the right of the
-    // conversation. Hiding a column collapses its side of a split.
-    readonly SplitContainer contextSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
+    // Three columns from two splits: sideSplit puts the side column (usageSplit: usage above
+    // context) on the right of conversationSplit, which puts the log (logSplit, with its
+    // detail) on the right of the conversation. Hiding a column or a panel collapses its side
+    // of a split.
+    readonly SplitContainer sideSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
+    readonly SplitContainer usageSplit = new PreviewSplitContainer {
+        Dock = DockStyle.Fill,
+        Orientation = Orientation.Horizontal,
+    };
     readonly SplitContainer conversationSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
     readonly SplitContainer logSplit = new PreviewSplitContainer {
         Dock = DockStyle.Fill,
@@ -252,19 +289,23 @@ class MainForm : Form
         logSplit.Panel1.Controls.Add(Card("Internal log", logList));
         logSplit.Panel2.Controls.Add(Card("Selected entry", logDetail));
         conversationSplit.Panel2.Controls.Add(logSplit);
-        contextSplit.Panel1.Controls.Add(conversationSplit);
-        contextSplit.Panel2.Controls.Add(Card("Context", contextView));
-        foreach(SplitContainer split in new[] { contextSplit, conversationSplit, logSplit }) {
+        usageSplit.Panel1.Controls.Add(Card("Token Usage", usageView));
+        usageSplit.Panel2.Controls.Add(Card("Context", contextView));
+        sideSplit.Panel1.Controls.Add(conversationSplit);
+        sideSplit.Panel2.Controls.Add(usageSplit);
+        foreach(SplitContainer split in
+                new[] { sideSplit, usageSplit, conversationSplit, logSplit }) {
             split.SplitterWidth = 8;
         }
 
-        // The menu: File > Exit, and View with a check box for each column that can be hidden
+        // The menu: File > Exit, and View with a check box for each part that can be hidden
         // and an item that clears the log.
         var exitItem = new ToolStripMenuItem("E&xit") { ShortcutKeyDisplayString = "Alt+F4" };
         exitItem.Click += (sender, e) => Close();
         menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
         menu.Items.Add(new ToolStripMenuItem("&View", null,
-            logMenuItem, contextMenuItem, new ToolStripSeparator(), clearLogItem));
+            logMenuItem, usageMenuItem, contextMenuItem, new ToolStripSeparator(),
+            clearLogItem));
         clearLogItem.Click += (sender, e) => ClearLog();
         // A placeholder in each list, so it shows its arrow before it is first opened.
         foreach(ToolStripMenuItem list in new[] { selectModelItem, effortItem, summaryItem }) {
@@ -285,7 +326,7 @@ class MainForm : Form
         menu.BackColor = Backdrop;
 
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 4, 10, 10) };
-        body.Controls.Add(contextSplit);
+        body.Controls.Add(sideSplit);
         Controls.Add(body);
         Controls.Add(statusStrip);
         Controls.Add(menu);
@@ -302,9 +343,26 @@ class MainForm : Form
         logList.SelectedIndexChanged += OnLogSelected;
         logMenuItem.CheckedChanged += (sender, e) =>
             conversationSplit.Panel2Collapsed = !logMenuItem.Checked;
-        contextMenuItem.CheckedChanged += (sender, e) =>
-            contextSplit.Panel2Collapsed = !contextMenuItem.Checked;
+        usageMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
+        contextMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         Load += OnLoad;
+    }
+
+    // Shows usage and context as the View menu says. With both off, the whole side column
+    // goes, because a SplitContainer cannot collapse both of its panels.
+    void ShowSidePanels()
+    {
+        bool usage = usageMenuItem.Checked;
+        bool context = contextMenuItem.Checked;
+        sideSplit.Panel2Collapsed = !usage && !context;
+        if(usage && context) {
+            usageSplit.Panel1Collapsed = false;
+            usageSplit.Panel2Collapsed = false;
+        } else if(usage) {
+            usageSplit.Panel2Collapsed = true; // which shows panel 1 if it was collapsed
+        } else if(context) {
+            usageSplit.Panel1Collapsed = true;
+        }
     }
 
     // A white card with a thin border and a heading, holding one control.
@@ -344,10 +402,21 @@ class MainForm : Form
     // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)
     {
-        // About 45% conversation, 25% log and 30% context.
-        contextSplit.SplitterDistance = contextSplit.Width * 7 / 10;
+        // About 45% conversation, 25% log and 30% usage and context.
+        sideSplit.SplitterDistance = sideSplit.Width * 7 / 10;
         conversationSplit.SplitterDistance = conversationSplit.Width * 9 / 14;
         logSplit.SplitterDistance = logSplit.Height / 2;
+        // Token usage starts at the height of its empty page: one line of 12px text with 8px
+        // of padding above and below, 33 CSS pixels. It is set here, before the window first
+        // appears, so that nothing jumps when the page loads. WebView2 scales a page by the
+        // display's scale and also by the Windows "Text size" setting, which WinForms leaves
+        // out, so both are applied. It keeps its height when the window is resized, so the
+        // context gets the rest.
+        int textSize = Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", null)
+            as int? ?? 100; // a percentage, absent until the setting is first changed
+        SetUsageHeight((int)Math.Ceiling(33.0 * DeviceDpi / 96 * textSize / 100));
+        usageSplit.FixedPanel = FixedPanel.Panel1;
         promptBox.Focus();
 
         // WebView2 needs a folder for its browser data. By default it uses one next to the
@@ -359,11 +428,16 @@ class MainForm : Form
         var webViewEnvironment =
             await CoreWebView2Environment.CreateAsync(userDataFolder: webViewData);
         await transcript.EnsureCoreWebView2Async(webViewEnvironment);
+        await usageView.EnsureCoreWebView2Async(webViewEnvironment);
         await contextView.EnsureCoreWebView2Async(webViewEnvironment);
         transcript.CoreWebView2.NavigationStarting += OnNavigationStarting;
+        usageView.CoreWebView2.NavigationStarting += OnNavigationStarting;
         contextView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+        usageView.CoreWebView2.WebMessageReceived += FitUsagePanel;
         contextView.CoreWebView2.WebMessageReceived += OnContextItemClicked;
+        await LoadUsagePage();
         await LoadContextPage();
+        ShowUsage(new RequestStats[0]);
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
             agent.ContextChanged = OnContextChanged;
@@ -808,21 +882,58 @@ class MainForm : Form
             "<script>window.scrollTo(0, document.body.scrollHeight);</script></body></html>");
     }
 
-    // Loads the context page once. Later updates replace its contents with a web message
-    // instead of reloading it, because NavigateToString refuses pages over 2 MB and a long
-    // context, full of file contents, can be bigger than that.
-    Task LoadContextPage()
+    // The usage and context pages are each loaded once. Later updates replace their contents
+    // with a web message instead of reloading them, because NavigateToString refuses pages
+    // over 2 MB and a long context, full of file contents, can be bigger than that.
+    static Task LoadPage(WebView2 view, string style, string body)
     {
         var loaded = new TaskCompletionSource();
-        contextView.CoreWebView2.NavigationCompleted += (sender, e) => loaded.TrySetResult();
-        contextView.NavigateToString(
+        view.CoreWebView2.NavigationCompleted += (sender, e) => loaded.TrySetResult();
+        view.NavigateToString(
             "<!doctype html><html><head><meta charset=\"utf-8\">" +
-            $"<style>{SharedStyle}{ContextStyle}</style></head><body>" +
+            $"<style>{SharedStyle}{style}</style></head><body>{body}</body></html>");
+        return loaded.Task;
+    }
+
+    // The usage page shows what it is sent, and reports its height, in screen pixels, each
+    // time that changes, as when new numbers arrive or a narrow column wraps them.
+    Task LoadUsagePage()
+    {
+        return LoadPage(usageView, UsageStyle,
+            "<div id=\"usage\"><div class=\"note\">No requests yet.</div></div><script>" +
+            "window.chrome.webview.addEventListener('message', e => {" +
+            " document.getElementById('usage').innerHTML = e.data; });" +
+            "new ResizeObserver(() => window.chrome.webview.postMessage(String(" +
+            " Math.ceil(document.body.offsetHeight * window.devicePixelRatio))))" +
+            ".observe(document.body);" +
+            "</script>");
+    }
+
+    // Makes the token usage panel just tall enough for a page of this height, in screen
+    // pixels, but never more than half the column.
+    void SetUsageHeight(int pageHeight)
+    {
+        // The card's heading and border take the rest of the panel's height.
+        int card = usageSplit.Panel1.Height - usageView.Height;
+        usageSplit.SplitterDistance = Math.Min(pageHeight + card, usageSplit.Height / 2);
+    }
+
+    // Fits the token usage panel to the height its page reports.
+    void FitUsagePanel(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if(!int.TryParse(e.TryGetWebMessageAsString(), out int height) || height <= 0 ||
+           usageSplit.Panel1Collapsed || usageSplit.Panel2Collapsed) {
+            return;
+        }
+        SetUsageHeight(height);
+    }
+
+    // The context page scrolls to the newest item, and reports clicks on input items.
+    Task LoadContextPage()
+    {
+        return LoadPage(contextView, ContextStyle,
             "<div class=\"legend\"><span class=\"user\">User</span>" +
             "<span class=\"scaffold\">Scaffold</span><span class=\"model\">Model</span></div>" +
-            "<div class=\"note intro\">What minihax keeps and sends with every request. The " +
-            "server may add context of its own, which minihax never sees. Click an input " +
-            "item to see its JSON in Selected entry.</div>" +
             "<div id=\"items\"></div><script>" +
             "window.chrome.webview.addEventListener('message', e => {" +
             " document.getElementById('items').innerHTML = e.data;" +
@@ -830,15 +941,97 @@ class MainForm : Form
             "document.addEventListener('click', e => {" +
             " const item = e.target.closest('[data-index]');" +
             " if(item) { window.chrome.webview.postMessage(item.dataset.index); } });" +
-            "</script></body></html>");
-        return loaded.Task;
+            "</script>");
     }
 
     // Called by the agent with a copy of its context each time the context changes, from the
-    // thread running the loop. Hops to the UI thread, like Log.
+    // thread running the loop. Hops to the UI thread, like Log. The usage figures are copied
+    // here, on the loop's thread, before it can add to them: step 7 comes after step 5 has
+    // counted the request.
     void OnContextChanged(JsonArray context, IReadOnlyList<string> receivedIds)
     {
-        BeginInvoke(new Action(() => ShowContext(context, receivedIds)));
+        IReadOnlyList<RequestStats> conversation = agent.Stats.Conversation;
+        BeginInvoke(new Action(() => {
+            ShowUsage(conversation);
+            ShowContext(context, receivedIds);
+        }));
+    }
+
+    // Draws the conversation's token counts: a bar for input and one for output.
+    void ShowUsage(IReadOnlyList<RequestStats> conversation)
+    {
+        string html = conversation.Count == 0
+            ? "<div class=\"note\">No requests yet.</div>"
+            : UsageSummary(conversation);
+        usageView.CoreWebView2.PostWebMessageAsString(html);
+    }
+
+    // The totals of the requests: a bar for input and one for output, each across the whole
+    // width and divided in proportion, with the numbers written below it.
+    static string UsageSummary(IReadOnlyList<RequestStats> requests)
+    {
+        int calls = requests.Sum(request => request.ToolCalls);
+        return $"<div class=\"heading\">Conversation <span>· " +
+               $"{Plural(requests.Count, "request")} · " +
+               $"{requests.Sum(request => request.Seconds):0.0} s · " +
+               $"{Plural(calls, "tool call")}</span></div>" +
+               TotalBar("Input", InputSplit(requests), requests.Count,
+                        "in", "cached", "uncached") +
+               TotalBar("Output", OutputSplit(requests), requests.Count,
+                        "out", "reasoning", "other");
+    }
+    static TokenSplit InputSplit(IReadOnlyList<RequestStats> requests)
+    {
+        return TokenSplit.Of(requests, usage => usage.Input, usage => usage.Cached);
+    }
+
+    static TokenSplit OutputSplit(IReadOnlyList<RequestStats> requests)
+    {
+        return TokenSplit.Of(requests, usage => usage.Output, usage => usage.Reasoning);
+    }
+
+    static string TotalBar(string name, TokenSplit split, int requests, string kind,
+                           string partName, string restName)
+    {
+        string keys = "";
+        if(split.Reported == 0) {
+            keys = "Not reported";
+        } else {
+            if(split.Part + split.Rest > 0) {
+                keys += $"<span class=\"{kind}-part\">{partName} {split.Part:N0}</span>" +
+                        $"<span class=\"{kind}-rest\">{restName} {split.Rest:N0}</span>";
+            }
+            if(split.Unsplit > 0) {
+                keys += $"<span class=\"unsplit\">split not reported {split.Unsplit:N0}</span>";
+            }
+            // A sum of what is known is not the total, so say when some are missing.
+            if(split.Reported < requests) {
+                keys += $" (from {split.Reported} of {requests} requests)";
+            }
+        }
+        string total = split.Reported == 0 ? "n/a" : $"{split.Total:N0}";
+        return $"<div class=\"total\"><div>{name}</div>" +
+               $"{Bar(split, kind, $"{name}: {total}")}" +
+               $"<div class=\"count\">{total}</div><div class=\"keys\">{keys}</div></div>";
+    }
+
+    // A stacked bar across the whole width. The segments share it in proportion to their
+    // counts.
+    static string Bar(TokenSplit split, string kind, string tip)
+    {
+        var segments = new StringBuilder();
+        foreach((string style, long count) in new[] {
+                    ($"{kind}-part", split.Part), ($"{kind}-rest", split.Rest),
+                    ("unsplit", split.Unsplit) }) {
+            if(count > 0) {
+                segments.Append($"<i class=\"{style}\" style=\"flex-grow:{count}\"></i>");
+            }
+        }
+        return $"<div class=\"bar\" title=\"{WebUtility.HtmlEncode(tip)}\">{segments}</div>";
+    }
+    static string Plural(int count, string noun)
+    {
+        return $"{count} {noun}{(count == 1 ? "" : "s")}";
     }
 
     // A click on an input item in the context panel shows that item's JSON in the Selected
@@ -876,18 +1069,19 @@ class MainForm : Form
                         "item.</div>");
         }
         for(int i = 0; i < context.Count; i++) {
-            html.Append(ContextItem(i, context[i], receivedIds[i]));
+            html.Append(ContextItem(context, i));
         }
         contextView.CoreWebView2.PostWebMessageAsString(html.ToString());
     }
 
-    // One context item as HTML: who wrote it and what type it is, then its text. receivedId
-    // is the id the server sent the item with, or null.
-    static string ContextItem(int index, JsonNode item, string receivedId)
+    // One context item as HTML: who wrote it and what type it is, then its text. Ids are left
+    // out, as they mean nothing to a reader; a tool result is labelled with the call it
+    // answers instead. Selected entry shows an item with its ids.
+    static string ContextItem(JsonArray context, int index)
     {
+        JsonNode item = context[index];
         string type = (string)item["type"];
         string role = (string)item["role"];
-        string callId = (string)item["call_id"];
         string who, label, text;
         string bodyHtml = null;
         if(type == "message" && role == "user") {
@@ -896,14 +1090,13 @@ class MainForm : Form
             (who, label, text) = ("model", $"Model · message ({role})",
                                   MessageText(item["content"]));
         } else if(type == "reasoning") {
-            (who, label, text) = ("model", "Model · reasoning" +
-                                  (receivedId == null ? "" : $" · {receivedId}"), "");
+            (who, label, text) = ("model", "Model · reasoning", "");
             bodyHtml = ReasoningBody(item);
         } else if(type == "function_call") {
-            (who, label, text) = ("model", $"Model · tool call {callId}",
+            (who, label, text) = ("model", "Model · tool call",
                                   $"{(string)item["name"]} {(string)item["arguments"]}");
         } else if(type == "function_call_output") {
-            (who, label, text) = ("scaffold", $"Scaffold · tool result {callId}",
+            (who, label, text) = ("scaffold", ToolResultLabel(context, item),
                                   (string)item["output"]);
         } else {
             (who, label, text) = ("scaffold", type, item.ToJsonString());
@@ -913,6 +1106,18 @@ class MainForm : Form
         return $"<div class=\"item {who}\" data-index=\"{index}\"><div class=\"label\">" +
                $"<span class=\"index\">[{index}]</span>{WebUtility.HtmlEncode(label)}</div>" +
                $"{bodyHtml}</div>";
+    }
+
+    // A tool result's label: a summary of the call it answers, found by their shared call_id.
+    static string ToolResultLabel(JsonArray context, JsonNode result)
+    {
+        string callId = (string)result["call_id"];
+        JsonNode call = context.FirstOrDefault(item =>
+            (string)item["type"] == "function_call" && (string)item["call_id"] == callId);
+        return call == null
+            ? "Scaffold · tool result"
+            : "Scaffold · result of " +
+              Toolbox.Summarize((string)call["name"], (string)call["arguments"]);
     }
 
     // A reasoning item has two very different parts, shown apart. The summary is readable

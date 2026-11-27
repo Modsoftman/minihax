@@ -96,6 +96,37 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls)
     }
 }
 
+// One count summed over several requests and divided into one of its parts and the rest, such
+// as input into cached and uncached, for drawing as a bar. A request that reported the count
+// but not the part goes into Unsplit, because its part is unknown, not 0. Reported is how many
+// requests reported the count at all; the others are in none of the sums.
+public record TokenSplit(long Part, long Rest, long Unsplit, int Reported)
+{
+    public long Total => Part + Rest + Unsplit;
+
+    public static TokenSplit Of(IReadOnlyList<RequestStats> requests,
+                                System.Func<Usage, long?> total, System.Func<Usage, long?> part)
+    {
+        long parts = 0, rest = 0, unsplit = 0;
+        int reported = 0;
+        foreach(RequestStats request in requests) {
+            long? whole = total(request.Usage);
+            if(whole == null) {
+                continue;
+            }
+            reported++;
+            long? known = part(request.Usage);
+            if(known == null) {
+                unsplit += whole.Value;
+            } else {
+                parts += known.Value;
+                rest += whole.Value - known.Value;
+            }
+        }
+        return new TokenSplit(parts, rest, unsplit, reported);
+    }
+}
+
 // The requests of one conversation, and where the current turn's requests begin. The agent
 // adds one RequestStats per request and starts a new turn with each prompt; Clear forgets them.
 public class UsageTotals

@@ -173,6 +173,15 @@ public class SmokeTests
             Assert.NotNull(PageText(window, "context", "Deciding how to greet."));
             Assert.NotNull(PageText(window, "context", "Encrypted reasoning:"));
             Assert.NotNull(LogEntry(window, "5. Usage: API: input 900"));
+            // The usage panel draws the same figures, and has a View menu item of its own.
+            WaitFor("the usage totals", () => PageText(window, "usage", "reasoning 30"));
+            ChooseMenuItem(window, "View", "Token Usage");
+            WaitFor("the usage panel to hide",
+                    () => PageText(window, "usage", "reasoning 30") == null ? window : null);
+            Assert.NotNull(PageText(window, "context", "Say hello"));
+            ChooseMenuItem(window, "View", "Token Usage");
+            WaitFor("the usage panel to return",
+                    () => PageText(window, "usage", "reasoning 30"));
 
             // /clear is a command, so minihax answers it without asking the model, and the
             // transcript starts again.
@@ -183,6 +192,7 @@ public class SmokeTests
             WaitFor("the empty context", () => PageText(window, "context",
                 "The context is empty. A prompt adds the first item."));
             Assert.Null(PageText(window, "context", "Say hello"));
+            WaitFor("the empty usage", () => PageText(window, "usage", "No requests yet."));
             Assert.Single(t.Server.Requests);
 
             // View > Clear Internal Log empties the log, and later entries still arrive.
