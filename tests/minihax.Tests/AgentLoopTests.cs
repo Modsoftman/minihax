@@ -125,7 +125,7 @@ public class AgentLoopTests
                 .Reply(Sse.Message("Done."));
         Agent agent = t.CreateAgent();
         var copies = new List<JsonArray>();
-        agent.ContextChanged = context => copies.Add(context);
+        agent.ContextChanged = (context, receivedIds) => copies.Add(context);
 
         agent.Ask("Read it");
         agent.Clear();
@@ -349,8 +349,9 @@ public class AgentLoopTests
             .Select(entry => entry.Summary.Substring(0, entry.Summary.IndexOf('.')))
             .ToArray();
         Assert.Equal(
-            new[] { "1", "1", "1", "1", "2", "3", "4", "5", "5", "6", "7", "8", "4", "5", "5",
-                    "7", "8-9" },
+            new[] { "1", "1", "1", "1", "2", "3",
+                    "4", "5", "5", "5", "5", "5", "6", "7", "8",
+                    "4", "5", "5", "5", "5", "5", "7", "8-9", "9", "9" },
             steps);
         JsonNode loggedRequest =
             JsonNode.Parse(t.Log.First(entry => entry.Summary.StartsWith("4.")).Detail);
@@ -392,7 +393,7 @@ public class AgentLoopTests
 
     // Step 8 has a limit, so a model that never stops calling tools cannot loop forever.
     [Fact]
-    public void ModelThatNeverStopsCallingTools_IsStoppedAfter20Turns()
+    public void ModelThatNeverStopsCallingTools_IsStoppedAfter20Requests()
     {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "text");
@@ -402,7 +403,7 @@ public class AgentLoopTests
 
         var error = Assert.Throws<InvalidOperationException>(() => t.CreateAgent().Ask("Loop"));
 
-        Assert.Contains("after 20 turns", error.Message);
+        Assert.Contains("after 20 requests", error.Message);
         Assert.Equal(20, t.Server.Requests.Count);
     }
 }

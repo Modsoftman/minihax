@@ -52,6 +52,10 @@ public class SmokeTests
             }
         });
 
+        // The real model catalog, as the front ends fetch it at startup. It sends nothing to a
+        // model.
+        Assert.NotEmpty(agent.DiscoverModels());
+
         string answer = agent.Ask(
             "Read secret.txt and reply with the code word it contains, and nothing else.");
 
@@ -88,6 +92,45 @@ public class SmokeTests
         string log = File.ReadAllText(Path.Combine(t.Folder, "minihax.log"));
         Assert.Contains("6. Ran read", log);
         Assert.Contains("8-9. No tool calls", log);
+        // The model list was fetched once, at startup, and the defaults were used.
+        Assert.Single(t.Server.ModelRequests);
+        Assert.Contains("Model gpt-6-luna, effort medium, summary auto", stdout);
+    }
+
+    // minihax-cli.exe --list-models prints the catalog and quits without asking a model; the
+    // other options are refused if the model cannot use them.
+    [Fact]
+    public void Cli_ListsModels_AndRefusesAnEffortTheModelLacks()
+    {
+        using var t = new TestSetup();
+        ProcessStartInfo start = StartInfo("minihax.CLI", "net10.0", "minihax-cli.exe", t);
+        start.RedirectStandardOutput = true;
+        start.ArgumentList.Add("--model");
+        start.ArgumentList.Add("gpt-6-sol");
+        start.ArgumentList.Add("--list-models");
+
+        using Process cli = Process.Start(start);
+        string stdout = cli.StandardOutput.ReadToEnd();
+        Assert.True(cli.WaitForExit(60_000), "minihax-cli.exe did not exit.");
+        output.WriteLine(stdout);
+
+        Assert.Equal(0, cli.ExitCode);
+        Assert.Contains("* gpt-6-sol", stdout);
+        Assert.Contains("gpt-6-luna", stdout);
+        Assert.Empty(t.Server.Requests);
+
+        ProcessStartInfo refused = StartInfo("minihax.CLI", "net10.0", "minihax-cli.exe", t);
+        refused.RedirectStandardOutput = true;
+        refused.ArgumentList.Add("--effort");
+        refused.ArgumentList.Add("ultra");
+        using Process cli2 = Process.Start(refused);
+        string stdout2 = cli2.StandardOutput.ReadToEnd();
+        Assert.True(cli2.WaitForExit(60_000), "minihax-cli.exe did not exit.");
+
+        Assert.Equal(2, cli2.ExitCode);
+        Assert.Contains("gpt-6-luna accepts effort low, medium, high, xhigh, max, not ultra",
+                        stdout2);
+        Assert.Empty(t.Server.Requests);
     }
 
     // minihax.exe: type a prompt, press Send, and see the answer in the transcript and the
@@ -98,7 +141,9 @@ public class SmokeTests
     public void Gui_SendsAPromptAndShowsTheAnswer()
     {
         using var t = new TestSetup();
-        t.Server.Reply(Sse.Message("Hello from the fake server."));
+        t.Server.ReplyWith(new JsonObject { ["usage"] = Sse.Usage(900, 0, 40, 30) },
+                           Sse.Reasoning("SECRET", "Deciding how to greet."),
+                           Sse.Message("Hello from the fake server."));
         using Process gui =
             Process.Start(StartInfo("minihax.GUI", "net10.0-windows", "minihax.exe", t));
         try {
@@ -109,7 +154,10 @@ public class SmokeTests
                     : AutomationElement.FromHandle(gui.MainWindowHandle);
             });
             // The agent is created once WebView2 has started. Until then Send has no agent.
+            // Then the window fetches the model list, and Send waits for that too.
             WaitFor("the agent", () => LogEntry(window, "2. Tools defined"));
+            WaitFor("the model list", () => LogEntry(window, "Models: 3 in the catalog"));
+            WaitFor("Send", () => SendButton(window).Current.IsEnabled ? window : null);
 
             Send(window, "Say hello");
             WaitFor("the final answer in the log", () => LogEntry(window, "8-9. No tool calls"));
@@ -121,6 +169,10 @@ public class SmokeTests
             WaitFor("the answer in the context panel",
                     () => PageText(window, "context", "Hello from the fake server."));
             Assert.NotNull(PageText(window, "context", "Say hello"));
+            // A reasoning item shows its readable summary apart from its encrypted content.
+            Assert.NotNull(PageText(window, "context", "Deciding how to greet."));
+            Assert.NotNull(PageText(window, "context", "Encrypted reasoning:"));
+            Assert.NotNull(LogEntry(window, "5. Usage: API: input 900"));
 
             // /clear is a command, so minihax answers it without asking the model, and the
             // transcript starts again.
@@ -167,6 +219,7 @@ public class SmokeTests
                     : AutomationElement.FromHandle(gui.MainWindowHandle);
             });
             WaitFor("the agent", () => LogEntry(window, "2. Tools defined"));
+            WaitFor("Send", () => SendButton(window).Current.IsEnabled ? window : null);
 
             Send(window, "/exit");
 
@@ -192,10 +245,16 @@ public class SmokeTests
             .Single(edit => edit.TryGetCurrentPattern(ValuePattern.Pattern, out object value)
                             && !((ValuePattern)value).Current.IsReadOnly);
         ((ValuePattern)promptBox.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
-        AutomationElement send = window.FindFirst(TreeScope.Descendants, new AndCondition(
+        AutomationElement send = SendButton(window);
+        ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
+
+    // The Send button. It is disabled while a turn runs or the model list is being fetched.
+    static AutomationElement SendButton(AutomationElement window)
+    {
+        return window.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
             new PropertyCondition(AutomationElement.NameProperty, "Send")));
-        ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
     }
 
     // The piece of the transcript whose whole text is this, or null if there is none.

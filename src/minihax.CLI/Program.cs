@@ -5,6 +5,14 @@
 // Everything the agent logs is appended to minihax.log in the working directory, the file's
 // version of the window's internal log.
 //
+// Options choose the settings the window's Model menu chooses. They take the same words as
+// the / commands of the same name, and both start from the same defaults (Agent.cs):
+//
+//   --model <id>         or "default"                      like /model
+//   --effort <level>     or "default", "model"             like /effort
+//   --summary <setting>  auto, concise, detailed, "off" or "default"   like /summary
+//   --list-models        print the endpoint's models and quit           like /models
+//
 // None of the agent's logic is here; see Agent.cs.
 
 using System;
@@ -17,9 +25,13 @@ static class Program
 {
     static readonly string LogPath = Path.Combine(Environment.CurrentDirectory, "minihax.log");
 
+    const string Usage =
+        "Usage: minihax-cli [--model <id>] [--effort <level>] [--summary <setting>] " +
+        "[--list-models]";
+
     // Runs the prompt loop. Returns 1 if the agent cannot be created, for example because
-    // there is no codex login, and 0 otherwise.
-    static int Main()
+    // there is no codex login, 2 if an option is wrong, and 0 otherwise.
+    static int Main(string[] args)
     {
         // Entries carry only the time, so each run's first entry gives the date.
         Log($"--- minihax CLI started {DateTime.Now:yyyy-MM-dd} in " +
@@ -31,8 +43,58 @@ static class Program
             ShowError(ex);
             return 1;
         }
+
+        // The catalog says which efforts each model accepts. Without it minihax still works,
+        // offering only the default efforts.
+        try {
+            agent.DiscoverModels();
+        } catch(InvalidOperationException ex) {
+            Console.WriteLine($"{ex.Message} Continuing with {agent.Settings.Model}.");
+        }
+
+        // Read the options, then apply the model before the effort, whatever their order,
+        // because which efforts are allowed depends on the model.
+        bool listModels = false;
+        string model = null, effort = null, summary = null;
+        for(int i = 0; i < args.Length; i++) {
+            if(args[i] == "--list-models") {
+                listModels = true;
+            } else if(i + 1 < args.Length && args[i] == "--model") {
+                model = args[++i];
+            } else if(i + 1 < args.Length && args[i] == "--effort") {
+                effort = args[++i];
+            } else if(i + 1 < args.Length && args[i] == "--summary") {
+                summary = args[++i];
+            } else {
+                Console.WriteLine(Usage);
+                return 2;
+            }
+        }
+        try {
+            if(model != null) {
+                agent.SetModel(ModelCommand.Parse(agent, model));
+            }
+            if(effort != null) {
+                agent.Settings.SetEffort(EffortCommand.Parse(effort));
+            }
+            if(summary != null) {
+                agent.Settings.SetSummary(SummaryCommand.Parse(summary));
+            }
+        } catch(ArgumentException ex) {
+            // A setting that cannot be used is refused, never replaced by another.
+            Console.WriteLine(ex.Message);
+            return 2;
+        }
+        if(listModels) {
+            Console.WriteLine(Commands.Invoke(agent, "/models", "").Reply);
+            return agent.Settings.AvailableModels == null ? 1 : 0;
+        }
+
         Console.WriteLine(
             $"minihax - {Environment.CurrentDirectory}. Type /help for commands. Log: minihax.log");
+        ModelSettings settings = agent.Settings;
+        Console.WriteLine($"Model {settings.Model}, effort {settings.Effort ?? "model default"}, " +
+                          $"summary {settings.Summary ?? "off"}");
 
         while(true) {
             Console.Write("> ");
@@ -58,6 +120,11 @@ static class Program
                 } catch(Exception ex) {
                     ShowError(ex);
                 }
+                // The same totals the window's status bar shows. The log has every request.
+                Console.WriteLine(
+                    $"[{settings.Model} | this turn " +
+                    $"{RequestStats.TotalTokens(agent.Stats.Turn)} tokens | conversation " +
+                    $"{RequestStats.TotalTokens(agent.Stats.Conversation)} tokens]");
                 Console.WriteLine();
             } else if(command.Exit) {
                 return 0;

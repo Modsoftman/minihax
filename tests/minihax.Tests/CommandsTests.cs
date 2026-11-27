@@ -14,12 +14,19 @@ public class CommandsTests
     [Fact]
     public void EveryCommandClass_IsFound_AndListedInHelp()
     {
-        Assert.Equal(new[] { "/clear", "/exit", "/help" },
+        Assert.Equal(new[] { "/clear", "/effort", "/exit", "/help", "/model", "/models",
+                             "/summary" },
                      Commands.All.Select(command => command.Name));
         Assert.Equal("Type a prompt and press Enter to send it. Commands:\n" +
-                     "  /clear  forget the conversation\n" +
-                     "  /exit   quit\n" +
-                     "  /help   show this list",
+                     "  /clear    forget the conversation\n" +
+                     "  /effort   show or set the reasoning effort: /effort <level>, default, " +
+                     "model\n" +
+                     "  /exit     quit\n" +
+                     "  /help     show this list\n" +
+                     "  /model    show or set the model: /model <id>, /model default\n" +
+                     "  /models   list the endpoint's models: /models refresh\n" +
+                     "  /summary  show or set the reasoning summary: /summary auto, concise, " +
+                     "detailed, off",
                      Commands.HelpText);
     }
 

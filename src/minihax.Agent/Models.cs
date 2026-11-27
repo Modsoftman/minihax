@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+//
+// Model discovery: which models the endpoint offers, and which reasoning efforts each accepts.
+//
+// The public OpenAI Models API (GET https://api.openai.com/v1/models) needs an API key, and
+// lists model ids without saying what each one can do. minihax has no API key: it uses the
+// codex CLI's ChatGPT login. So it asks the place the codex CLI asks, the Codex backend's own
+// catalog, GET https://chatgpt.com/backend-api/codex/models?client_version=..., with the same
+// headers as every other request. That catalog is not publicly documented, but it does
+// describe each model's reasoning efforts, so minihax keeps no table of its own. Agent.cs
+// fetches the catalog (DiscoverModels) and ModelSettings keeps it; this file only reads it.
+//
+// The catalog has many more fields than these, most of them for the codex CLI's own features.
+// It says nothing about reasoning summaries, so minihax offers every summary setting and lets
+// the API refuse one it does not accept.
+
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+
+// One model in the endpoint's catalog. Listed is false for the models the catalog marks
+// "hide", which the codex CLI leaves out of its own model picker; they can still be typed in.
+// Efforts are the reasoning effort values the catalog says the model accepts, and
+// DefaultEffort the one it uses when a request leaves effort out (null if the catalog does
+// not say).
+public record ModelInfo(string Id, string DisplayName, string Description, bool Listed,
+                        IReadOnlyList<string> Efforts, string DefaultEffort);
+
+public static class Models
+{
+    // Reads the catalog's JSON: {"models": [{"slug": ..., "supported_reasoning_levels":
+    // [{"effort": ...}], ...}]}. Keeps the catalog's order. Entries without a slug are skipped,
+    // and every other field may be missing. Throws if the text is not JSON or has no "models".
+    public static List<ModelInfo> Parse(string json)
+    {
+        JsonArray models = JsonNode.Parse(json)?["models"]?.AsArray()
+            ?? throw new System.FormatException("The reply has no \"models\" list.");
+        var result = new List<ModelInfo>();
+        foreach(JsonNode model in models) {
+            string id = (string)model?["slug"];
+            if(string.IsNullOrEmpty(id)) {
+                continue;
+            }
+            var efforts = new List<string>();
+            foreach(JsonNode level in model["supported_reasoning_levels"]?.AsArray() ??
+                                      new JsonArray()) {
+                string effort = (string)level?["effort"];
+                if(effort != null) {
+                    efforts.Add(effort);
+                }
+            }
+            result.Add(new ModelInfo(
+                id,
+                (string)model["display_name"] ?? id,
+                (string)model["description"] ?? "",
+                (string)model["visibility"] != "hide",
+                efforts,
+                (string)model["default_reasoning_level"]));
+        }
+        return result;
+    }
+
+    // The catalog's entry for this model, or null if the catalog has none (or there is no
+    // catalog yet, because discovery has not run or failed).
+    public static ModelInfo Find(IReadOnlyList<ModelInfo> catalog, string id)
+    {
+        return catalog?.FirstOrDefault(model => model.Id == id);
+    }
+}

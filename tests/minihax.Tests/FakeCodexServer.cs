@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // A stand-in for the Codex endpoint. Each request is recorded, and each is answered with the
-// next canned reply, in order. It can be reached two ways:
+// next canned reply, in order. A GET for the model catalog is answered apart from those, with
+// ModelsBody. It can be reached two ways:
 //
 // - In process: the agent loop tests build the Agent's HttpClient on this handler, so nothing
 //   leaves the process.
@@ -29,14 +30,26 @@ class FakeCodexServer : HttpMessageHandler
     readonly Queue<(HttpStatusCode Status, string Body)> replies = new();
     HttpListener listener; // only once Listen() is called
 
-    // Every request received, oldest first.
+    // Every request to the model received, oldest first.
     public List<RecordedRequest> Requests { get; } = new();
+
+    // Every GET for the model catalog, oldest first, and what each is answered with.
+    public List<RecordedRequest> ModelRequests { get; } = new();
+    public HttpStatusCode ModelsStatus { get; set; } = HttpStatusCode.OK;
+    public string ModelsBody { get; set; } = Sse.Catalog();
 
     // Queues a successful reply: a server-sent-event stream that delivers these output items,
     // then reports the response as completed.
     public FakeCodexServer Reply(params JsonObject[] outputItems)
     {
         return ReplyRaw(HttpStatusCode.OK, Sse.Stream("completed", outputItems));
+    }
+
+    // Queues a successful reply whose completed response also carries these fields, such as
+    // "usage" or "reasoning".
+    public FakeCodexServer ReplyWith(JsonObject responseFields, params JsonObject[] outputItems)
+    {
+        return ReplyRaw(HttpStatusCode.OK, Sse.Stream("completed", responseFields, outputItems));
     }
 
     // Queues a reply with any status and body.
@@ -46,10 +59,15 @@ class FakeCodexServer : HttpMessageHandler
         return this;
     }
 
-    // Both ways in end here: record the request and take the next reply.
-    (HttpStatusCode Status, string Body) Answer(string url, Dictionary<string, string> headers,
-                                                string body)
+    // Both ways in end here: record the request and take the next reply. A GET is a request
+    // for the model catalog.
+    (HttpStatusCode Status, string Body) Answer(string method, string url,
+                                                Dictionary<string, string> headers, string body)
     {
+        if(method == "GET") {
+            ModelRequests.Add(new RecordedRequest(url, headers, null));
+            return (ModelsStatus, ModelsBody);
+        }
         Requests.Add(new RecordedRequest(url, headers, JsonNode.Parse(body)));
         if(replies.Count == 0) {
             throw new InvalidOperationException("The test queued no reply for this request.");
@@ -63,8 +81,9 @@ class FakeCodexServer : HttpMessageHandler
                                                 CancellationToken cancellationToken)
     {
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
-        string body = request.Content.ReadAsStringAsync(cancellationToken).Result;
-        var (status, replyBody) = Answer(request.RequestUri.ToString(), headers, body);
+        string body = request.Content?.ReadAsStringAsync(cancellationToken).Result;
+        var (status, replyBody) = Answer(request.Method.Method, request.RequestUri.ToString(),
+                                         headers, body);
         return new HttpResponseMessage(status) {
             Content = new StringContent(replyBody, Encoding.UTF8, "text/event-stream"),
         };
@@ -108,7 +127,8 @@ class FakeCodexServer : HttpMessageHandler
                                                                name => request.Headers[name]);
             string body = new StreamReader(request.InputStream).ReadToEnd();
             try {
-                var (status, replyBody) = Answer(request.Url.ToString(), headers, body);
+                var (status, replyBody) = Answer(request.HttpMethod, request.Url.ToString(),
+                                                 headers, body);
                 context.Response.StatusCode = (int)status;
                 context.Response.ContentType = "text/event-stream";
                 byte[] bytes = Encoding.UTF8.GetBytes(replyBody);
@@ -135,6 +155,13 @@ static class Sse
     // each finished item; the agent should ignore the deltas.
     public static string Stream(string status, params JsonObject[] outputItems)
     {
+        return Stream(status, null, outputItems);
+    }
+
+    // The same, with more fields in the final response, such as "usage" and "reasoning".
+    public static string Stream(string status, JsonObject responseFields,
+                                params JsonObject[] outputItems)
+    {
         var text = new StringBuilder();
         text.Append(Event(new JsonObject { ["type"] = "response.created" }));
         foreach(JsonObject item in outputItems) {
@@ -147,11 +174,68 @@ static class Sse
                 ["item"] = item,
             }));
         }
+        var response = new JsonObject { ["status"] = status, ["output"] = new JsonArray() };
+        foreach(var field in responseFields ?? new JsonObject()) {
+            response[field.Key] = field.Value?.DeepClone();
+        }
         text.Append(Event(new JsonObject {
             ["type"] = "response." + status,
-            ["response"] = new JsonObject { ["status"] = status, ["output"] = new JsonArray() },
+            ["response"] = response,
         }));
         return text.ToString();
+    }
+
+    // A "usage" object as the endpoint reports it. A null count is left out, as if the API had
+    // not reported it.
+    public static JsonObject Usage(long? input, long? cached, long? output, long? reasoning)
+    {
+        var usage = new JsonObject();
+        if(input != null) {
+            usage["input_tokens"] = input;
+        }
+        if(cached != null) {
+            usage["input_tokens_details"] = new JsonObject { ["cached_tokens"] = cached };
+        }
+        if(output != null) {
+            usage["output_tokens"] = output;
+        }
+        if(reasoning != null) {
+            usage["output_tokens_details"] = new JsonObject { ["reasoning_tokens"] = reasoning };
+        }
+        if(input != null && output != null) {
+            usage["total_tokens"] = input + output;
+        }
+        return usage;
+    }
+
+    // A model catalog like the endpoint's, cut down to the fields minihax reads plus one it
+    // does not. gpt-6-luna is minihax's default; gpt-6-sol also accepts ultra; gpt-hidden is
+    // left out of model pickers.
+    public static string Catalog()
+    {
+        static JsonObject Model(string slug, string visibility, string defaultEffort,
+                                params string[] efforts)
+        {
+            var levels = new JsonArray();
+            foreach(string effort in efforts) {
+                levels.Add(new JsonObject { ["effort"] = effort, ["description"] = effort });
+            }
+            return new JsonObject {
+                ["slug"] = slug,
+                ["display_name"] = slug.ToUpperInvariant(),
+                ["description"] = $"The {slug} model.",
+                ["visibility"] = visibility,
+                ["default_reasoning_level"] = defaultEffort,
+                ["supported_reasoning_levels"] = levels,
+                ["context_window"] = 272000,
+            };
+        }
+        return new JsonObject {
+            ["models"] = new JsonArray(
+                Model("gpt-6-sol", "list", "low", "low", "medium", "high", "xhigh", "max", "ultra"),
+                Model("gpt-6-luna", "list", "medium", "low", "medium", "high", "xhigh", "max"),
+                Model("gpt-hidden", "hide", "low", "low")),
+        }.ToJsonString();
     }
 
     // A finished assistant message holding one piece of text.
@@ -169,13 +253,18 @@ static class Sse
     }
 
     // A finished reasoning item. With store:false the server returns the reasoning encrypted,
-    // and the agent must send it back unchanged.
-    public static JsonObject Reasoning(string encryptedContent)
+    // and the agent must send it back unchanged. Each summary is one readable summary_text
+    // part, as the server writes when a request asks for a reasoning summary.
+    public static JsonObject Reasoning(string encryptedContent, params string[] summaries)
     {
+        var summary = new JsonArray();
+        foreach(string text in summaries) {
+            summary.Add(new JsonObject { ["type"] = "summary_text", ["text"] = text });
+        }
         return new JsonObject {
             ["id"] = "rs_" + Guid.NewGuid().ToString("N"),
             ["type"] = "reasoning",
-            ["summary"] = new JsonArray(),
+            ["summary"] = summary,
             ["encrypted_content"] = encryptedContent,
         };
     }

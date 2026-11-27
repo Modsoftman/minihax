@@ -9,7 +9,9 @@
 // - Context: everything the model receives, item by item, colored by who wrote it: the user,
 //   the scaffold (minihax itself) or the model.
 //
-// The View menu shows and hides the last two. None of the agent's logic is here; see Agent.cs.
+// The View menu shows and hides the last two. The Model menu chooses the model, its reasoning
+// effort and its reasoning summary, and the status bar at the bottom shows them with the token
+// totals. None of the agent's logic is here; see Agent.cs.
 
 using System;
 using System.Collections.Generic;
@@ -19,6 +21,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -35,6 +39,21 @@ class MainForm : Form
     // letting it run in the page.
     static readonly MarkdownPipeline Pipeline =
         new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
+
+    // The menu's names for the reasoning settings. The values are what requests send.
+    static readonly Dictionary<string, string> EffortNames = new Dictionary<string, string> {
+        ["none"] = "None", ["minimal"] = "Minimal", ["low"] = "Low", ["medium"] = "Medium",
+        ["high"] = "High", ["xhigh"] = "Extra High", ["max"] = "Maximum", ["ultra"] = "Ultra",
+    };
+    static readonly Dictionary<string, string> SummaryNames = new Dictionary<string, string> {
+        ["auto"] = "Automatic", ["concise"] = "Concise", ["detailed"] = "Detailed",
+    };
+
+    // Indented JSON, for showing a context item in the Selected entry box.
+    static readonly JsonSerializerOptions Readable = new JsonSerializerOptions {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     // The window's colors. The three "who wrote it" colors are shared with the pages below:
     // blue for the user, amber for the scaffold, green for the model.
@@ -95,6 +114,13 @@ class MainForm : Form
         .note { color: #656d76; font-style: italic; }
         .divider { color: #8b949e; font-size: 12px; margin: 14px 0 8px;
                    border-bottom: 1px solid #e3e6ea; padding-bottom: 3px; }
+        .intro { margin-bottom: 12px; }
+        div.item[data-index] { cursor: pointer; }
+        div.item[data-index]:hover { outline: 1px solid var(--c); }
+        .sublabel { color: #656d76; font-size: 11px; font-weight: 600; }
+        .summary { background: #fff; border: 1px dashed var(--model); border-radius: 4px;
+                   padding: 4px 8px; margin: 4px 0; }
+        .encrypted { font-size: 12px; color: #444; margin-top: 4px; }
         """;
 
     readonly MenuStrip menu = new MenuStrip { Padding = new Padding(6, 3, 0, 3) };
@@ -107,6 +133,18 @@ class MainForm : Form
         CheckOnClick = true,
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.K,
+    };
+    // The Model menu. The three choice lists are filled in each time they open, from the
+    // agent's current settings and model catalog, so they are never out of date.
+    readonly ToolStripMenuItem modelMenu = new ToolStripMenuItem("&Model") { Enabled = false };
+    readonly ToolStripMenuItem selectModelItem = new ToolStripMenuItem("Select &Model");
+    readonly ToolStripMenuItem effortItem = new ToolStripMenuItem("Reasoning &Effort");
+    readonly ToolStripMenuItem summaryItem = new ToolStripMenuItem("Reasoning &Summary");
+    readonly ToolStripMenuItem refreshItem = new ToolStripMenuItem("&Refresh Available Models");
+    readonly StatusStrip statusStrip = new StatusStrip { SizingGrip = false };
+    readonly ToolStripStatusLabel statusLabel = new ToolStripStatusLabel {
+        Spring = true,
+        TextAlign = ContentAlignment.MiddleLeft,
     };
 
     // Name sets each page's UI Automation id, which the smoke tests use to tell them apart.
@@ -164,6 +202,12 @@ class MainForm : Form
     readonly List<string> logDetails = new List<string>();
     readonly StringBuilder transcriptHtml = new StringBuilder();
     Agent agent;
+    bool busy;                 // true while a turn runs or the model list is being fetched
+    string modelListNote = ""; // why there is no model list, for the status bar
+
+    // The context as the panel last showed it, so a click on an item can show its JSON.
+    JsonArray shownContext = new JsonArray();
+    IReadOnlyList<string> shownIds = new string[0];
 
     // Builds the window's controls and wires up their events. The agent is created later, in
     // OnLoad, so that an error creating it can be shown in the window.
@@ -213,12 +257,28 @@ class MainForm : Form
         exitItem.Click += (sender, e) => Close();
         menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
         menu.Items.Add(new ToolStripMenuItem("&View", null, logMenuItem, contextMenuItem));
+        // A placeholder in each list, so it shows its arrow before it is first opened.
+        foreach(ToolStripMenuItem list in new[] { selectModelItem, effortItem, summaryItem }) {
+            list.DropDownItems.Add("(none)");
+        }
+        modelMenu.DropDownItems.AddRange(new ToolStripItem[] {
+            selectModelItem, effortItem, summaryItem, new ToolStripSeparator(), refreshItem,
+        });
+        menu.Items.Add(modelMenu);
+        selectModelItem.DropDownOpening += (sender, e) => FillModelList();
+        effortItem.DropDownOpening += (sender, e) => FillEffortList();
+        summaryItem.DropDownOpening += (sender, e) => FillSummaryList();
+        refreshItem.Click += async (sender, e) => await RefreshModels(reportFailure: true);
+        statusStrip.Items.Add(statusLabel);
+        statusStrip.BackColor = Backdrop;
+        statusStrip.ForeColor = Muted;
         menu.Renderer = new ToolStripProfessionalRenderer(new MenuColors());
         menu.BackColor = Backdrop;
 
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 4, 10, 10) };
         body.Controls.Add(contextSplit);
         Controls.Add(body);
+        Controls.Add(statusStrip);
         Controls.Add(menu);
         MainMenuStrip = menu;
 
@@ -292,16 +352,241 @@ class MainForm : Form
         await contextView.EnsureCoreWebView2Async(webViewEnvironment);
         transcript.CoreWebView2.NavigationStarting += OnNavigationStarting;
         contextView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+        contextView.CoreWebView2.WebMessageReceived += OnContextItemClicked;
         await LoadContextPage();
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
             agent.ContextChanged = OnContextChanged;
-            ShowContext(new JsonArray());
+            ShowContext(new JsonArray(), new string[0]);
         } catch(Exception ex) {
             ShowError(ex);
             sendButton.Enabled = false;
+            statusLabel.Text = "No agent: see the transcript";
         }
         ShowTranscript("");
+        if(agent != null) {
+            // Without the catalog minihax still works, with only the default efforts, so a
+            // failure here goes to the log and the status bar, not the transcript.
+            await RefreshModels(reportFailure: false);
+        }
+    }
+
+    // Fetches the endpoint's model catalog on a background thread. Send and the Model menu
+    // wait for it, so the settings cannot change underneath it.
+    async Task RefreshModels(bool reportFailure)
+    {
+        SetBusy(true);
+        statusLabel.Text = "Listing the available models...";
+        try {
+            await Task.Run(() => agent.DiscoverModels());
+            modelListNote = "";
+        } catch(InvalidOperationException ex) {
+            modelListNote = "no model list (see the log)";
+            if(reportFailure) {
+                ShowError(ex);
+                ShowTranscript("");
+            }
+        }
+        SetBusy(false);
+    }
+
+    // While a turn runs, or the catalog is fetched, nothing may be sent and no setting may
+    // change. Settings changed between turns apply from the next request.
+    void SetBusy(bool isBusy)
+    {
+        busy = isBusy;
+        sendButton.Enabled = !busy && agent != null;
+        modelMenu.Enabled = !busy && agent != null;
+        UpdateStatus();
+    }
+
+    // The status bar: the settings the next request will use, and the token totals the API
+    // reported for the last turn and for the whole conversation.
+    void UpdateStatus()
+    {
+        if(agent == null) {
+            return;
+        }
+        ModelSettings settings = agent.Settings;
+        string model = settings.Model == settings.DefaultModel
+            ? $"{settings.Model} (minihax default)"
+            : settings.Model;
+        string effort = settings.Effort == null ? "model default"
+                      : settings.Effort == ModelSettings.DefaultEffort
+                      ? $"{settings.Effort} (minihax default)"
+                      : settings.Effort;
+        if(settings.EffortNote != null) {
+            effort += $" ({settings.EffortNote})";
+        }
+        var parts = new List<string> {
+            $"Model: {model}",
+            $"Effort: {effort}",
+            $"Summary: {settings.Summary ?? "off"}",
+            $"Last turn: {Tokens(agent.Stats.Turn)}",
+            $"Conversation: {Tokens(agent.Stats.Conversation)}",
+        };
+        if(modelListNote.Length > 0) {
+            parts.Add(modelListNote);
+        }
+        if(busy) {
+            parts.Insert(0, "Working");
+        }
+        statusLabel.Text = string.Join("   ·   ", parts);
+    }
+
+    // The total tokens the API reported for these requests, for the status bar.
+    static string Tokens(IReadOnlyList<RequestStats> requests)
+    {
+        return requests.Count == 0
+            ? "no requests"
+            : $"{RequestStats.TotalTokens(requests)} tokens";
+    }
+
+    // Select Model: minihax's default first, then each model the catalog lists, then a way
+    // to type any id. The current model is checked.
+    void FillModelList()
+    {
+        ModelSettings settings = agent.Settings;
+        ToolStripItemCollection items = selectModelItem.DropDownItems;
+        items.Clear();
+        AddChoice(items, $"minihax default ({settings.DefaultModel})",
+                  settings.Model == settings.DefaultModel, true,
+                  () => ChangeModel(settings.DefaultModel));
+        items.Add(new ToolStripSeparator());
+        if(settings.AvailableModels == null) {
+            items.Add(new ToolStripMenuItem("(no model list: use Refresh Available Models)") {
+                Enabled = false,
+            });
+        } else {
+            foreach(ModelInfo model in settings.AvailableModels.Where(model => model.Listed)) {
+                ToolStripMenuItem item = AddChoice(items, $"{model.Id}   {model.DisplayName}",
+                    settings.Model == model.Id && model.Id != settings.DefaultModel, true,
+                    () => ChangeModel(model.Id));
+                item.ToolTipText = model.Description;
+            }
+        }
+        bool listed = settings.AvailableModels?.Any(m => m.Listed && m.Id == settings.Model)
+                      == true;
+        bool typedIn = settings.Model != settings.DefaultModel && !listed;
+        if(typedIn) {
+            AddChoice(items, $"{settings.Model} (typed in)", true, true, () => { });
+        }
+        items.Add(new ToolStripSeparator());
+        var other = new ToolStripMenuItem("&Other model...");
+        other.Click += (sender, e) => {
+            string id = Microsoft.VisualBasic.Interaction.InputBox(
+                "Model id. It does not have to be in the endpoint's list; the endpoint says " +
+                "whether it knows it on the next request.", "Other model", settings.Model);
+            if(id.Trim().Length > 0) {
+                ChangeModel(id.Trim());
+            }
+        };
+        items.Add(other);
+    }
+
+    // Reasoning Effort: minihax's default and the model's own default first, then every
+    // effort value, enabled only if the current model accepts it.
+    void FillEffortList()
+    {
+        ModelSettings settings = agent.Settings;
+        ToolStripItemCollection items = effortItem.DropDownItems;
+        items.Clear();
+        AddChoice(items, $"minihax default ({EffortNames[ModelSettings.DefaultEffort]})",
+                  settings.Effort == ModelSettings.DefaultEffort,
+                  settings.IsEffortAllowed(ModelSettings.DefaultEffort),
+                  () => ChangeEffort(ModelSettings.DefaultEffort));
+        AddChoice(items, "Model default (left out of requests)", settings.Effort == null, true,
+                  () => ChangeEffort(null));
+        items.Add(new ToolStripSeparator());
+        foreach(string effort in ModelSettings.EffortValues) {
+            AddChoice(items, $"{EffortNames[effort]} ({effort})",
+                      settings.Effort == effort && effort != ModelSettings.DefaultEffort,
+                      settings.IsEffortAllowed(effort), () => ChangeEffort(effort));
+        }
+        if(settings.ModelInfo == null) {
+            items.Add(new ToolStripSeparator());
+            items.Add(new ToolStripMenuItem(
+                $"(the model list does not describe {settings.Model}, so only the defaults)") {
+                Enabled = false,
+            });
+        }
+    }
+
+    // Reasoning Summary: off, or one of the three settings. The catalog does not say which
+    // models write summaries, so all of them are offered.
+    void FillSummaryList()
+    {
+        ModelSettings settings = agent.Settings;
+        ToolStripItemCollection items = summaryItem.DropDownItems;
+        items.Clear();
+        AddChoice(items, "Disabled (left out of requests)", settings.Summary == null, true,
+                  () => ChangeSummary(null));
+        foreach(string summary in ModelSettings.SummaryValues) {
+            string name = $"{SummaryNames[summary]} ({summary})" +
+                          (summary == ModelSettings.DefaultSummary ? ", minihax default" : "");
+            AddChoice(items, name, settings.Summary == summary, true, () => ChangeSummary(summary));
+        }
+    }
+
+    // One item of a choice list. WinForms menus have no radio buttons, so the chosen item is
+    // checked, and each list checks only one item.
+    static ToolStripMenuItem AddChoice(ToolStripItemCollection items, string text, bool chosen,
+                                       bool enabled, Action choose)
+    {
+        var item = new ToolStripMenuItem(text) { Checked = chosen, Enabled = enabled };
+        item.Click += (sender, e) => choose();
+        items.Add(item);
+        return item;
+    }
+
+    // Switches model. A new model needs a new conversation (see Agent.SetModel). If there is
+    // no conversation yet, there is nothing to lose, so it just switches. Otherwise it asks
+    // first, and clears the conversation only if you agree.
+    void ChangeModel(string id)
+    {
+        ModelSettings settings = agent.Settings;
+        if(id == settings.Model) {
+            return;
+        }
+        if(agent.HasConversation) {
+            DialogResult answer = MessageBox.Show(this,
+                $"Changing the model to {id} starts a new conversation: the reasoning in this " +
+                $"one was written by {settings.Model}, and another model cannot read it.\n\n" +
+                "Clear the conversation and change the model?",
+                "Change model", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            if(answer != DialogResult.OK) {
+                return;
+            }
+            agent.Clear();
+            transcriptHtml.Clear();
+        }
+        try {
+            agent.SetModel(id);
+            transcriptHtml.Append(
+                $"<div class=\"command\">{WebUtility.HtmlEncode($"Model: {id}")}</div>");
+        } catch(ArgumentException ex) {
+            ShowError(ex);
+        }
+        ShowTranscript("");
+        ShowContext(shownContext, shownIds); // the system prompt names the model
+        UpdateStatus();
+    }
+
+    void ChangeEffort(string effort)
+    {
+        try {
+            agent.Settings.SetEffort(effort);
+        } catch(ArgumentException ex) {
+            ShowError(ex);
+            ShowTranscript("");
+        }
+        UpdateStatus();
+    }
+
+    void ChangeSummary(string summary)
+    {
+        agent.Settings.SetSummary(summary);
+        UpdateStatus();
     }
 
     // Send: runs a / command at once and shows its reply. Otherwise puts the prompt in the
@@ -330,10 +615,14 @@ class MainForm : Form
             transcriptHtml.Append(
                 $"<div class=\"command\">{WebUtility.HtmlEncode(command.Reply)}</div>");
             ShowTranscript("");
+            // /model and the other setting commands change what the status bar and the
+            // context panel show.
+            ShowContext(shownContext, shownIds);
+            UpdateStatus();
             return;
         }
 
-        sendButton.Enabled = false;
+        SetBusy(true);
         transcriptHtml.Append($"<div class=\"prompt\">{WebUtility.HtmlEncode(prompt)}</div>");
         ShowTranscript("<div class=\"working\">Working...</div>");
 
@@ -348,7 +637,7 @@ class MainForm : Form
         }
 
         ShowTranscript("");
-        sendButton.Enabled = true;
+        SetBusy(false);
         promptBox.Focus();
     }
 
@@ -433,27 +722,52 @@ class MainForm : Form
             $"<style>{SharedStyle}{ContextStyle}</style></head><body>" +
             "<div class=\"legend\"><span class=\"user\">User</span>" +
             "<span class=\"scaffold\">Scaffold</span><span class=\"model\">Model</span></div>" +
+            "<div class=\"note intro\">What minihax keeps and sends with every request. The " +
+            "server may add context of its own, which minihax never sees. Click an input " +
+            "item to see its JSON in Selected entry.</div>" +
             "<div id=\"items\"></div><script>" +
             "window.chrome.webview.addEventListener('message', e => {" +
             " document.getElementById('items').innerHTML = e.data;" +
             " window.scrollTo(0, document.body.scrollHeight); });" +
+            "document.addEventListener('click', e => {" +
+            " const item = e.target.closest('[data-index]');" +
+            " if(item) { window.chrome.webview.postMessage(item.dataset.index); } });" +
             "</script></body></html>");
         return loaded.Task;
     }
 
     // Called by the agent with a copy of its context each time the context changes, from the
     // thread running the loop. Hops to the UI thread, like Log.
-    void OnContextChanged(JsonArray context)
+    void OnContextChanged(JsonArray context, IReadOnlyList<string> receivedIds)
     {
-        BeginInvoke(new Action(() => ShowContext(context)));
+        BeginInvoke(new Action(() => ShowContext(context, receivedIds)));
+    }
+
+    // A click on an input item in the context panel shows that item's JSON in the Selected
+    // entry box, exactly as minihax keeps it and sends it.
+    void OnContextItemClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if(!int.TryParse(e.TryGetWebMessageAsString(), out int i) || i < 0 ||
+           i >= shownContext.Count) {
+            return;
+        }
+        logList.ClearSelected();
+        string id = shownIds[i];
+        string about = $"Context item [{i}], as minihax keeps it and sends it in every " +
+            "request's input." + (id == null ? "" :
+            $" The server sent it with the id {id}, which step 7 removed.");
+        logDetail.Text = $"{about}\n\n{shownContext[i].ToJsonString(Readable)}"
+            .ReplaceLineEndings("\r\n");
     }
 
     // Shows what the model receives on each request: the system prompt and tools, which the
     // scaffold sends every time, then each item of the context in order, colored by who wrote
     // it. The page shows the raw text of each item, not Markdown, because that is what the
     // model sees.
-    void ShowContext(JsonArray context)
+    void ShowContext(JsonArray context, IReadOnlyList<string> receivedIds)
     {
+        shownContext = context;
+        shownIds = receivedIds;
         var html = new StringBuilder();
         html.Append(InstructionsDetails());
         html.Append(Details("scaffold", "Scaffold · tool definitions (tools)",
@@ -464,30 +778,29 @@ class MainForm : Form
                         "item.</div>");
         }
         for(int i = 0; i < context.Count; i++) {
-            html.Append(ContextItem(i, context[i]));
+            html.Append(ContextItem(i, context[i], receivedIds[i]));
         }
         contextView.CoreWebView2.PostWebMessageAsString(html.ToString());
     }
 
-    // One context item as HTML: who wrote it and what type it is, then its text.
-    static string ContextItem(int index, JsonNode item)
+    // One context item as HTML: who wrote it and what type it is, then its text. receivedId
+    // is the id the server sent the item with, or null.
+    static string ContextItem(int index, JsonNode item, string receivedId)
     {
         string type = (string)item["type"];
         string role = (string)item["role"];
         string callId = (string)item["call_id"];
         string who, label, text;
+        string bodyHtml = null;
         if(type == "message" && role == "user") {
             (who, label, text) = ("user", "User · message", MessageText(item["content"]));
         } else if(type == "message") {
             (who, label, text) = ("model", $"Model · message ({role})",
                                   MessageText(item["content"]));
         } else if(type == "reasoning") {
-            // The model's reasoning comes back encrypted (see "include" in Agent.Ask). Only
-            // the server can read it, so its size is all there is to show.
-            string encrypted = (string)item["encrypted_content"] ?? "";
-            (who, label, text) = ("model", "Model · reasoning",
-                                  $"(encrypted, {encrypted.Length:N0} chars; only the " +
-                                  "server can read it)");
+            (who, label, text) = ("model", "Model · reasoning" +
+                                  (receivedId == null ? "" : $" · {receivedId}"), "");
+            bodyHtml = ReasoningBody(item);
         } else if(type == "function_call") {
             (who, label, text) = ("model", $"Model · tool call {callId}",
                                   $"{(string)item["name"]} {(string)item["arguments"]}");
@@ -498,9 +811,30 @@ class MainForm : Form
             (who, label, text) = ("scaffold", type, item.ToJsonString());
         }
         string tag = type == "function_call_output" ? "pre" : "div";
-        return $"<div class=\"item {who}\"><div class=\"label\"><span class=\"index\">" +
-               $"[{index}]</span>{WebUtility.HtmlEncode(label)}</div>" +
-               $"<{tag} class=\"body\">{WebUtility.HtmlEncode(text)}</{tag}></div>";
+        bodyHtml ??= $"<{tag} class=\"body\">{WebUtility.HtmlEncode(text)}</{tag}>";
+        return $"<div class=\"item {who}\" data-index=\"{index}\"><div class=\"label\">" +
+               $"<span class=\"index\">[{index}]</span>{WebUtility.HtmlEncode(label)}</div>" +
+               $"{bodyHtml}</div>";
+    }
+
+    // A reasoning item has two very different parts, shown apart. The summary is readable
+    // text the server wrote about the reasoning, for people. The encrypted content is the
+    // reasoning itself, which only the server can decrypt, and which minihax sends back
+    // unchanged so the model keeps its train of thought (see "include" in Agent.Ask).
+    static string ReasoningBody(JsonNode item)
+    {
+        string summary = ModelSettings.ReasoningSummary(item);
+        string encrypted = (string)item["encrypted_content"] ?? "";
+        string summaryHtml = summary.Length > 0
+            ? $"<div class=\"body\">{WebUtility.HtmlEncode(summary)}</div>"
+            : "<div class=\"note\">None: no summary was asked for, or the model wrote none." +
+              "</div>";
+        return "<div class=\"summary\"><div class=\"sublabel\">Reasoning summary: " +
+               "generated from the reasoning, for you to read. It is not the reasoning " +
+               $"itself.</div>{summaryHtml}</div>" +
+               "<div class=\"encrypted\"><span class=\"sublabel\">Encrypted reasoning:</span> " +
+               $"{encrypted.Length:N0} chars, sent back unchanged. Only the server can read " +
+               "it, and its length is not a token count.</div>";
     }
 
     // A message's text. A user message holds a string; a model message holds a list of parts.

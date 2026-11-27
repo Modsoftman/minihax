@@ -23,6 +23,12 @@
 // conversation exists only in this process. A second prompt is simply another user message
 // appended to the same array, which is all "chat memory" is.
 //
+// One prompt is one "turn". A turn makes one request to the model, then another after each
+// response that asks for tools, so a turn may be several requests.
+//
+// Which model is used, and how it reasons, are settings of their own (ModelSettings.cs), and
+// the token counts of each request are tallied in Usage.cs.
+//
 // The model is reached through your ChatGPT account, not an API key. minihax borrows the
 // login that the codex CLI saved in ~/.codex/auth.json and calls the endpoint the codex CLI
 // uses. hax does the same for codex CLI credentials (src/providers/codex_auth.c). This
@@ -30,6 +36,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -38,6 +45,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 
 // The agent: the system prompt, the tools, the conversation context, and Ask(), which runs the
 // agent loop for one prompt. It does all its work synchronously; the caller picks the thread.
@@ -45,9 +53,12 @@ public class Agent
 {
     // Override with MINIHAX_API_URL.
     const string DefaultApiUrl = "https://chatgpt.com/backend-api/codex/responses";
-    const string DefaultModel = "gpt-6-luna"; // override with MINIHAX_MODEL
-    const string ReasoningEffort = "medium";
-    const int MaxTurns = 20; // guard against a model that never stops calling tools
+    const int MaxRequests = 20; // guard against a model that never stops calling tools
+
+    // The codex CLI version minihax says it is, in the User-Agent header and when it asks for
+    // the model catalog. The catalog lists only the models a client of that version can use,
+    // so an old version here hides newer models.
+    const string CodexClientVersion = "0.171.0";
 
     // Adapted from hax's DEFAULT_SYSTEM_PROMPT (src/agent_core.c), keeping only what fits a
     // read-only agent. Step 1 adds an Environment section and ./AGENTS.md after it. Each
@@ -77,16 +88,21 @@ public class Agent
     readonly Action<string, string> log; // (one-line summary, full detail or null)
     readonly HttpClient http;
     readonly string apiUrl;
-    readonly string model;
     readonly string accessToken;
     readonly string accountId;
-    readonly string systemPrompt;
     readonly Toolbox toolbox;
     readonly JsonArray tools; // the toolbox's definitions, as each request sends them
+    string systemPrompt;
     JsonArray context = new JsonArray();
 
+    // receivedIds[i] is the id context[i] had when the server sent it, or null for the items
+    // minihax wrote (prompts and tool results). Step 7 removes the ids from the context
+    // itself, so this list exists only to show them; it is never sent.
+    List<string> receivedIds = new List<string>();
+
     // The system prompt and the tool definitions exactly as each request sends them, for a
-    // front end to show. They are fixed once the constructor has run.
+    // front end to show. The tools are fixed once the constructor has run. The system prompt
+    // names the model, so SetModel builds it again.
     public string Instructions => systemPrompt;
     public string ToolDefinitions { get; }
 
@@ -95,13 +111,24 @@ public class Agent
 
     // The parts step 1 joined into Instructions, in order, so a front end can show how the
     // system prompt was put together.
-    public IReadOnlyList<PromptPart> InstructionParts { get; }
+    public IReadOnlyList<PromptPart> InstructionParts { get; private set; }
 
     // Called with a copy of the whole context each time it changes: after steps 3 and 7, and
-    // on Clear. The window uses it to show the context as it grows. Like log, it runs on the
-    // thread that runs the loop; the copy means the caller can read it on any thread while
-    // the loop goes on changing the original.
-    public Action<JsonArray> ContextChanged { get; set; }
+    // on Clear, along with the id each item had when it arrived (see receivedIds). The window
+    // uses it to show the context as it grows. Like log, it runs on the thread that runs the
+    // loop; the copies mean the caller can read them on any thread while the loop goes on
+    // changing the originals.
+    public Action<JsonArray, IReadOnlyList<string>> ContextChanged { get; set; }
+
+    // The model and its reasoning settings, which each request is made with, and the
+    // endpoint's catalog of models they are checked against.
+    public ModelSettings Settings { get; }
+
+    // The token counts and timing of each request, for the current turn and the conversation.
+    public UsageTotals Stats { get; } = new UsageTotals();
+
+    // True once a prompt has been added, until Clear.
+    public bool HasConversation => context.Count > 0;
 
     // Reads the codex CLI's saved login, then does steps 1 and 2. Everything the agent does is
     // reported to log as a one-line summary and the full detail (or null). Throws if there is
@@ -111,7 +138,7 @@ public class Agent
                  string authPath = null)
     {
         this.log = log;
-        model = Environment.GetEnvironmentVariable("MINIHAX_MODEL") ?? DefaultModel;
+        Settings = new ModelSettings(log);
         // The smoke tests point the built apps at a fake server on localhost with this.
         apiUrl = Environment.GetEnvironmentVariable("MINIHAX_API_URL") ?? DefaultApiUrl;
 
@@ -137,9 +164,23 @@ public class Agent
         }
         log($"Credentials read from {authPath}; requests go to {apiUrl}", null);
 
-        // 1. Construct the system prompt from up to three parts, joined by blank lines: fixed
-        //    guidance, facts about this machine, then project guidance from ./AGENTS.md if
-        //    there is one. Each part is logged with where its text came from, then the whole.
+        BuildSystemPrompt(); // step 1
+
+        // 2. Define the available tools and their schemas. Each tool is a class of its own in
+        //    the Tools folder. The toolbox finds them all, and runs them by name in step 6.
+        toolbox = new Toolbox();
+        tools = toolbox.Definitions();
+        ToolDefinitions = tools.ToJsonString(Readable);
+        log("2. Tools defined: " + string.Join(", ", toolbox.Names), ToolDefinitions);
+    }
+
+    // 1. Construct the system prompt from up to three parts, joined by blank lines: fixed
+    //    guidance, facts about this machine, then project guidance from ./AGENTS.md if there
+    //    is one. Each part is logged with where its text came from, then the whole. The
+    //    constructor does this once, and SetModel again, because the Environment part names
+    //    the model.
+    void BuildSystemPrompt()
+    {
         var parts = new List<PromptPart>();
         parts.Add(new PromptPart("Fixed guidance", "the SystemPrompt constant in Agent.cs",
                                  SystemPrompt));
@@ -147,7 +188,7 @@ public class Agent
             "# Environment\n\n" +
             $"- Working directory: {Environment.CurrentDirectory}\n" +
             $"- Operating system: {RuntimeInformation.OSDescription}\n" +
-            $"- Model: {model}"));
+            $"- Model: {Settings.Model}"));
         string agentsMd = Path.GetFullPath("AGENTS.md");
         if(File.Exists(agentsMd)) {
             // Coding models tend to open AGENTS.md first, so say it is already here in full.
@@ -169,33 +210,81 @@ public class Agent
         systemPrompt = string.Join("\n\n", parts.Select(part => part.Text));
         log($"1. System prompt built from {parts.Count} parts, joined by blank lines " +
             $"({systemPrompt.Length:N0} chars)", systemPrompt);
-
-        // 2. Define the available tools and their schemas. Each tool is a class of its own in
-        //    the Tools folder. The toolbox finds them all, and runs them by name in step 6.
-        toolbox = new Toolbox();
-        tools = toolbox.Definitions();
-        ToolDefinitions = tools.ToJsonString(Readable);
-        log("2. Tools defined: " + string.Join(", ", toolbox.Names), ToolDefinitions);
     }
 
-    // Forget the conversation. The system prompt and tools stay.
+    // Forget the conversation and its statistics. The system prompt, tools and settings stay.
     public void Clear()
     {
         context = new JsonArray();
+        receivedIds = new List<string>();
+        Stats.Clear();
         log("Context cleared", null);
         ReportContext();
+    }
+
+    // Switch to another model. Only between conversations: a conversation's encrypted
+    // reasoning was written by its model and is resent with every request, and another model
+    // cannot read it. It also keeps an experiment fair, since each conversation then has one
+    // model throughout. Any id is accepted; the endpoint says whether it knows it on the next
+    // request. Builds the system prompt again, because it names the model.
+    public void SetModel(string id)
+    {
+        id = id?.Trim() ?? "";
+        if(id.Length == 0) {
+            throw new ArgumentException("Give a model id.");
+        }
+        if(id == Settings.Model) {
+            return; // nothing changes, so the conversation can stay
+        }
+        if(HasConversation) {
+            throw new InvalidOperationException(
+                "Changing the model starts a new conversation. Clear this one first (/clear).");
+        }
+        Settings.SetModel(id);
+        BuildSystemPrompt();
+    }
+
+    // Fetch the endpoint's model catalog (see Models.cs) and hand it to Settings. This is not
+    // part of the loop and sends nothing to a model: the front ends call it at startup and
+    // when asked. Throws if the catalog cannot be had, and keeps any earlier one. minihax
+    // works without one, offering only the default efforts.
+    public IReadOnlyList<ModelInfo> DiscoverModels()
+    {
+        string url = apiUrl.Substring(0, apiUrl.LastIndexOf('/')) +
+                     "/models?client_version=" + CodexClientVersion;
+        string body;
+        int status;
+        try {
+            body = Get(url, out status);
+        } catch(Exception ex) when(ex is HttpRequestException ||
+                                   ex is OperationCanceledException) {
+            log($"Models: GET {url} failed: {ex.Message}", ex.ToString());
+            throw new InvalidOperationException($"Could not list the models: {ex.Message}");
+        }
+        // The body as it came: the catalog is large, and indenting it would make it larger.
+        // The entry after this one lists what minihax read from it.
+        log($"Models: GET {url}: HTTP {status}, {body.Length:N0} chars", body);
+        if(status != 200) {
+            throw new InvalidOperationException(status == 401
+                ? "The ChatGPT login has expired. Run `codex` to refresh it."
+                : $"Could not list the models (HTTP {status}). The log has the reply.");
+        }
+        Settings.UseCatalog(body);
+        return Settings.AvailableModels;
     }
 
     // Hands a copy of the context to ContextChanged, if anyone is listening.
     void ReportContext()
     {
-        ContextChanged?.Invoke(context.DeepClone().AsArray());
+        ContextChanged?.Invoke(context.DeepClone().AsArray(), receivedIds.ToArray());
     }
 
     // The agent loop for one prompt: steps 3-9. It blocks until the model has answered, so
     // the window runs it on a background thread. Returns the final answer, in Markdown.
     public string Ask(string userPrompt)
     {
+        Stats.StartTurn();
+
         // 3. Append the user prompt to the context. After earlier prompts, the context
         //    still holds that whole conversation.
         context.Add(new JsonObject {
@@ -203,10 +292,11 @@ public class Agent
             ["role"] = "user",
             ["content"] = userPrompt,
         });
+        receivedIds.Add(null);
         log($"3. User prompt appended; context has {context.Count} items", userPrompt);
         ReportContext();
 
-        for(int turn = 1; turn <= MaxTurns; turn++) {
+        for(int requestNumber = 1; requestNumber <= MaxRequests; requestNumber++) {
             // 4. Submit the system prompt, the tools and the entire context. A JSON node can
             //    belong to only one parent, so the request gets copies. With store:false the
             //    server keeps nothing between requests, so the encrypted reasoning it returns
@@ -214,31 +304,57 @@ public class Agent
             //    calls. The Codex endpoint only streams, so stream must be true; Post() still
             //    waits for the complete reply.
             var request = new JsonObject {
-                ["model"] = model,
+                ["model"] = Settings.Model,
                 ["instructions"] = systemPrompt,
                 ["input"] = context.DeepClone(),
                 ["tools"] = tools.DeepClone(),
                 ["tool_choice"] = "auto",
                 ["store"] = false,
                 ["stream"] = true,
-                ["reasoning"] = new JsonObject { ["effort"] = ReasoningEffort },
-                ["include"] = new JsonArray("reasoning.encrypted_content"),
-                ["text"] = new JsonObject { ["verbosity"] = "low" },
             };
+            // How hard the model thinks, and whether it writes a readable summary of that
+            // thinking (ModelSettings.cs). With both left at the model's defaults, there is no
+            // "reasoning" object at all.
+            JsonObject reasoning = Settings.Reasoning();
+            if(reasoning != null) {
+                request["reasoning"] = reasoning;
+            }
+            request["include"] = new JsonArray("reasoning.encrypted_content");
+            request["text"] = new JsonObject { ["verbosity"] = "low" };
             string requestBody = request.ToJsonString(Readable);
-            log($"4. Turn {turn}: sending request ({requestBody.Length:N0} chars)", requestBody);
+            log($"4. Request {requestNumber}: sending {requestBody.Length:N0} chars to " +
+                $"{Settings.Model}; asking for {Settings.Requested}", requestBody);
+            var clock = Stopwatch.StartNew();
             string responseBody = Post(requestBody, out int status);
-            log($"5. HTTP {status}: received {responseBody.Length:N0} chars", responseBody);
+            double seconds = clock.Elapsed.TotalSeconds;
+            log($"5. HTTP {status}: received {responseBody.Length:N0} chars in {seconds:0.0} s",
+                responseBody);
 
             // 5. Receive and process the response. Its "output" array holds the items the
             //    model produced: "reasoning", "message" (text) and "function_call" (tool requests).
             JsonNode response = status == 200 ? SseToResponse(responseBody) : null;
+            if(response != null) {
+                log($"5. Response {(string)response["status"]}, assembled from the stream",
+                    response.ToJsonString(Readable));
+            }
             if((string)response?["status"] != "completed") {
                 throw new InvalidOperationException(status == 401
                     ? "The ChatGPT login has expired. Run `codex` to refresh it."
                     : $"The request failed (HTTP {status}). The log has the full response.");
             }
             JsonArray output = response["output"].AsArray();
+
+            // What was asked for and what the server says it used are logged side by side:
+            // they can differ, as when effort was left out and the model chose its own.
+            log($"5. Reasoning: {Settings.Compare(response)}", null);
+
+            // The token counts the API reports, and what minihax measured itself (Usage.cs).
+            var stats = new RequestStats(
+                Usage.FromResponse(response), seconds,
+                output.Count(item => (string)item["type"] == "function_call"));
+            Stats.Add(stats);
+            log($"5. Usage: {RequestStats.Describe(new[] { stats })}",
+                response["usage"]?.ToJsonString(Readable));
 
             var toolResults = new List<JsonObject>();
             foreach(JsonNode outputItem in output) {
@@ -247,7 +363,9 @@ public class Agent
                 JsonObject item = outputItem.DeepClone().AsObject();
                 item.Remove("id");
                 context.Add(item);
-                log($"5. Output item: {(string)item["type"]}", item.ToJsonString(Readable));
+                receivedIds.Add((string)outputItem["id"]);
+                log($"5. Output item: {ModelSettings.DescribeItem(item)}",
+                item.ToJsonString(Readable));
 
                 // 6. Execute each requested tool call.
                 if((string)item["type"] != "function_call") {
@@ -267,13 +385,14 @@ public class Agent
             //    call by call_id.
             foreach(JsonObject toolResult in toolResults) {
                 context.Add(toolResult);
+                receivedIds.Add(null);
             }
             log($"7. Appended {output.Count} output items and {toolResults.Count} tool results; " +
                 $"context has {context.Count} items",
                 context.ToJsonString(Readable));
             ReportContext();
 
-            // 8. A response with tool calls needs another turn so the model can read the
+            // 8. A response with tool calls needs another request so the model can read the
             //    results. A response without any is the final answer.
             if(toolResults.Count > 0) {
                 log($"8. {toolResults.Count} tool call(s), so the results go back to the model",
@@ -295,36 +414,57 @@ public class Agent
             }
             log($"8-9. No tool calls, so this is the final answer ({answer.Length:N0} chars)",
                 answer.ToString());
+            log($"9. This turn: {RequestStats.Describe(Stats.Turn)}", null);
+            log($"9. This conversation: {RequestStats.Describe(Stats.Conversation)}", null);
             return answer.ToString();
         }
 
         throw new InvalidOperationException(
-            $"The model was still calling tools after {MaxTurns} turns.");
+            $"The model was still calling tools after {MaxRequests} requests.");
     }
 
     // POST a JSON body and return the entire response body. HttpClient.Send is synchronous:
     // it returns once the whole reply has arrived, which for a stream means after its last event.
     string Post(string body, out int status)
     {
-        // The headers hax sends to the Codex endpoint (codex_auth_headers in
-        // src/providers/codex_auth.c, plus the codex entry in src/providers/registry.c).
         var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
-        request.Headers.Add("Authorization", "Bearer " + accessToken);
-        request.Headers.Add("chatgpt-account-id", accountId);
-        request.Headers.Add("OpenAI-Beta", "responses=experimental");
-        request.Headers.Add("originator", "codex_cli_rs");
-        request.Headers.Add("User-Agent", "codex_cli_rs/0.144.1 minihax");
+        AddHeaders(request);
         request.Content = new StringContent(body, Encoding.UTF8, "application/json");
         HttpResponseMessage response = http.Send(request); // throws on no connection or timeout
         status = (int)response.StatusCode;
         return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
     }
 
+    // GET a URL and return the entire response body. A model list is small, so this gives up
+    // after 30 seconds rather than the ten minutes a model's answer may take.
+    string Get(string url, out int status)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        AddHeaders(request);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        HttpResponseMessage response = http.Send(request, timeout.Token);
+        status = (int)response.StatusCode;
+        return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
+    }
+
+    // The headers hax sends to the Codex endpoint (codex_auth_headers in
+    // src/providers/codex_auth.c, plus the codex entry in src/providers/registry.c). They hold
+    // the login, so they are never logged.
+    void AddHeaders(HttpRequestMessage request)
+    {
+        request.Headers.Add("Authorization", "Bearer " + accessToken);
+        request.Headers.Add("chatgpt-account-id", accountId);
+        request.Headers.Add("OpenAI-Beta", "responses=experimental");
+        request.Headers.Add("originator", "codex_cli_rs");
+        request.Headers.Add("User-Agent", $"codex_cli_rs/{CodexClientVersion} minihax");
+    }
+
     // Turn a buffered server-sent-event stream back into the single response object a
     // non-streaming API would have returned. Each event is a "data: {json}" line.
     // "response.output_item.done" events carry finished output items. The last
-    // "response.completed" (or failed/incomplete) event carries the response's status. Every
-    // other event is an incremental piece of an item that a done event repeats in full.
+    // "response.completed" (or failed/incomplete) event carries the response's status, its
+    // settings and its token usage. Every other event is an incremental piece of an item that
+    // a done event repeats in full, reasoning summary text included.
     static JsonNode SseToResponse(string sse)
     {
         var output = new JsonArray();
