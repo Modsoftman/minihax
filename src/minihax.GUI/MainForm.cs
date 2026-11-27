@@ -16,6 +16,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -89,6 +90,8 @@ class MainForm : Form
         .body { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
         pre.body { max-height: 240px; overflow: auto; margin-bottom: 2px; }
         summary { cursor: pointer; }
+        .parts { margin-top: 6px; }
+        .parts .item { background: rgba(255, 255, 255, 0.65); margin-bottom: 6px; }
         .note { color: #656d76; font-style: italic; }
         .divider { color: #8b949e; font-size: 12px; margin: 14px 0 8px;
                    border-bottom: 1px solid #e3e6ea; padding-bottom: 3px; }
@@ -452,8 +455,7 @@ class MainForm : Form
     void ShowContext(JsonArray context)
     {
         var html = new StringBuilder();
-        html.Append(Details("scaffold", "Scaffold · system prompt (instructions)",
-                            agent.Instructions));
+        html.Append(InstructionsDetails());
         html.Append(Details("scaffold", "Scaffold · tool definitions (tools)",
                             agent.ToolDefinitions));
         html.Append($"<div class=\"divider\">input: {context.Count} items</div>");
@@ -512,6 +514,30 @@ class MainForm : Form
             text.Append((string)part["text"]);
         }
         return text.ToString();
+    }
+
+    // The system prompt as a collapsed block that opens onto the parts step 1 joined to make
+    // it, each collapsed too and labelled with where its text came from, then the joined
+    // text exactly as each request sends it.
+    string InstructionsDetails()
+    {
+        var parts = new StringBuilder();
+        int number = 1;
+        foreach(Agent.PromptPart part in agent.InstructionParts) {
+            parts.Append(Details("scaffold",
+                                 $"Part {number++} · {part.Name} · from {part.Source}",
+                                 part.Text));
+        }
+        if(!agent.InstructionParts.Any(part => part.Name == "Project Context")) {
+            parts.Append("<div class=\"note\">No Project Context part: the working directory " +
+                         "has no AGENTS.md.</div>");
+        }
+        parts.Append(Details("scaffold", "Joined by blank lines: the instructions field as sent",
+                             agent.Instructions));
+        return "<details class=\"item scaffold\"><summary class=\"label\">" +
+               $"Scaffold · system prompt (instructions) · {agent.InstructionParts.Count} " +
+               $"parts · {agent.Instructions.Length:N0} chars</summary>" +
+               $"<div class=\"parts\">{parts}</div></details>";
     }
 
     // A collapsed block: the label shows, and a click opens the text.

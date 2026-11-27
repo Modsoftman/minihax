@@ -30,6 +30,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -50,7 +51,7 @@ public class Agent
     const int MaxReadChars = 100000;
 
     // Adapted from hax's DEFAULT_SYSTEM_PROMPT (src/agent_core.c), keeping only what fits a
-    // read-only agent. The constructor appends an Environment section and ./AGENTS.md. Each
+    // read-only agent. Step 1 adds an Environment section and ./AGENTS.md after it. Each
     // paragraph is wrapped to fit the source width; the model reads a line break inside a
     // paragraph as a space.
     const string SystemPrompt = """
@@ -119,6 +120,13 @@ public class Agent
     public string Instructions => systemPrompt;
     public string ToolDefinitions { get; }
 
+    // One part of the system prompt: its name, where its text came from, and the text.
+    public record PromptPart(string Name, string Source, string Text);
+
+    // The parts step 1 joined into Instructions, in order, so a front end can show how the
+    // system prompt was put together.
+    public IReadOnlyList<PromptPart> InstructionParts { get; }
+
     // Called with a copy of the whole context each time it changes: after steps 3 and 7, and
     // on Clear. The window uses it to show the context as it grows. Like log, it runs on the
     // thread that runs the loop; the copy means the caller can read it on any thread while
@@ -159,21 +167,38 @@ public class Agent
         }
         log($"Credentials read from {authPath}; requests go to {apiUrl}", null);
 
-        // 1. Construct the system prompt: fixed guidance, then facts about this machine,
-        //    then project guidance from ./AGENTS.md if there is one.
-        var prompt = new StringBuilder(SystemPrompt);
-        prompt.Append("\n\n# Environment\n\n");
-        prompt.Append($"- Working directory: {Environment.CurrentDirectory}\n");
-        prompt.Append($"- Operating system: {RuntimeInformation.OSDescription}\n");
-        prompt.Append($"- Model: {model}\n");
-        if(File.Exists("AGENTS.md")) {
-            prompt.Append("\n# Project Context\n\n");
-            prompt.Append("Project guidance below overrides the assistant defaults above.\n\n");
-            prompt.Append($"## {Path.GetFullPath("AGENTS.md")}\n\n");
-            prompt.Append(File.ReadAllText("AGENTS.md"));
+        // 1. Construct the system prompt from up to three parts, joined by blank lines: fixed
+        //    guidance, facts about this machine, then project guidance from ./AGENTS.md if
+        //    there is one. Each part is logged with where its text came from, then the whole.
+        var parts = new List<PromptPart>();
+        parts.Add(new PromptPart("Fixed guidance", "the SystemPrompt constant in Agent.cs",
+                                 SystemPrompt));
+        parts.Add(new PromptPart("Environment", "this machine, read at startup",
+            "# Environment\n\n" +
+            $"- Working directory: {Environment.CurrentDirectory}\n" +
+            $"- Operating system: {RuntimeInformation.OSDescription}\n" +
+            $"- Model: {model}"));
+        string agentsMd = Path.GetFullPath("AGENTS.md");
+        if(File.Exists(agentsMd)) {
+            // Coding models tend to open AGENTS.md first, so say it is already here in full.
+            parts.Add(new PromptPart("Project Context", agentsMd,
+                "# Project Context\n\n" +
+                "The full text of ./AGENTS.md is included below, so there is no need to read " +
+                "it. Its guidance overrides the assistant defaults above.\n\n" +
+                $"## {agentsMd}\n\n" +
+                File.ReadAllText(agentsMd)));
         }
-        systemPrompt = prompt.ToString();
-        log($"1. System prompt built ({systemPrompt.Length:N0} chars)", systemPrompt);
+        foreach(PromptPart part in parts) {
+            log($"1. System prompt part: {part.Name}, from {part.Source} " +
+                $"({part.Text.Length:N0} chars)", part.Text);
+        }
+        if(parts.Count < 3) {
+            log($"1. No Project Context part: there is no {agentsMd}", null);
+        }
+        InstructionParts = parts;
+        systemPrompt = string.Join("\n\n", parts.Select(part => part.Text));
+        log($"1. System prompt built from {parts.Count} parts, joined by blank lines " +
+            $"({systemPrompt.Length:N0} chars)", systemPrompt);
 
         // 2. Define the available tools and their schemas.
         tools = JsonNode.Parse(ToolsJson);

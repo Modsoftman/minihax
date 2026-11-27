@@ -213,6 +213,7 @@ public class AgentLoopTests
 
         string instructions = (string)t.Server.Requests[0].Body["instructions"];
         Assert.Contains("# Project Context", instructions);
+        Assert.Contains("no need to read it", instructions);
         Assert.EndsWith("Always answer in French.", instructions);
     }
 
@@ -227,6 +228,30 @@ public class AgentLoopTests
 
         string instructions = (string)t.Server.Requests[0].Body["instructions"];
         Assert.DoesNotContain("# Project Context", instructions);
+        Assert.Contains(t.Log, entry => entry.Summary.StartsWith("1. No Project Context part"));
+    }
+
+    // Step 1: the system prompt is its parts joined by blank lines, and each part is logged
+    // with where it came from, for the window to show how the prompt was built.
+    [Fact]
+    public void SystemPrompt_IsItsPartsJoined_AndEachPartIsLogged()
+    {
+        using var t = new TestSetup();
+        string agentsMd = t.WriteFile("AGENTS.md", "Always answer in French.");
+        Environment.CurrentDirectory = t.Folder;
+
+        Agent agent = t.CreateAgent();
+
+        Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context" },
+                     agent.InstructionParts.Select(part => part.Name));
+        Assert.Equal(agentsMd, agent.InstructionParts[2].Source);
+        Assert.Equal(string.Join("\n\n", agent.InstructionParts.Select(part => part.Text)),
+                     agent.Instructions);
+        foreach(Agent.PromptPart part in agent.InstructionParts) {
+            Assert.Contains(t.Log, entry =>
+                entry.Summary.StartsWith($"1. System prompt part: {part.Name}, from {part.Source}")
+                && entry.Detail == part.Text);
+        }
     }
 
     // The log is how the window shows the loop. Its entries are numbered by step, and the
@@ -246,7 +271,8 @@ public class AgentLoopTests
             .Select(entry => entry.Summary.Substring(0, entry.Summary.IndexOf('.')))
             .ToArray();
         Assert.Equal(
-            new[] { "1", "2", "3", "4", "5", "5", "6", "7", "8", "4", "5", "5", "7", "8-9" },
+            new[] { "1", "1", "1", "1", "2", "3", "4", "5", "5", "6", "7", "8", "4", "5", "5",
+                    "7", "8-9" },
             steps);
         JsonNode loggedRequest =
             JsonNode.Parse(t.Log.First(entry => entry.Summary.StartsWith("4.")).Detail);

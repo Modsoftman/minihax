@@ -75,13 +75,19 @@ other Windows-only API. `Agent` reports everything it does through a single call
 
 ### Once, in the constructor
 
-**1. System prompt.** Three parts joined together:
+**1. System prompt.** Up to three parts, each a `PromptPart` with a name, the source of its
+text and the text, joined by blank lines:
 
 - the fixed `SystemPrompt` constant, adapted from hax for a read-only agent;
 - an `# Environment` section: working directory, OS description and model name;
-- a `# Project Context` section holding `./AGENTS.md`, if the working directory has one.
+- a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It
+  tells the model that this is the file's full text, because otherwise models tend to spend
+  their first tool call reading AGENTS.md again.
 
-The result is sent as the request's `instructions` field on every turn.
+The result is sent as the request's `instructions` field on every turn. The agent exposes the
+parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs four entries:
+one per part, giving its name, source and size with its text as the detail (or a note that
+there is no AGENTS.md), then the joined prompt.
 
 **2. Tools.** `ToolsJson` is the tool list exactly as the model receives it: a single function
 called `read`, with `path`, `offset` and `limit` parameters. `"strict": false` keeps `offset`
@@ -194,7 +200,9 @@ the widest entry for the sideways scroll bar.
 The context panel shows everything the model is sent, colored by who wrote it: blue for the
 user, amber for the scaffold (minihax itself), green for the model. At the top are the system
 prompt and the tool definitions, collapsed, because the scaffold sends them with every
-request; the agent exposes them as `Instructions` and `ToolDefinitions`. Below them is each
+request; the agent exposes them as `Instructions` and `ToolDefinitions`. The system prompt
+opens onto the parts it was built from (`InstructionParts`), each collapsed and labelled with
+where its text came from, then the joined text exactly as sent. Below them is each
 item of `context`, numbered as it is in the request's `input` array:
 
 | Item | Who | Shown as |
