@@ -117,6 +117,10 @@ public class SmokeTests
                     () => TranscriptText(window, "Hello from the fake server."));
             RecordedRequest request = Assert.Single(t.Server.Requests);
             Assert.Equal("Say hello", (string)request.Body["input"][0]["content"]);
+            // The context panel shows what the model received and what it sent back.
+            WaitFor("the answer in the context panel",
+                    () => PageText(window, "context", "Hello from the fake server."));
+            Assert.NotNull(PageText(window, "context", "Say hello"));
 
             // /clear is a command, so minihax answers it without asking the model, and the
             // transcript starts again.
@@ -124,6 +128,9 @@ public class SmokeTests
             WaitFor("/clear's reply", () => TranscriptText(window, "Conversation cleared."));
             Assert.NotNull(LogEntry(window, "Context cleared"));
             Assert.Null(TranscriptText(window, "Hello from the fake server."));
+            WaitFor("the empty context", () => PageText(window, "context",
+                "The context is empty. A prompt adds the first item."));
+            Assert.Null(PageText(window, "context", "Say hello"));
             Assert.Single(t.Server.Requests);
         } finally {
             gui.Refresh();
@@ -192,11 +199,20 @@ public class SmokeTests
     }
 
     // The piece of the transcript whose whole text is this, or null if there is none.
-    // WebView2 exposes the transcript page's text to UI Automation.
     static AutomationElement TranscriptText(AutomationElement window, string text)
     {
-        return window.FindFirst(TreeScope.Descendants,
-                                new PropertyCondition(AutomationElement.NameProperty, text));
+        return PageText(window, "transcript", text);
+    }
+
+    // The piece of one of the window's pages, "transcript" or "context", whose whole text is
+    // this, or null if there is none. WebView2 exposes a page's text to UI Automation, and the
+    // window names each page's control so that its automation id tells them apart.
+    static AutomationElement PageText(AutomationElement window, string page, string text)
+    {
+        AutomationElement view = window.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, page));
+        return view?.FindFirst(TreeScope.Descendants,
+                               new PropertyCondition(AutomationElement.NameProperty, text));
     }
 
     // How to start one of the built apps against the fake server and the fake login, in the

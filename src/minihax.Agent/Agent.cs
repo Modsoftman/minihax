@@ -114,6 +114,17 @@ public class Agent
     readonly JsonNode tools;
     JsonArray context = new JsonArray();
 
+    // The system prompt and the tool definitions exactly as each request sends them, for a
+    // front end to show. They are fixed once the constructor has run.
+    public string Instructions => systemPrompt;
+    public string ToolDefinitions { get; }
+
+    // Called with a copy of the whole context each time it changes: after steps 3 and 7, and
+    // on Clear. The window uses it to show the context as it grows. Like log, it runs on the
+    // thread that runs the loop; the copy means the caller can read it on any thread while
+    // the loop goes on changing the original.
+    public Action<JsonArray> ContextChanged { get; set; }
+
     // Reads the codex CLI's saved login, then does steps 1 and 2. Everything the agent does is
     // reported to log as a one-line summary and the full detail (or null). Throws if there is
     // no saved login. Tests pass the last two arguments: httpHandler answers requests in place
@@ -166,7 +177,8 @@ public class Agent
 
         // 2. Define the available tools and their schemas.
         tools = JsonNode.Parse(ToolsJson);
-        log("2. Tools defined: read", tools.ToJsonString(Readable));
+        ToolDefinitions = tools.ToJsonString(Readable);
+        log("2. Tools defined: read", ToolDefinitions);
     }
 
     // Forget the conversation. The system prompt and tools stay.
@@ -174,6 +186,13 @@ public class Agent
     {
         context = new JsonArray();
         log("Context cleared", null);
+        ReportContext();
+    }
+
+    // Hands a copy of the context to ContextChanged, if anyone is listening.
+    void ReportContext()
+    {
+        ContextChanged?.Invoke(context.DeepClone().AsArray());
     }
 
     // The agent loop for one prompt: steps 3-9. It blocks until the model has answered, so
@@ -188,6 +207,7 @@ public class Agent
             ["content"] = userPrompt,
         });
         log($"3. User prompt appended; context has {context.Count} items", userPrompt);
+        ReportContext();
 
         for(int turn = 1; turn <= MaxTurns; turn++) {
             // 4. Submit the system prompt, the tools and the entire context. A JSON node can
@@ -254,6 +274,7 @@ public class Agent
             log($"7. Appended {output.Count} output items and {toolResults.Count} tool results; " +
                 $"context has {context.Count} items",
                 context.ToJsonString(Readable));
+            ReportContext();
 
             // 8. A response with tool calls needs another turn so the model can read the
             //    results. A response without any is the final answer.

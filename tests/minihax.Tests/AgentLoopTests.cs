@@ -6,6 +6,7 @@
 // server, and what it reported through its log callback: the same two channels the window uses.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -108,6 +109,32 @@ public class AgentLoopTests
         agent.Ask("What did I ask?");
         JsonNode only = Assert.Single(t.Server.Requests[2].Body["input"].AsArray());
         Assert.Equal("What did I ask?", (string)only["content"]);
+    }
+
+    // ContextChanged hands out a copy of the context after steps 3 and 7 and on Clear, so a
+    // front end can show it. The copies are the context as each request sent it, and the agent
+    // changing its own context afterwards leaves them as they were.
+    [Fact]
+    public void ContextChanged_ReportsACopyAfterEachChange()
+    {
+        using var t = new TestSetup();
+        string path = t.WriteFile("notes.txt", "text");
+        t.Server.Reply(Sse.Read("call_1", path))
+                .Reply(Sse.Message("Done."));
+        Agent agent = t.CreateAgent();
+        var copies = new List<JsonArray>();
+        agent.ContextChanged = context => copies.Add(context);
+
+        agent.Ask("Read it");
+        agent.Clear();
+
+        Assert.Equal(new[] { 1, 3, 4, 0 }, copies.Select(copy => copy.Count));
+        Assert.True(JsonNode.DeepEquals(copies[1], t.Server.Requests[1].Body["input"]));
+        Assert.Equal("Done.", (string)copies[2][3]["content"][0]["text"]);
+        Assert.StartsWith("You are minihax", agent.Instructions);
+        Assert.Equal((string)t.Server.Requests[0].Body["instructions"], agent.Instructions);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(agent.ToolDefinitions),
+                                        t.Server.Requests[0].Body["tools"]));
     }
 
     // With store:false the model's encrypted reasoning must be sent back for it to keep its

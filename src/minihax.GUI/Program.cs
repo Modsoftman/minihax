@@ -4,7 +4,7 @@
 // Derived from hax, https://github.com/OleksandrChekhovskyi/hax. See LICENSE.
 //
 //   Agent.cs     the agent: system prompt, tools, context and the agent loop
-//   MainForm.cs  the window: conversation, prompt box and internal log
+//   MainForm.cs  the window: conversation, prompt box, internal log and context
 
 using System;
 using System.Windows.Forms;

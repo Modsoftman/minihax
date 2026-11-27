@@ -25,9 +25,10 @@ minihax CLI**, which runs in the integrated terminal) and type `/help`. It appen
 ## Use it
 
 Type a prompt at the bottom left. **Enter** sends it and **Ctrl+Enter** starts a new line.
-`/clear` forgets the conversation, and `/help` lists the other commands. The right side logs
-each step of the agent loop. Click an
-entry to see its full detail, such as the exact request JSON or the raw response stream.
+`/clear` forgets the conversation, and `/help` lists the other commands. The middle column logs
+each step of the agent loop. Click an entry to see its full detail, such as the exact request
+JSON or the raw response stream. The right column shows the context the model receives, colored
+by who wrote each part: you, minihax, or the model. **View** shows and hides those two columns.
 
 ## How it works
 

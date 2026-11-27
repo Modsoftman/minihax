@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
-// The minihax window. The left side is the conversation: each prompt in a box, then the
-// answer rendered from Markdown. Below it is the prompt box, which also takes the / commands
-// in Commands.cs. The right side is the agent's internal log: click an entry to see its full
-// detail, such as the exact request JSON or the raw server-sent events of a response.
+// The minihax window. It has three columns, each a white card on a grey background:
 //
-// None of the agent's logic is here; see Agent.cs.
+// - Conversation: each prompt in a box, then the answer rendered from Markdown. Below it is
+//   the prompt box, which also takes the / commands in Commands.cs.
+// - Internal log: the agent's log. Click an entry to see its full detail below it, such as
+//   the exact request JSON or the raw server-sent events of a response.
+// - Context: everything the model receives, item by item, colored by who wrote it: the user,
+//   the scaffold (minihax itself) or the model.
+//
+// The View menu shows and hides the last two. None of the agent's logic is here; see Agent.cs.
 
 using System;
 using System.Collections.Generic;
@@ -14,6 +18,7 @@ using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Markdig;
@@ -21,7 +26,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 // The main window. It owns the Agent, runs each prompt on a background thread, and shows the
-// answers and the agent's log.
+// answers, the agent's log and the agent's context.
 class MainForm : Form
 {
     // The transcript is one HTML page, rebuilt after each change. Answers are Markdown turned
@@ -30,34 +35,105 @@ class MainForm : Form
     static readonly MarkdownPipeline Pipeline =
         new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
 
-    const string PageStyle = """
-        body { font-family: "Segoe UI", sans-serif; font-size: 14px; margin: 16px; color: #1f1f1f; }
-        .prompt { border: 1px solid #b8c4d6; background: #eef3fa; border-radius: 6px;
-                  padding: 8px 12px; margin: 20px 0 8px; white-space: pre-wrap; }
-        .answer { margin: 0 4px 16px; }
-        .error { border: 1px solid #d9a0a0; background: #fbeeee; border-radius: 6px;
-                 padding: 8px 12px; }
-        .working { color: #777; font-style: italic; }
-        .command { margin: 0 4px 16px; font-family: Consolas, monospace; white-space: pre-wrap; }
-        pre { background: #f4f4f4; padding: 8px; overflow-x: auto; }
-        code { font-family: Consolas, monospace; }
-        table { border-collapse: collapse; }
-        td, th { border: 1px solid #ccc; padding: 4px 8px; }
+    // The window's colors. The three "who wrote it" colors are shared with the pages below:
+    // blue for the user, amber for the scaffold, green for the model.
+    static readonly Color Backdrop = Color.FromArgb(0xEE, 0xF0, 0xF3);
+    static readonly Color CardBorder = Color.FromArgb(0xD9, 0xDD, 0xE3);
+    static readonly Color Ink = Color.FromArgb(0x1F, 0x23, 0x28);
+    static readonly Color Muted = Color.FromArgb(0x65, 0x6D, 0x76);
+    static readonly Color Accent = Color.FromArgb(0x0F, 0x6C, 0xBD);
+    static readonly Color AccentDisabled = Color.FromArgb(0x9D, 0xB9, 0xD6);
+    static readonly Color Selection = Color.FromArgb(0xDC, 0xEB, 0xFA);
+
+    // Shared by both pages: fonts, and the user, scaffold and model colors.
+    const string SharedStyle = """
+        :root { --user: #2563eb; --user-bg: #eef4ff; --scaffold: #b45309;
+                --scaffold-bg: #fff6e5; --model: #15803d; --model-bg: #ecf8ef; }
+        body { font-family: "Segoe UI", sans-serif; font-size: 14px; color: #1f2328;
+               margin: 0; padding: 16px 18px; line-height: 1.45; }
+        pre, code { font-family: Consolas, monospace; font-size: 13px; }
         """;
 
-    readonly WebView2 transcript = new WebView2 { Dock = DockStyle.Fill };
+    const string TranscriptStyle = """
+        .prompt { border-left: 3px solid var(--user); background: var(--user-bg);
+                  border-radius: 6px; padding: 8px 12px; margin: 18px 0 10px;
+                  white-space: pre-wrap; }
+        .answer { margin: 0 2px 18px; }
+        .answer > :first-child { margin-top: 0; }
+        .error { border-left: 3px solid #c62828; background: #fdecec; border-radius: 6px;
+                 padding: 8px 12px; }
+        .working { color: #656d76; font-style: italic; }
+        .command { margin: 0 2px 18px; font-family: Consolas, monospace;
+                   white-space: pre-wrap; }
+        .empty { color: #656d76; margin-top: 18px; }
+        pre { background: #f6f8fa; border: 1px solid #e3e6ea; border-radius: 6px;
+              padding: 8px 10px; overflow-x: auto; }
+        :not(pre) > code { background: #f0f2f5; border-radius: 4px; padding: 1px 4px; }
+        table { border-collapse: collapse; }
+        td, th { border: 1px solid #d9dde3; padding: 4px 8px; }
+        """;
+
+    const string ContextStyle = """
+        body { font-size: 13px; padding: 12px 14px; }
+        .legend { display: flex; gap: 14px; margin-bottom: 12px; color: #656d76; }
+        .legend span::before { content: ""; display: inline-block; width: 10px;
+                               height: 10px; border-radius: 2px; margin-right: 5px;
+                               background: var(--c); }
+        .item { border-left: 3px solid var(--c); background: var(--bg); border-radius: 6px;
+                padding: 6px 10px; margin: 0 0 8px; }
+        .user { --c: var(--user); --bg: var(--user-bg); }
+        .scaffold { --c: var(--scaffold); --bg: var(--scaffold-bg); }
+        .model { --c: var(--model); --bg: var(--model-bg); }
+        .label { color: var(--c); font-weight: 600; font-size: 12px; }
+        .label .index { color: #8b949e; font-weight: normal; margin-right: 4px; }
+        .body { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+        pre.body { max-height: 240px; overflow: auto; margin-bottom: 2px; }
+        summary { cursor: pointer; }
+        .note { color: #656d76; font-style: italic; }
+        .divider { color: #8b949e; font-size: 12px; margin: 14px 0 8px;
+                   border-bottom: 1px solid #e3e6ea; padding-bottom: 3px; }
+        """;
+
+    readonly MenuStrip menu = new MenuStrip { Padding = new Padding(6, 3, 0, 3) };
+    readonly ToolStripMenuItem logMenuItem = new ToolStripMenuItem("&Internal Log") {
+        CheckOnClick = true,
+        Checked = true,
+        ShortcutKeys = Keys.Control | Keys.L,
+    };
+    readonly ToolStripMenuItem contextMenuItem = new ToolStripMenuItem("&Context") {
+        CheckOnClick = true,
+        Checked = true,
+        ShortcutKeys = Keys.Control | Keys.K,
+    };
+
+    // Name sets each page's UI Automation id, which the smoke tests use to tell them apart.
+    readonly WebView2 transcript = new WebView2 { Dock = DockStyle.Fill, Name = "transcript" };
+    readonly WebView2 contextView = new WebView2 { Dock = DockStyle.Fill, Name = "context" };
     readonly TextBox promptBox = new TextBox {
         Dock = DockStyle.Fill,
         Multiline = true,
         ScrollBars = ScrollBars.Vertical,
+        BorderStyle = BorderStyle.None,
         Font = new Font("Segoe UI", 11),
+        PlaceholderText = "Ask about the code, or type /help",
     };
-    readonly Button sendButton = new Button { Text = "Send", Dock = DockStyle.Right, Width = 90 };
+    readonly Button sendButton = new Button {
+        Text = "Send",
+        Dock = DockStyle.Right,
+        Width = 88,
+        FlatStyle = FlatStyle.Flat,
+        BackColor = Accent,
+        ForeColor = Color.White,
+        Font = new Font("Segoe UI Semibold", 10),
+        Cursor = Cursors.Hand,
+    };
     readonly ListBox logList = new ListBox {
         Dock = DockStyle.Fill,
         IntegralHeight = false,
         HorizontalScrollbar = true,
-        Font = new Font("Consolas", 9),
+        BorderStyle = BorderStyle.None,
+        DrawMode = DrawMode.OwnerDrawFixed,
+        Font = new Font("Consolas", 9.5f),
     };
     readonly TextBox logDetail = new TextBox {
         Dock = DockStyle.Fill,
@@ -66,10 +142,17 @@ class MainForm : Form
         WordWrap = false,
         ScrollBars = ScrollBars.Both,
         MaxLength = int.MaxValue,
-        Font = new Font("Consolas", 9),
+        BorderStyle = BorderStyle.None,
+        BackColor = Color.White,
+        Font = new Font("Consolas", 9.5f),
     };
-    readonly SplitContainer mainSplit = new SplitContainer { Dock = DockStyle.Fill };
-    readonly SplitContainer logSplit = new SplitContainer {
+
+    // Three columns from two splits: contextSplit puts the context on the right of
+    // conversationSplit, which puts the log (logSplit, with its detail) on the right of the
+    // conversation. Hiding a column collapses its side of a split.
+    readonly SplitContainer contextSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
+    readonly SplitContainer conversationSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
+    readonly SplitContainer logSplit = new PreviewSplitContainer {
         Dock = DockStyle.Fill,
         Orientation = Orientation.Horizontal,
     };
@@ -84,45 +167,114 @@ class MainForm : Form
     public MainForm()
     {
         Text = $"minihax - {Environment.CurrentDirectory}";
-        Size = new Size(1400, 850);
+        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Size = new Size(Math.Min(1600, screen.Width * 9 / 10),
+                        Math.Min(950, screen.Height * 9 / 10));
+        Font = new Font("Segoe UI", 9.75f);
+        BackColor = Backdrop;
+        ForeColor = Ink;
 
         // Docked controls are laid out from the last one added to the first, so each Fill
         // control is added before the controls docked around it.
+        var promptFrame = new Panel {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            Padding = new Padding(10, 8, 6, 8),
+        };
+        promptFrame.Controls.Add(promptBox);
         var inputPanel = new Panel {
             Dock = DockStyle.Bottom,
-            Height = 90,
-            Padding = new Padding(6),
+            Height = 96,
+            BackColor = Color.White,
+            Padding = new Padding(12, 0, 12, 12),
         };
-        inputPanel.Controls.Add(promptBox);
+        inputPanel.Controls.Add(Bordered(promptFrame));
+        inputPanel.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 10 }); // a gap
         inputPanel.Controls.Add(sendButton);
-        mainSplit.Panel1.Controls.Add(transcript);
-        mainSplit.Panel1.Controls.Add(inputPanel);
+        var conversation = new Panel { Dock = DockStyle.Fill };
+        conversation.Controls.Add(transcript);
+        conversation.Controls.Add(inputPanel);
 
-        logSplit.Panel1.Controls.Add(logList);
-        logSplit.Panel1.Controls.Add(Heading("Internal log"));
-        logSplit.Panel2.Controls.Add(logDetail);
-        logSplit.Panel2.Controls.Add(Heading("Selected entry"));
-        mainSplit.Panel2.Controls.Add(logSplit);
-        Controls.Add(mainSplit);
+        conversationSplit.Panel1.Controls.Add(Card("Conversation", conversation));
+        logSplit.Panel1.Controls.Add(Card("Internal log", logList));
+        logSplit.Panel2.Controls.Add(Card("Selected entry", logDetail));
+        conversationSplit.Panel2.Controls.Add(logSplit);
+        contextSplit.Panel1.Controls.Add(conversationSplit);
+        contextSplit.Panel2.Controls.Add(Card("Context", contextView));
+        foreach(SplitContainer split in new[] { contextSplit, conversationSplit, logSplit }) {
+            split.SplitterWidth = 8;
+        }
+
+        // The menu: File > Exit, and View with a check box for each column that can be hidden.
+        var exitItem = new ToolStripMenuItem("E&xit") { ShortcutKeyDisplayString = "Alt+F4" };
+        exitItem.Click += (sender, e) => Close();
+        menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
+        menu.Items.Add(new ToolStripMenuItem("&View", null, logMenuItem, contextMenuItem));
+        menu.Renderer = new ToolStripProfessionalRenderer(new MenuColors());
+        menu.BackColor = Backdrop;
+
+        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 4, 10, 10) };
+        body.Controls.Add(contextSplit);
+        Controls.Add(body);
+        Controls.Add(menu);
+        MainMenuStrip = menu;
 
         AcceptButton = sendButton; // Enter sends; Ctrl+Enter starts a new line
+        sendButton.FlatAppearance.BorderSize = 0;
+        sendButton.EnabledChanged += (sender, e) =>
+            sendButton.BackColor = sendButton.Enabled ? Accent : AccentDisabled;
         sendButton.Click += OnSend;
+        logList.ItemHeight = logList.Font.Height + 6;
+        logList.DrawItem += OnDrawLogEntry;
         logList.SelectedIndexChanged += OnLogSelected;
+        logMenuItem.CheckedChanged += (sender, e) =>
+            conversationSplit.Panel2Collapsed = !logMenuItem.Checked;
+        contextMenuItem.CheckedChanged += (sender, e) =>
+            contextSplit.Panel2Collapsed = !contextMenuItem.Checked;
         Load += OnLoad;
     }
 
-    // A one-line label docked above a panel's content.
-    static Label Heading(string text)
+    // A white card with a thin border and a heading, holding one control.
+    static Control Card(string title, Control content)
     {
-        return new Label { Text = text, Dock = DockStyle.Top, Height = 20 };
+        var heading = new Label {
+            Text = title,
+            Dock = DockStyle.Top,
+            Height = 34,
+            Padding = new Padding(10, 0, 0, 0),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("Segoe UI Semibold", 10),
+            ForeColor = Muted,
+        };
+        var rule = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = CardBorder };
+        var inside = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+        inside.Controls.Add(content);
+        inside.Controls.Add(rule);
+        inside.Controls.Add(heading);
+        return Bordered(inside);
+    }
+
+    // Wraps a control in a one-pixel border. WinForms panels have no border color of their
+    // own, so the border is a panel of that color showing around the control.
+    static Control Bordered(Control content)
+    {
+        var border = new Panel {
+            Dock = DockStyle.Fill,
+            BackColor = CardBorder,
+            Padding = new Padding(1),
+        };
+        border.Controls.Add(content);
+        return border;
     }
 
     // Runs once the window has its real size. Sets the splitter positions, starts WebView2 and
     // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)
     {
-        mainSplit.SplitterDistance = ClientSize.Width * 3 / 5;
-        logSplit.SplitterDistance = ClientSize.Height / 2;
+        // About 45% conversation, 25% log and 30% context.
+        contextSplit.SplitterDistance = contextSplit.Width * 7 / 10;
+        conversationSplit.SplitterDistance = conversationSplit.Width * 9 / 14;
+        logSplit.SplitterDistance = logSplit.Height / 2;
         promptBox.Focus();
 
         // WebView2 needs a folder for its browser data. By default it uses one next to the
@@ -134,9 +286,14 @@ class MainForm : Form
         var webViewEnvironment =
             await CoreWebView2Environment.CreateAsync(userDataFolder: webViewData);
         await transcript.EnsureCoreWebView2Async(webViewEnvironment);
+        await contextView.EnsureCoreWebView2Async(webViewEnvironment);
         transcript.CoreWebView2.NavigationStarting += OnNavigationStarting;
+        contextView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+        await LoadContextPage();
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
+            agent.ContextChanged = OnContextChanged;
+            ShowContext(new JsonArray());
         } catch(Exception ex) {
             ShowError(ex);
             sendButton.Enabled = false;
@@ -208,9 +365,35 @@ class MainForm : Form
             BeginInvoke(new Action(() => Log(summary, detail)));
             return;
         }
+        string entry = $"{DateTime.Now:HH:mm:ss}  {summary}";
         logDetails.Add(detail);
-        logList.Items.Add($"{DateTime.Now:HH:mm:ss}  {summary}");
+        logList.Items.Add(entry);
+        // An owner-drawn list box cannot measure its items, so it is told how wide the
+        // widest one is to know how far to scroll sideways.
+        int width = TextRenderer.MeasureText(entry, logList.Font).Width + 16;
+        logList.HorizontalExtent = Math.Max(logList.HorizontalExtent, width);
         logList.TopIndex = logList.Items.Count - 1;
+    }
+
+    // Draws one log entry: the time in grey, then the summary, on a highlight if selected.
+    void OnDrawLogEntry(object sender, DrawItemEventArgs e)
+    {
+        if(e.Index < 0) {
+            return;
+        }
+        bool selected = (e.State & DrawItemState.Selected) != 0;
+        using(var background = new SolidBrush(selected ? Selection : Color.White)) {
+            e.Graphics.FillRectangle(background, e.Bounds);
+        }
+        string entry = (string)logList.Items[e.Index];
+        string time = entry.Substring(0, 8);
+        string summary = entry.Substring(10);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
+                    TextFormatFlags.SingleLine;
+        var bounds = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width, e.Bounds.Height);
+        TextRenderer.DrawText(e.Graphics, time, logList.Font, bounds, Muted, flags);
+        bounds.X += TextRenderer.MeasureText(time + "  ", logList.Font).Width;
+        TextRenderer.DrawText(e.Graphics, summary, logList.Font, bounds, Ink, flags);
     }
 
     // Shows the full detail of the log entry just selected.
@@ -225,19 +408,259 @@ class MainForm : Form
     // after it, and scrolls to the bottom.
     void ShowTranscript(string extra)
     {
+        string body = transcriptHtml.Length > 0 || extra.Length > 0
+            ? $"{transcriptHtml}{extra}"
+            : "<div class=\"empty\">Ask a question about the code in the working folder.</div>";
         transcript.NavigateToString(
             "<!doctype html><html><head><meta charset=\"utf-8\">" +
-            $"<style>{PageStyle}</style></head>" +
-            $"<body>{transcriptHtml}{extra}" +
+            $"<style>{SharedStyle}{TranscriptStyle}</style></head>" +
+            $"<body>{body}" +
             "<script>window.scrollTo(0, document.body.scrollHeight);</script></body></html>");
     }
 
-    // A link clicked in an answer opens in the default browser instead of replacing the transcript.
+    // Loads the context page once. Later updates replace its contents with a web message
+    // instead of reloading it, because NavigateToString refuses pages over 2 MB and a long
+    // context, full of file contents, can be bigger than that.
+    Task LoadContextPage()
+    {
+        var loaded = new TaskCompletionSource();
+        contextView.CoreWebView2.NavigationCompleted += (sender, e) => loaded.TrySetResult();
+        contextView.NavigateToString(
+            "<!doctype html><html><head><meta charset=\"utf-8\">" +
+            $"<style>{SharedStyle}{ContextStyle}</style></head><body>" +
+            "<div class=\"legend\"><span class=\"user\">User</span>" +
+            "<span class=\"scaffold\">Scaffold</span><span class=\"model\">Model</span></div>" +
+            "<div id=\"items\"></div><script>" +
+            "window.chrome.webview.addEventListener('message', e => {" +
+            " document.getElementById('items').innerHTML = e.data;" +
+            " window.scrollTo(0, document.body.scrollHeight); });" +
+            "</script></body></html>");
+        return loaded.Task;
+    }
+
+    // Called by the agent with a copy of its context each time the context changes, from the
+    // thread running the loop. Hops to the UI thread, like Log.
+    void OnContextChanged(JsonArray context)
+    {
+        BeginInvoke(new Action(() => ShowContext(context)));
+    }
+
+    // Shows what the model receives on each request: the system prompt and tools, which the
+    // scaffold sends every time, then each item of the context in order, colored by who wrote
+    // it. The page shows the raw text of each item, not Markdown, because that is what the
+    // model sees.
+    void ShowContext(JsonArray context)
+    {
+        var html = new StringBuilder();
+        html.Append(Details("scaffold", "Scaffold · system prompt (instructions)",
+                            agent.Instructions));
+        html.Append(Details("scaffold", "Scaffold · tool definitions (tools)",
+                            agent.ToolDefinitions));
+        html.Append($"<div class=\"divider\">input: {context.Count} items</div>");
+        if(context.Count == 0) {
+            html.Append("<div class=\"note\">The context is empty. A prompt adds the first " +
+                        "item.</div>");
+        }
+        for(int i = 0; i < context.Count; i++) {
+            html.Append(ContextItem(i, context[i]));
+        }
+        contextView.CoreWebView2.PostWebMessageAsString(html.ToString());
+    }
+
+    // One context item as HTML: who wrote it and what type it is, then its text.
+    static string ContextItem(int index, JsonNode item)
+    {
+        string type = (string)item["type"];
+        string role = (string)item["role"];
+        string callId = (string)item["call_id"];
+        string who, label, text;
+        if(type == "message" && role == "user") {
+            (who, label, text) = ("user", "User · message", MessageText(item["content"]));
+        } else if(type == "message") {
+            (who, label, text) = ("model", $"Model · message ({role})",
+                                  MessageText(item["content"]));
+        } else if(type == "reasoning") {
+            // The model's reasoning comes back encrypted (see "include" in Agent.Ask). Only
+            // the server can read it, so its size is all there is to show.
+            string encrypted = (string)item["encrypted_content"] ?? "";
+            (who, label, text) = ("model", "Model · reasoning",
+                                  $"(encrypted, {encrypted.Length:N0} chars; only the " +
+                                  "server can read it)");
+        } else if(type == "function_call") {
+            (who, label, text) = ("model", $"Model · tool call {callId}",
+                                  $"{(string)item["name"]} {(string)item["arguments"]}");
+        } else if(type == "function_call_output") {
+            (who, label, text) = ("scaffold", $"Scaffold · tool result {callId}",
+                                  (string)item["output"]);
+        } else {
+            (who, label, text) = ("scaffold", type, item.ToJsonString());
+        }
+        string tag = type == "function_call_output" ? "pre" : "div";
+        return $"<div class=\"item {who}\"><div class=\"label\"><span class=\"index\">" +
+               $"[{index}]</span>{WebUtility.HtmlEncode(label)}</div>" +
+               $"<{tag} class=\"body\">{WebUtility.HtmlEncode(text)}</{tag}></div>";
+    }
+
+    // A message's text. A user message holds a string; a model message holds a list of parts.
+    static string MessageText(JsonNode content)
+    {
+        if(content is JsonValue) {
+            return (string)content;
+        }
+        var text = new StringBuilder();
+        foreach(JsonNode part in content.AsArray()) {
+            text.Append((string)part["text"]);
+        }
+        return text.ToString();
+    }
+
+    // A collapsed block: the label shows, and a click opens the text.
+    static string Details(string who, string label, string text)
+    {
+        return $"<details class=\"item {who}\"><summary class=\"label\">" +
+               $"{WebUtility.HtmlEncode(label)} · {text.Length:N0} chars</summary>" +
+               $"<pre class=\"body\">{WebUtility.HtmlEncode(text)}</pre></details>";
+    }
+
+    // A link clicked in an answer opens in the default browser instead of replacing the page.
     void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if(e.Uri.StartsWith("http://") || e.Uri.StartsWith("https://")) {
             e.Cancel = true;
             Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
         }
+    }
+
+    // A SplitContainer whose splitter drags cleanly. While the splitter is dragged, a bar
+    // shows where it will go, and the panels are resized once, when the mouse is let go.
+    //
+    // A plain SplitContainer works the same way, but it draws its bar on itself, underneath
+    // the controls in its panels, so the WebView2 pages hide most of it. Resizing the panels
+    // at every mouse move instead is no better: the WebView2 pages are drawn by another
+    // process and cannot keep up, so the window smears and flickers. Here the bar is a small
+    // see-through window of its own, which floats above everything and costs nothing to move.
+    // A plain SplitContainer also takes the focus when clicked and then draws its splitter
+    // hatched, so this one cannot be selected.
+    class PreviewSplitContainer : SplitContainer
+    {
+        int grip = -1;  // where on the splitter the mouse took hold, or -1 when not dragging
+        int target;     // where the splitter goes if the mouse is let go now
+        readonly PreviewBar bar = new PreviewBar();
+
+        public PreviewSplitContainer()
+        {
+            SetStyle(ControlStyles.Selectable, false);
+            TabStop = false;
+        }
+
+        // A press on the splitter starts a drag. The base class is not told, so it never
+        // starts its own.
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if(e.Button != MouseButtons.Left || !SplitterRectangle.Contains(e.Location)) {
+                base.OnMouseDown(e);
+                return;
+            }
+            grip = Along(e) - SplitterDistance;
+            target = SplitterDistance;
+            Capture = true;
+        }
+
+        // While dragging, moves the bar with the mouse, keeping each panel at least its
+        // minimum size. Otherwise the base class sets the cursor over the splitter.
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if(grip < 0) {
+                base.OnMouseMove(e);
+                return;
+            }
+            int length = Orientation == Orientation.Vertical ? Width : Height;
+            target = Math.Clamp(Along(e) - grip, Panel1MinSize,
+                                length - Panel2MinSize - SplitterWidth);
+            Rectangle where = Orientation == Orientation.Vertical
+                ? new Rectangle(target, 0, SplitterWidth, Height)
+                : new Rectangle(0, target, Width, SplitterWidth);
+            bar.Bounds = RectangleToScreen(where);
+            if(!bar.Visible) {
+                bar.Show(FindForm()); // owned by the window, so it stays in front of it
+            }
+        }
+
+        // Letting go moves the splitter to where the bar is.
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if(grip < 0) {
+                base.OnMouseUp(e);
+                return;
+            }
+            int distance = target;
+            Capture = false; // ends the drag, in OnMouseCaptureChanged
+            SplitterDistance = distance;
+        }
+
+        // The drag ends whenever the mouse is released to another window. If that happens
+        // in the middle of one, as when Alt+Tab switches away, the splitter stays where it was.
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            grip = -1;
+            bar.Hide();
+            base.OnMouseCaptureChanged(e);
+        }
+
+        // The mouse position along the direction the splitter moves.
+        int Along(MouseEventArgs e)
+        {
+            return Orientation == Orientation.Vertical ? e.X : e.Y;
+        }
+    }
+
+    // The bar a PreviewSplitContainer shows while its splitter is dragged: a borderless,
+    // half-transparent window in the accent color. It never takes the focus or the mouse,
+    // so the drag carries on underneath it.
+    class PreviewBar : Form
+    {
+        public PreviewBar()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Accent;
+            Opacity = 0.5;
+        }
+
+        protected override bool ShowWithoutActivation => true;
+
+        protected override CreateParams CreateParams
+        {
+            get {
+                const int WS_EX_TRANSPARENT = 0x20; // clicks pass through
+                const int WS_EX_TOOLWINDOW = 0x80;  // not in Alt+Tab
+                const int WS_EX_NOACTIVATE = 0x08000000;
+                CreateParams parameters = base.CreateParams;
+                parameters.ExStyle |= WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                return parameters;
+            }
+        }
+    }
+
+    // Flat menu colors in place of the default gradients.
+    class MenuColors : ProfessionalColorTable
+    {
+        public override Color MenuStripGradientBegin => Backdrop;
+        public override Color MenuStripGradientEnd => Backdrop;
+        public override Color MenuItemSelected => Selection;
+        public override Color MenuItemSelectedGradientBegin => Selection;
+        public override Color MenuItemSelectedGradientEnd => Selection;
+        public override Color MenuItemPressedGradientBegin => Color.White;
+        public override Color MenuItemPressedGradientEnd => Color.White;
+        public override Color MenuItemBorder => CardBorder;
+        public override Color MenuBorder => CardBorder;
+        public override Color ToolStripDropDownBackground => Color.White;
+        public override Color ImageMarginGradientBegin => Color.White;
+        public override Color ImageMarginGradientMiddle => Color.White;
+        public override Color ImageMarginGradientEnd => Color.White;
+        public override Color CheckBackground => Selection;
+        public override Color CheckSelectedBackground => Selection;
+        public override Color CheckPressedBackground => Selection;
     }
 }

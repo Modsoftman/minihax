@@ -20,7 +20,7 @@ and how to work on the code. The README covers setup.
 |---|---|
 | `Agent.cs` | The agent: system prompt, tools, context and the loop. No UI code. |
 | `Commands.cs` | The `/` commands that both front ends share. No UI code. |
-| `MainForm.cs` | The window: transcript, prompt box, internal log. No agent logic. |
+| `MainForm.cs` | The window: menu, transcript, prompt box, internal log, context panel. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
 
@@ -29,7 +29,8 @@ enforce it. The library targets plain `net10.0`, so it cannot use WinForms, WebV
 other Windows-only API. `Agent` reports everything it does through a single callback,
 `Action<string, string> log`, which takes a one-line summary and the full detail (or null).
 `MainForm` passes its own `Log` method as that callback, the CLI passes one that appends to
-`minihax.log`, and the tests pass one of their own.
+`minihax.log`, and the tests pass one of their own. The window also sets the agent's
+`ContextChanged` property to see the context itself (see "The window" below).
 
 ```
  ┌─────────────────────────── MainForm (UI thread) ───────────────────────────┐
@@ -60,7 +61,8 @@ other Windows-only API. `Agent` reports everything it does through a single call
 2. The `MainForm` constructor builds every control in code (there are no designer files) and
    wires up the events.
 3. `MainForm.OnLoad` creates the WebView2 environment, with its user data folder at
-   `%LOCALAPPDATA%\minihax\WebView2`. The default location sits next to the host executable,
+   `%LOCALAPPDATA%\minihax\WebView2`, and starts both pages in it: the transcript and the
+   context panel. The default location sits next to the host executable,
    which is `C:\Program Files\dotnet` when the app runs as `dotnet minihax.dll` under the VS
    Code debugger, and that folder is not writable.
 4. `OnLoad` then constructs the `Agent`. The constructor does the two one-time steps of the
@@ -156,19 +158,78 @@ thread, so `Log` checks `InvokeRequired` and re-posts itself with `BeginInvoke`.
 keeps its detail string in `logDetails`, at the same index as the entry in the list box.
 Selecting an entry shows that string.
 
+## The window
+
+The window has a menu bar and three columns, each a white card with a heading on a grey
+background. From left to right:
+
+- **Conversation**: the transcript (below) and the prompt box.
+- **Internal log** above **Selected entry**: one entry per log call, and the full detail of
+  the entry you click.
+- **Context**: what the model receives on every request.
+
+**File > Exit** closes the window. **View > Internal Log** (Ctrl+L) and **View > Context**
+(Ctrl+K) are check boxes that show and hide those columns; both start checked. The log and its
+detail are one column and are hidden together. The columns come from two `SplitContainer`s
+(`contextSplit` holds `conversationSplit` and the context; `conversationSplit` holds the
+conversation and the log), so hiding a column collapses one side of a split.
+
+The splits are `PreviewSplitContainer`s. While you drag a splitter, a half-transparent bar
+(`PreviewBar`) shows where it will go, and the columns are resized once, when you let go. A
+plain `SplitContainer` works the same way, but it draws its bar on itself, underneath its
+panels, so the WebView2 pages hide most of it. Resizing at every mouse move is no better: the
+WebView2 pages are drawn by a separate browser process and cannot keep up, so the window smears
+and flickers. `PreviewBar` is a small borderless window of its own, owned by the main window, so
+it floats above everything. It never takes the focus or the mouse. A drag that loses the mouse
+capture, such as to Alt+Tab, leaves the splitter where it was. A plain `SplitContainer` also
+takes the focus when clicked and then draws its splitter hatched, so `PreviewSplitContainer`
+cannot be selected.
+
+The log list draws its own entries (`OnDrawLogEntry`), so the time is grey and the summary
+black. An owner-drawn list box cannot measure its items, so `Log` sets `HorizontalExtent` to
+the widest entry for the sideways scroll bar.
+
+### The context panel
+
+The context panel shows everything the model is sent, colored by who wrote it: blue for the
+user, amber for the scaffold (minihax itself), green for the model. At the top are the system
+prompt and the tool definitions, collapsed, because the scaffold sends them with every
+request; the agent exposes them as `Instructions` and `ToolDefinitions`. Below them is each
+item of `context`, numbered as it is in the request's `input` array:
+
+| Item | Who | Shown as |
+|---|---|---|
+| `message`, role `user` | User | the prompt |
+| `reasoning` | Model | its size: the content is encrypted, and only the server can read it |
+| `function_call` | Model | the tool name, its JSON arguments and its `call_id` |
+| `function_call_output` | Scaffold | the tool's result, exactly as the model reads it |
+| `message`, role `assistant` | Model | its text, as raw Markdown, since that is what the model sees |
+
+The agent calls `ContextChanged` with a deep copy of `context` after steps 3 and 7 and in
+`Clear()`. It does so on the loop's thread, so the window hops to the UI thread with
+`BeginInvoke`, as `Log` does. The copy matters: the loop goes on adding to the real `context`
+while the window reads its copy. The CLI and the tests that don't need it leave
+`ContextChanged` unset.
+
+The page is loaded once, and each update replaces its items with
+`PostWebMessageAsString`, because `NavigateToString` refuses pages over 2 MB and a context
+full of file contents can be bigger than that.
+
 ## The transcript
 
 The transcript is a single HTML page kept in a `StringBuilder`. After each change,
 `ShowTranscript` rebuilds the page and loads it with `NavigateToString`. A small script then
 scrolls to the bottom.
 
-- Prompts are HTML-encoded into a `.prompt` box.
+- Prompts are HTML-encoded into a `.prompt` box, in the same blue as user items in the
+  context panel.
 - Answers go through Markdig with `UseAdvancedExtensions()` (tables and so on) and
   `DisableHtml()`. The second means raw HTML in the model's answer is shown as text and never
   runs in the page.
 - Errors are HTML-encoded into an `.error` box.
 - `OnNavigationStarting` cancels navigation to `http://` and `https://` links and opens them in
-  the default browser, so a clicked link doesn't replace the transcript.
+  the default browser, so a clicked link doesn't replace the transcript. The context panel
+  uses it too.
 
 ## Commands
 
@@ -206,8 +267,9 @@ so the two cannot drift apart. Quitting is left to the front end, because only i
 
 In the window, a command runs at once on the UI thread. The command as typed and its reply are
 added to the transcript, with the reply in a fixed-width `.command` box. `/clear` empties the
-transcript first (the internal log is kept), and `/exit` closes the window. The window has no
-buttons for these: **Send** is its only button.
+transcript first (the internal log is kept; the context panel empties because the context
+did), and `/exit` closes the window, as **File > Exit** does. The window has no buttons for
+these: **Send** is its only button.
 
 ## The command line
 
@@ -329,7 +391,10 @@ so together they show the pieces still fit.
 - **GUI** runs the built `minihax.exe`, then uses UI Automation (the API screen readers use) to
   wait for the agent, type a prompt, press **Send**, and find the answer in the WebView2
   transcript and the steps in the internal log. It then sends `/clear` and checks that the
-  transcript starts again without a request to the model. A window opens briefly, so it needs
+  transcript starts again without a request to the model. It also checks that the context
+  panel shows the prompt and the answer, and empties on `/clear`. Each page's WebView2 control
+  has a `Name` (`transcript` or `context`), which UI Automation reports as its automation id,
+  so the test looks for text in one page at a time. A window opens briefly, so it needs
   a desktop session. At the end, whether the test passed or failed, it saves a picture of the window to
   `smoke-test-gui.png` in the top folder, which `.gitignore` lists. `PrintWindow` draws it, so
   the picture is right even when another window covers minihax.
