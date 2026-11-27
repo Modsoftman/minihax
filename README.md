@@ -27,6 +27,8 @@ The read tool resolves relative paths against the working directory shown in the
 | `Agent.cs` | The agent: system prompt, tools, the context, and `Ask()`, the agent loop. It has no UI code; it reports what it does through a log callback. |
 | `MainForm.cs` | The window, built in code: no designer files, no XAML. |
 | `Program.cs` | The entry point. |
+| `docs/architecture.md` | How minihax works: startup, the agent loop step by step, threading, the transcript and configuration. |
+| `AGENTS.md` | Guidance for coding agents working on minihax. `CLAUDE.md` imports it for Claude Code. |
 
 The agent loop:
 
