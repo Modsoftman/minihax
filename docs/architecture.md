@@ -6,14 +6,15 @@ and how to work on the code. The README covers setup.
 
 ## Projects and files
 
-`minihax.slnx` at the top level holds four projects:
+`minihax.slnx` at the top level holds five projects:
 
 | Project | Target | Holds | References |
 |---|---|---|---|
 | `src/minihax.Agent/` | `net10.0` class library | `Agent.cs` | nothing beyond .NET |
 | `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
-| `tests/minihax.Tests/` | `net10.0` xUnit tests | the tests | `minihax.Agent` |
+| `tests/minihax.Tests/` | `net10.0` xUnit tests | the agent loop tests | `minihax.Agent` |
+| `tests/minihax.SmokeTests/` | `net10.0-windows` xUnit tests | the smoke tests | `minihax.Agent`; builds the CLI and GUI |
 
 | File | Role |
 |---|---|
@@ -189,8 +190,10 @@ and each run starts with a dated `--- minihax CLI started ... ---` line. `.gitig
 
 ## Credentials and the endpoint
 
-minihax has no API key. It reads `access_token` and `account_id` from
-`%USERPROFILE%\.codex\auth.json`, which `codex login` writes, and sends them as the
+minihax has no API key. It reads `access_token` and `account_id` from `auth.json` in the
+codex CLI's home folder, which `codex login` writes. Like codex, it takes that folder from the
+`CODEX_HOME` environment variable if it is set, and otherwise uses `%USERPROFILE%\.codex`. It
+sends them as the
 `Authorization` and `chatgpt-account-id` headers. It also sends the `originator` and
 `User-Agent` headers that the codex CLI sends. It never refreshes the token. Running `codex`
 does that.
@@ -204,7 +207,9 @@ against your ChatGPT plan's usage limits. The saved access token lasts several d
 | Setting | Where | Effect |
 |---|---|---|
 | `MINIHAX_MODEL` | environment variable | Model name. Default `gpt-6-luna`. |
-| `httpHandler`, `authPath` | optional `Agent` constructor arguments | Used by the tests: `httpHandler` answers requests in place of the network, and `authPath` replaces `~/.codex/auth.json`. The window passes neither. |
+| `MINIHAX_API_URL` | environment variable | Endpoint URL. Default `https://chatgpt.com/backend-api/codex/responses`. The smoke tests use it to point the built apps at a fake server on localhost. |
+| `CODEX_HOME` | environment variable | The codex CLI's home folder, where `auth.json` is read from. Default `%USERPROFILE%\.codex`. |
+| `httpHandler`, `authPath` | optional `Agent` constructor arguments | Used by the agent loop tests: `httpHandler` answers requests in place of the network, and `authPath` replaces the codex `auth.json`. The window and the CLI pass neither. |
 | Working directory | where the app starts; shown in the title bar | Relative `read` paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
 | Constants in `Agent.cs` | source | `ReasoningEffort`, `MaxTurns`, `MaxReadLines`, `MaxReadChars`. |
 
@@ -260,18 +265,46 @@ thread in the CLI. Useful locals there:
 
 ### Tests
 
-`tests/minihax.Tests` holds xUnit integration tests for the agent loop. The window has no
-tests. Run them with `dotnet test` from the top-level folder, from **Tasks: Run Test Task** in
-VS Code, or from the Test Explorer that C# Dev Kit (`ms-dotnettools.csdevkit`) provides, which
-can also debug a single test.
+There are two test projects. Run both with `dotnet test` from the top-level folder, from
+**Tasks: Run Test Task** in VS Code, or from the Test Explorer that C# Dev Kit
+(`ms-dotnettools.csdevkit`) provides, which can also debug a single test. To run one project,
+name it: `dotnet test tests/minihax.Tests`.
 
-- The tests reference the `minihax.Agent` library, not the app.
+`tests/minihax.Tests` holds xUnit integration tests for the agent loop. They check the details.
+
+- The tests reference the `minihax.Agent` library, not the apps.
 - Each test runs the real loop, the real `read` tool on temporary files, and the real request
   building and stream parsing. Only the network is replaced: `FakeCodexServer` is an
   `HttpMessageHandler` that records each request and answers with canned server-sent events.
 - Tests observe the agent the way the window does: through `Ask()`'s return value and the
   `log` callback. They need no hooks of their own in `Agent.cs`.
 - Some tests change the working directory, so the tests run one at a time.
+
+`tests/minihax.SmokeTests` holds three smoke tests. Each runs minihax the way a person would and
+checks that a prompt gets an answer, so together they show the pieces still fit.
+
+- **Live** creates an `Agent` with no test arguments, so it sends real requests to the Codex
+  endpoint with the login of whoever runs the tests (`CODEX_HOME` or `%USERPROFILE%\.codex`).
+  The model has to call `read` on a temporary file to find a word it cannot guess. It is the
+  only test that checks the real endpoint still accepts minihax's requests and answers in the
+  shape the fake server copies. It always runs, so `dotnet test` needs a current codex login and
+  the network, and it uses a little of your ChatGPT plan. If it fails, its output shows each
+  log step and any HTTP error body.
+- **CLI** runs the built `minihax-cli.exe` as a separate process, types a prompt and `/exit`
+  on its standard input, and checks its output, its `minihax.log` and the requests it sent.
+- **GUI** runs the built `minihax.exe`, then uses UI Automation (the API screen readers use) to
+  wait for the agent, type a prompt, press **Send**, and find the answer in the WebView2
+  transcript and the steps in the internal log. A window opens briefly, so it needs a desktop
+  session. At the end, whether the test passed or failed, it saves a picture of the window to
+  `smoke-test-gui.png` in the top folder, which `.gitignore` lists. `PrintWindow` draws it, so
+  the picture is right even when another window covers minihax.
+- The CLI and GUI tests use the same `FakeCodexServer` as the agent loop tests. A separate
+  process cannot be handed an `HttpMessageHandler`, so `FakeCodexServer.Listen()` also serves
+  its replies over HTTP on a free localhost port. The tests set two environment variables on
+  the process they start: `MINIHAX_API_URL` points it at that port, and `CODEX_HOME` at a fake
+  login. They need no network and no account.
+- The project shares `FakeCodexServer.cs` and `TestSetup.cs` with `tests/minihax.Tests` by
+  linking them, and references the CLI and GUI projects only so that they are built first.
 
 ### Conventions
 

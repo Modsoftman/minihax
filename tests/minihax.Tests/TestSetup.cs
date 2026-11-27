@@ -60,6 +60,7 @@ sealed class TestSetup : IDisposable
 
     public void Dispose()
     {
+        Server.Dispose(); // stops it listening, if a smoke test started it
         Environment.CurrentDirectory = originalDirectory;
         try {
             Directory.Delete(Folder, recursive: true);

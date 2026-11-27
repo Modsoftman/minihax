@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: MIT
+//
+// Smoke tests: each one runs minihax the way a person would and checks that a prompt gets an
+// answer. The agent loop tests (tests/minihax.Tests) check the details; these check that the
+// pieces still work together.
+//
+// - The live test sends one real request to the Codex endpoint, using the codex login of
+//   whoever runs it ($CODEX_HOME or ~/.codex/auth.json). It fails if there is no login or it
+//   has expired: run `codex login`, or `codex` to refresh it.
+// - The command line and window tests run the built minihax-cli.exe and minihax.exe as
+//   separate processes. MINIHAX_API_URL points them at a fake server on localhost, and
+//   CODEX_HOME at a fake login, so they need no network and no account.
+
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Windows.Automation;
+using Xunit;
+
+public class SmokeTests
+{
+    readonly ITestOutputHelper output;
+
+    public SmokeTests(ITestOutputHelper output)
+    {
+        this.output = output;
+    }
+
+    // The real endpoint, through the whole loop: the model has to call the read tool to find a
+    // word it cannot guess, so this checks a tool call and its result going back as well as
+    // the final answer.
+    [Fact]
+    public void Live_RealEndpoint_ReadsAFileAndAnswers()
+    {
+        using var t = new TestSetup();
+        string codeWord = "minihax-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        t.WriteFile("secret.txt", $"The code word is {codeWord}.\n");
+        Environment.CurrentDirectory = t.Folder;
+        // The test output shows each step. On an HTTP error it also shows the server's reply,
+        // which the agent's exception only refers to.
+        var agent = new Agent((summary, detail) => {
+            output.WriteLine(summary);
+            if(summary.StartsWith("5. HTTP") && !summary.StartsWith("5. HTTP 200")) {
+                output.WriteLine(detail);
+            }
+        });
+
+        string answer = agent.Ask(
+            "Read secret.txt and reply with the code word it contains, and nothing else.");
+
+        Assert.Contains(codeWord, answer);
+    }
+
+    // minihax-cli.exe: a prompt on standard input that needs a tool call, then /exit.
+    [Fact]
+    public void Cli_AnswersAPromptFromStandardInput()
+    {
+        using var t = new TestSetup();
+        t.WriteFile("notes.txt", "first line\nsecond line\n");
+        t.Server.Reply(Sse.Read("call_1", "notes.txt"))
+                .Reply(Sse.Message("It has two lines."));
+        ProcessStartInfo start = StartInfo("minihax.CLI", "net10.0", "minihax-cli.exe", t);
+        start.RedirectStandardInput = true;
+        start.RedirectStandardOutput = true;
+
+        using Process cli = Process.Start(start);
+        cli.StandardInput.Write("How many lines are in notes.txt?\n/exit\n");
+        cli.StandardInput.Close();
+        string stdout = cli.StandardOutput.ReadToEnd();
+        Assert.True(cli.WaitForExit(60_000), "minihax-cli.exe did not exit.");
+        output.WriteLine(stdout);
+
+        Assert.Equal(0, cli.ExitCode);
+        Assert.Contains("It has two lines.", stdout);
+        // The fake login was used, and the tool ran in the CLI's working directory.
+        Assert.Equal(2, t.Server.Requests.Count);
+        Assert.Equal("Bearer " + TestSetup.AccessToken,
+                     t.Server.Requests[0].Headers["Authorization"]);
+        JsonNode toolResult = t.Server.Requests[1].Body["input"][2];
+        Assert.Equal("     1→first line\n     2→second line\n", (string)toolResult["output"]);
+        string log = File.ReadAllText(Path.Combine(t.Folder, "minihax.log"));
+        Assert.Contains("6. Ran read", log);
+        Assert.Contains("8-9. No tool calls", log);
+    }
+
+    // minihax.exe: type a prompt, press Send, and see the answer in the transcript and the
+    // steps in the internal log. UI Automation drives the window as a screen reader would. At
+    // the end, pass or fail, a picture of the window is saved to smoke-test-gui.png in the top
+    // folder (.gitignore lists it), so you can see what the test saw.
+    [Fact]
+    public void Gui_SendsAPromptAndShowsTheAnswer()
+    {
+        using var t = new TestSetup();
+        t.Server.Reply(Sse.Message("Hello from the fake server."));
+        using Process gui =
+            Process.Start(StartInfo("minihax.GUI", "net10.0-windows", "minihax.exe", t));
+        try {
+            AutomationElement window = WaitFor("the window", () => {
+                gui.Refresh();
+                return gui.MainWindowHandle == IntPtr.Zero
+                    ? null
+                    : AutomationElement.FromHandle(gui.MainWindowHandle);
+            });
+            // The agent is created once WebView2 has started. Until then Send has no agent.
+            WaitFor("the agent", () => LogEntry(window, "2. Tools defined"));
+
+            // The prompt box is the only text box that can be typed in; the log detail box
+            // is read-only.
+            AutomationElement promptBox = window
+                .FindAll(TreeScope.Descendants,
+                         new PropertyCondition(AutomationElement.ControlTypeProperty,
+                                               ControlType.Edit))
+                .Cast<AutomationElement>()
+                .Single(edit => edit.TryGetCurrentPattern(ValuePattern.Pattern, out object value)
+                                && !((ValuePattern)value).Current.IsReadOnly);
+            ((ValuePattern)promptBox.GetCurrentPattern(ValuePattern.Pattern)).SetValue("Say hello");
+            AutomationElement send = window.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                new PropertyCondition(AutomationElement.NameProperty, "Send")));
+            ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+
+            WaitFor("the final answer in the log", () => LogEntry(window, "8-9. No tool calls"));
+            // WebView2 exposes the transcript page's text to UI Automation too.
+            WaitFor("the answer in the transcript", () => window.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty,
+                                      "Hello from the fake server.")));
+            RecordedRequest request = Assert.Single(t.Server.Requests);
+            Assert.Equal("Say hello", (string)request.Body["input"][0]["content"]);
+        } finally {
+            gui.Refresh();
+            if(!gui.HasExited && gui.MainWindowHandle != IntPtr.Zero) {
+                string picture = Path.Combine(RepoRoot(), "smoke-test-gui.png");
+                try {
+                    SaveScreenshot(gui.MainWindowHandle, picture);
+                    output.WriteLine($"Window saved to {picture}");
+                } catch(Exception e) {
+                    // A missing picture should not hide the test's own result.
+                    output.WriteLine($"Could not save the window to {picture}: {e.Message}");
+                }
+            }
+            // Close the window as a person would, so WebView2 shuts down cleanly.
+            gui.CloseMainWindow();
+            if(!gui.WaitForExit(10_000)) {
+                gui.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    // How to start one of the built apps against the fake server and the fake login, in the
+    // test's folder. The app is a separate process, so the fake server listens on localhost.
+    static ProcessStartInfo StartInfo(string project, string targetFramework, string exeName,
+                                      TestSetup t)
+    {
+        var start = new ProcessStartInfo(BuiltApp(project, targetFramework, exeName)) {
+            WorkingDirectory = t.Folder,
+            UseShellExecute = false,
+        };
+        start.Environment["MINIHAX_API_URL"] = t.Server.Listen();
+        start.Environment["CODEX_HOME"] = t.Folder; // TestSetup wrote auth.json there
+        return start;
+    }
+
+    // The path of an app built by the same configuration (Debug or Release) as these tests.
+    // The project file references the apps, so building the tests builds them too.
+    static string BuiltApp(string project, string targetFramework, string exeName)
+    {
+        string configuration = typeof(SmokeTests).Assembly
+            .GetCustomAttribute<AssemblyConfigurationAttribute>().Configuration;
+        string path = Path.Combine(RepoRoot(), "src", project, "bin", configuration,
+                                   targetFramework, exeName);
+        Assert.True(File.Exists(path), $"{path} has not been built.");
+        return path;
+    }
+
+    // The top folder of the repository: the one holding minihax.slnx, above the test's
+    // bin folder.
+    static string RepoRoot()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while(!File.Exists(Path.Combine(root.FullName, "minihax.slnx"))) {
+            root = root.Parent;
+        }
+        return root.FullName;
+    }
+
+    // Saves a picture of a window, as it is drawn now, to a PNG file. PrintWindow asks the
+    // window to draw itself, so the picture is right even if another window covers it, and
+    // PW_RENDERFULLCONTENT includes WebView2's page, which is drawn by the GPU.
+    static void SaveScreenshot(IntPtr window, string path)
+    {
+        // This process declares no DPI awareness, so Windows would report the window's size
+        // scaled down to 96 DPI and the picture would be cut off on a scaled display. Asking
+        // for per-monitor awareness on this thread gets the size in real pixels.
+        IntPtr previous = SetThreadDpiAwarenessContext(DpiAwarenessPerMonitorV2);
+        try {
+            // The window's rectangle includes an invisible border that Windows uses for
+            // resizing and that PrintWindow draws black. The visible frame, from the desktop
+            // window manager, is what gets saved.
+            GetWindowRect(window, out Rect bounds);
+            DwmGetWindowAttribute(window, DwmExtendedFrameBounds, out Rect visible,
+                                  Marshal.SizeOf<Rect>());
+            using var whole = new Bitmap(bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
+            using(Graphics graphics = Graphics.FromImage(whole)) {
+                IntPtr dc = graphics.GetHdc();
+                bool drawn = PrintWindow(window, dc, PrintWindowRenderFullContent);
+                graphics.ReleaseHdc(dc);
+                if(!drawn) {
+                    throw new InvalidOperationException("PrintWindow failed.");
+                }
+            }
+            var frame = new Rectangle(visible.Left - bounds.Left, visible.Top - bounds.Top,
+                                      visible.Right - visible.Left, visible.Bottom - visible.Top);
+            using Bitmap picture = whole.Clone(frame, whole.PixelFormat);
+            picture.Save(path, ImageFormat.Png);
+        } finally {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+
+    // The Windows calls SaveScreenshot needs. .NET has no wrapper for them.
+    const uint PrintWindowRenderFullContent = 2; // PW_RENDERFULLCONTENT
+    const int DwmExtendedFrameBounds = 9;        // DWMWA_EXTENDED_FRAME_BOUNDS
+    static readonly IntPtr DpiAwarenessPerMonitorV2 = new IntPtr(-4);
+
+    struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr window, out Rect rect);
+
+    [DllImport("user32.dll")]
+    static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value,
+                                            int size);
+
+    // The window's internal log entry whose text contains this, or null if there is none yet.
+    static AutomationElement LogEntry(AutomationElement window, string text)
+    {
+        AutomationElement logList = window.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List),
+            new PropertyCondition(AutomationElement.FrameworkIdProperty, "WinForm")));
+        return logList?
+            .FindAll(TreeScope.Children, Condition.TrueCondition)
+            .Cast<AutomationElement>()
+            .FirstOrDefault(entry => entry.Current.Name.Contains(text));
+    }
+
+    // Polls until find returns something, for up to a minute.
+    static T WaitFor<T>(string what, Func<T> find) where T : class
+    {
+        var clock = Stopwatch.StartNew();
+        while(clock.Elapsed < TimeSpan.FromMinutes(1)) {
+            T found = find();
+            if(found != null) {
+                return found;
+            }
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException($"Gave up waiting for {what}.");
+    }
+}

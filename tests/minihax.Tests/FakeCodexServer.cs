@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: MIT
 //
-// A stand-in for the Codex endpoint. The agent sends its requests through an HttpClient built
-// on this handler, so nothing leaves the process. Each request is recorded, and each is answered
-// with the next canned reply, in order.
+// A stand-in for the Codex endpoint. Each request is recorded, and each is answered with the
+// next canned reply, in order. It can be reached two ways:
+//
+// - In process: the agent loop tests build the Agent's HttpClient on this handler, so nothing
+//   leaves the process.
+// - Over HTTP: the smoke tests run the apps as separate processes, which cannot be handed a
+//   handler. Listen() serves the same replies on a localhost port, and MINIHAX_API_URL points
+//   an app at it.
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -20,6 +27,7 @@ record RecordedRequest(string Url, Dictionary<string, string> Headers, JsonNode 
 class FakeCodexServer : HttpMessageHandler
 {
     readonly Queue<(HttpStatusCode Status, string Body)> replies = new();
+    HttpListener listener; // only once Listen() is called
 
     // Every request received, oldest first.
     public List<RecordedRequest> Requests { get; } = new();
@@ -38,19 +46,25 @@ class FakeCodexServer : HttpMessageHandler
         return this;
     }
 
-    // Agent.Post uses the synchronous HttpClient.Send, which calls this. The base class's
-    // version throws NotSupportedException.
+    // Both ways in end here: record the request and take the next reply.
+    (HttpStatusCode Status, string Body) Answer(string url, Dictionary<string, string> headers,
+                                                string body)
+    {
+        Requests.Add(new RecordedRequest(url, headers, JsonNode.Parse(body)));
+        if(replies.Count == 0) {
+            throw new InvalidOperationException("The test queued no reply for this request.");
+        }
+        return replies.Dequeue();
+    }
+
+    // In process. Agent.Post uses the synchronous HttpClient.Send, which calls this. The base
+    // class's version throws NotSupportedException.
     protected override HttpResponseMessage Send(HttpRequestMessage request,
                                                 CancellationToken cancellationToken)
     {
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
         string body = request.Content.ReadAsStringAsync(cancellationToken).Result;
-        Requests.Add(new RecordedRequest(request.RequestUri.ToString(), headers,
-                                         JsonNode.Parse(body)));
-        if(replies.Count == 0) {
-            throw new InvalidOperationException("The test queued no reply for this request.");
-        }
-        var (status, replyBody) = replies.Dequeue();
+        var (status, replyBody) = Answer(request.RequestUri.ToString(), headers, body);
         return new HttpResponseMessage(status) {
             Content = new StringContent(replyBody, Encoding.UTF8, "text/event-stream"),
         };
@@ -60,6 +74,57 @@ class FakeCodexServer : HttpMessageHandler
                                                            CancellationToken cancellationToken)
     {
         return Task.FromResult(Send(request, cancellationToken));
+    }
+
+    // Over HTTP. Starts answering on a free localhost port and returns the URL to put in
+    // MINIHAX_API_URL. HttpListener needs no administrator rights for a localhost address.
+    public string Listen()
+    {
+        // Ask the OS for a port nothing is listening on, then let it go for HttpListener.
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+
+        listener = new HttpListener();
+        listener.Prefixes.Add($"http://localhost:{port}/");
+        listener.Start();
+        new Thread(Serve) { IsBackground = true }.Start();
+        return $"http://localhost:{port}/backend-api/codex/responses";
+    }
+
+    // Answers HTTP requests one at a time until the listener is closed.
+    void Serve()
+    {
+        while(true) {
+            HttpListenerContext context;
+            try {
+                context = listener.GetContext();
+            } catch(Exception e) when(e is HttpListenerException || e is ObjectDisposedException) {
+                return;
+            }
+            HttpListenerRequest request = context.Request;
+            var headers = request.Headers.AllKeys.ToDictionary(name => name,
+                                                               name => request.Headers[name]);
+            string body = new StreamReader(request.InputStream).ReadToEnd();
+            try {
+                var (status, replyBody) = Answer(request.Url.ToString(), headers, body);
+                context.Response.StatusCode = (int)status;
+                context.Response.ContentType = "text/event-stream";
+                byte[] bytes = Encoding.UTF8.GetBytes(replyBody);
+                context.Response.OutputStream.Write(bytes);
+            } catch(InvalidOperationException) {
+                // The test queued too few replies. The app sees an HTTP error.
+                context.Response.StatusCode = 500;
+            }
+            context.Response.Close();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        listener?.Close();
+        base.Dispose(disposing);
     }
 }
 

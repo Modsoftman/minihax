@@ -41,7 +41,8 @@ using System.Text.Json.Nodes;
 // agent loop for one prompt. It does all its work synchronously; the caller picks the thread.
 public class Agent
 {
-    const string ApiUrl = "https://chatgpt.com/backend-api/codex/responses";
+    // Override with MINIHAX_API_URL.
+    const string DefaultApiUrl = "https://chatgpt.com/backend-api/codex/responses";
     const string DefaultModel = "gpt-6-luna"; // override with MINIHAX_MODEL
     const string ReasoningEffort = "medium";
     const int MaxTurns = 20;        // guard against a model that never stops calling tools
@@ -105,6 +106,7 @@ public class Agent
 
     readonly Action<string, string> log; // (one-line summary, full detail or null)
     readonly HttpClient http;
+    readonly string apiUrl;
     readonly string model;
     readonly string accessToken;
     readonly string accountId;
@@ -115,12 +117,14 @@ public class Agent
     // Reads the codex CLI's saved login, then does steps 1 and 2. Everything the agent does is
     // reported to log as a one-line summary and the full detail (or null). Throws if there is
     // no saved login. Tests pass the last two arguments: httpHandler answers requests in place
-    // of the network, and authPath replaces ~/.codex/auth.json.
+    // of the network, and authPath replaces the codex login file.
     public Agent(Action<string, string> log, HttpMessageHandler httpHandler = null,
                  string authPath = null)
     {
         this.log = log;
         model = Environment.GetEnvironmentVariable("MINIHAX_MODEL") ?? DefaultModel;
+        // The smoke tests point the built apps at a fake server on localhost with this.
+        apiUrl = Environment.GetEnvironmentVariable("MINIHAX_API_URL") ?? DefaultApiUrl;
 
         // Long answers take minutes, and the whole body is read before Send returns.
         http = new HttpClient(httpHandler ?? new HttpClientHandler()) {
@@ -128,9 +132,11 @@ public class Agent
         };
 
         // Credentials: the codex CLI's saved login. minihax never refreshes it; running
-        // `codex` does.
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        authPath ??= Path.Combine(home, ".codex", "auth.json");
+        // `codex` does. Like codex, look in $CODEX_HOME if it is set, else ~/.codex.
+        string codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                         ".codex");
+        authPath ??= Path.Combine(codexHome, "auth.json");
         JsonNode tokens = File.Exists(authPath)
             ? JsonNode.Parse(File.ReadAllText(authPath))["tokens"]
             : null;
@@ -140,7 +146,7 @@ public class Agent
             throw new InvalidOperationException(
                 $"No ChatGPT login in {authPath}. Run `codex login` first.");
         }
-        log($"Credentials read from {authPath}", null);
+        log($"Credentials read from {authPath}; requests go to {apiUrl}", null);
 
         // 1. Construct the system prompt: fixed guidance, then facts about this machine,
         //    then project guidance from ./AGENTS.md if there is one.
@@ -332,7 +338,7 @@ public class Agent
     {
         // The headers hax sends to the Codex endpoint (codex_auth_headers in
         // src/providers/codex_auth.c, plus the codex entry in src/providers/registry.c).
-        var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl);
+        var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
         request.Headers.Add("Authorization", "Bearer " + accessToken);
         request.Headers.Add("chatgpt-account-id", accountId);
         request.Headers.Add("OpenAI-Beta", "responses=experimental");

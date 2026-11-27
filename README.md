@@ -31,7 +31,8 @@ entry to see its full detail, such as the exact request JSON or the raw response
 ## How it works
 
 See [docs/architecture.md](docs/architecture.md). It covers the nine-step agent loop, how each
-step maps to hax, debugging, and the tests (`dotnet test`).
+step maps to hax, debugging, and the tests (`dotnet test`). One of the tests sends a real
+request with your codex login, so run `codex login` before running them.
 
 ## License
 

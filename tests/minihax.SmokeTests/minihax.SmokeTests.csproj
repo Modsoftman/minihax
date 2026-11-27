@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Smoke tests: one live request through the real Codex endpoint, and the built command
+       line and window run as separate processes against a fake server on localhost. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Only for UI Automation (System.Windows.Automation), which drives the window, and
+         System.Drawing, which saves a picture of it. -->
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <!-- The fake server and per-test folder are shared with the agent loop tests. -->
+  <ItemGroup>
+    <Compile Include="..\minihax.Tests\FakeCodexServer.cs" Link="FakeCodexServer.cs" />
+    <Compile Include="..\minihax.Tests\TestSetup.cs" Link="TestSetup.cs" />
+  </ItemGroup>
+
+  <!-- The live test uses the library. The command line and the window are only run, so they
+       are referenced just to make sure they are built first. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\minihax.Agent\minihax.Agent.csproj" />
+    <ProjectReference Include="..\..\src\minihax.CLI\minihax.CLI.csproj"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\minihax.GUI\minihax.GUI.csproj"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <IncludeAssets>
+        runtime; build; native; contentfiles; analyzers; buildtransitive
+      </IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3.mtp-off" Version="4.0.3" />
+  </ItemGroup>
+
+</Project>
