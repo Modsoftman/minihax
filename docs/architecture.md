@@ -1,8 +1,8 @@
 # How minihax works
 
 minihax is a Windows desktop app that runs one agent loop against one model endpoint, with
-one read-only tool. This document explains how the pieces fit together. The README covers
-setup and how to use the window.
+one read-only tool. This document explains how the pieces fit together, how they map to hax,
+and how to work on the code. The README covers setup.
 
 ## The three files
 
@@ -164,8 +164,9 @@ minihax has no API key. It reads `access_token` and `account_id` from
 `User-Agent` headers that the codex CLI sends. It never refreshes the token. Running `codex`
 does that.
 
-The endpoint speaks the OpenAI Responses API, but it is not publicly documented and could
-change.
+The endpoint is the one the codex CLI uses, and hax's `codex` provider uses it too. It speaks
+the OpenAI Responses API, but it is not publicly documented and could change. Requests count
+against your ChatGPT plan's usage limits. The saved access token lasts several days.
 
 ## Configuration
 
@@ -173,7 +174,7 @@ change.
 |---|---|---|
 | `MINIHAX_MODEL` | environment variable | Model name. Default `gpt-6-luna`. |
 | `MOCK_API` | build define (`-p:DefineConstants=MOCK_API`) | Sends requests to `http://127.0.0.1:47999` for use with a local mock server. |
-| Working directory | where the app starts | Relative `read` paths resolve against it, and `./AGENTS.md` is loaded from it. VS Code's launch configuration uses the project folder. |
+| Working directory | where the app starts; shown in the title bar | Relative `read` paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the project folder, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
 | Constants in `Agent.cs` | source | `ReasoningEffort`, `MaxTurns`, `MaxReadLines`, `MaxReadChars`. |
 
 ## What is deliberately missing
@@ -182,4 +183,59 @@ minihax leaves out things a real harness needs, to keep the loop easy to read. I
 retries or backoff, no streaming display (the answer appears only when it is complete), no
 saved sessions, no context compaction (a long conversation eventually exceeds the model's
 window), no token refresh, no cancellation, and no tools that write files or run commands.
-hax has all of these. The README maps each step to the matching hax code.
+hax has all of these.
+
+## How the loop maps to hax
+
+| Step | minihax (`Agent.cs`) | hax |
+|---|---|---|
+| 1. System prompt | `SystemPrompt` + Environment + `./AGENTS.md` | `build_system_prompt` (src/agent_core.c), `agent_env_build_suffix` (src/agent_env.c) |
+| 2. Tools | `ToolsJson` | `TOOLS[]` (src/agent_core.c), `responses_build_tools` (src/providers/responses_body.c) |
+| 3. User prompt | `context.Add` in `Ask` | `agent_session_add_user` (src/agent_core.c) |
+| 4. Submit | `JsonObject` request + `Post` (synchronous `HttpClient.Send`) | `responses_build_body`, `http_provider_stream`, `http_sse_post` (with retries) |
+| 5. Receive | `SseToResponse`: buffered SSE → `output` items | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
+| 6. Execute tools | `ToolRead` | `loop_run_tool`, `TOOL_READ` (src/tools/read.c) |
+| 7. Append | `context.Add` of the output items, then each `function_call_output` | `agent_session_absorb`, `agent_tool_result_make` |
+| 8. Repeat | `if(toolResults.Count > 0) continue` | `if (!absorbed.had_tool_call)` in `loop_run_active` (src/agent_loop.c) |
+| 9. Final answer | the `output_text` parts | `print_assistant_messages` (src/oneshot.c) |
+| Credentials | read `~/.codex/auth.json` | `load_codex_cli`, `codex_auth_headers` (src/providers/codex_auth.c) |
+| UI | `MainForm` (WinForms + WebView2) | the terminal REPL: src/terminal/, src/render/ |
+
+## Working on minihax
+
+### Build and debug
+
+Run `dotnet build` and `dotnet run` from the project folder. A running copy locks
+`bin\Debug\net10.0-windows\minihax.dll`, so stop it before you rebuild.
+
+In VS Code with the C# extension (`ms-dotnettools.csharp`), **F5** builds and starts the app
+under the debugger (`.vscode/launch.json` and `.vscode/tasks.json`). Build errors appear in the
+Problems panel, and the app does not start. Breakpoints in `Agent.Ask` stop on the background
+thread that runs the loop. Useful locals there:
+
+- `requestBody`: the exact JSON sent;
+- `responseBody`: the raw stream received;
+- `context`: the conversation, as a JSON tree you can expand.
+
+### Testing without the real endpoint
+
+There is no test project. Because `Agent.cs` uses no Windows APIs, a scratch console project
+outside this repository can compile it alone and call `Ask()`. Build it with
+`-p:DefineConstants=MOCK_API` to send requests to a mock server at `http://127.0.0.1:47999`.
+
+### Conventions
+
+- Keep it small and readable. Don't add retries, abstractions or extra files unless the change
+  is the point of the lesson.
+- `Agent.cs` must not reference WinForms or WebView2, and `MainForm.cs` holds no agent logic.
+- `ImplicitUsings` and `Nullable` are disabled on purpose. Write explicit `using` lines and
+  don't add nullable annotations.
+- Code style: 4-space indent. Braces go on their own line for types and methods, and on the
+  same line for statements and initializers. Write `if(`, `for(`, `foreach(` and `catch(` with
+  no space before the parenthesis. Use braces even around a single statement.
+- The loop's steps are numbered 1–9. The numbers in `Agent.cs` comments, the log summaries and
+  this document must stay in step.
+- Comments explain why, in plain sentences, for a reader learning how agents work.
+- Every source file starts with `// SPDX-License-Identifier: MIT`.
+- When behavior changes, update this document. Update the README only if setup changes.
+- Files are committed as mode 644, and `bin/` and `obj/` are not committed.
