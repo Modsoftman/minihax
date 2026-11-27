@@ -20,6 +20,8 @@ using Markdig;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
+// The main window. It owns the Agent, runs each prompt on a background thread, and shows the
+// answers and the agent's log.
 class MainForm : Form
 {
     // The transcript is one HTML page, rebuilt after each change. Answers are Markdown turned
@@ -33,7 +35,8 @@ class MainForm : Form
         .prompt { border: 1px solid #b8c4d6; background: #eef3fa; border-radius: 6px;
                   padding: 8px 12px; margin: 20px 0 8px; white-space: pre-wrap; }
         .answer { margin: 0 4px 16px; }
-        .error { border: 1px solid #d9a0a0; background: #fbeeee; border-radius: 6px; padding: 8px 12px; }
+        .error { border: 1px solid #d9a0a0; background: #fbeeee; border-radius: 6px;
+                 padding: 8px 12px; }
         .working { color: #777; font-style: italic; }
         pre { background: #f4f4f4; padding: 8px; overflow-x: auto; }
         code { font-family: Consolas, monospace; }
@@ -66,12 +69,18 @@ class MainForm : Form
         Font = new Font("Consolas", 9),
     };
     readonly SplitContainer mainSplit = new SplitContainer { Dock = DockStyle.Fill };
-    readonly SplitContainer logSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+    readonly SplitContainer logSplit = new SplitContainer {
+        Dock = DockStyle.Fill,
+        Orientation = Orientation.Horizontal,
+    };
 
-    readonly List<string> logDetails = new List<string>(); // logDetails[i] belongs to logList.Items[i]
+    // logDetails[i] is the full detail of logList.Items[i].
+    readonly List<string> logDetails = new List<string>();
     readonly StringBuilder transcriptHtml = new StringBuilder();
     Agent agent;
 
+    // Builds the window's controls and wires up their events. The agent is created later, in
+    // OnLoad, so that an error creating it can be shown in the window.
     public MainForm()
     {
         Text = $"minihax - {Environment.CurrentDirectory}";
@@ -79,7 +88,11 @@ class MainForm : Form
 
         // Docked controls are laid out from the last one added to the first, so each Fill
         // control is added before the controls docked around it.
-        var inputPanel = new Panel { Dock = DockStyle.Bottom, Height = 90, Padding = new Padding(6) };
+        var inputPanel = new Panel {
+            Dock = DockStyle.Bottom,
+            Height = 90,
+            Padding = new Padding(6),
+        };
         inputPanel.Controls.Add(promptBox);
         inputPanel.Controls.Add(clearButton);
         inputPanel.Controls.Add(sendButton);
@@ -87,9 +100,9 @@ class MainForm : Form
         mainSplit.Panel1.Controls.Add(inputPanel);
 
         logSplit.Panel1.Controls.Add(logList);
-        logSplit.Panel1.Controls.Add(new Label { Text = "Internal log", Dock = DockStyle.Top, Height = 20 });
+        logSplit.Panel1.Controls.Add(Heading("Internal log"));
         logSplit.Panel2.Controls.Add(logDetail);
-        logSplit.Panel2.Controls.Add(new Label { Text = "Selected entry", Dock = DockStyle.Top, Height = 20 });
+        logSplit.Panel2.Controls.Add(Heading("Selected entry"));
         mainSplit.Panel2.Controls.Add(logSplit);
         Controls.Add(mainSplit);
 
@@ -100,6 +113,14 @@ class MainForm : Form
         Load += OnLoad;
     }
 
+    // A one-line label docked above a panel's content.
+    static Label Heading(string text)
+    {
+        return new Label { Text = text, Dock = DockStyle.Top, Height = 20 };
+    }
+
+    // Runs once the window has its real size. Sets the splitter positions, starts WebView2 and
+    // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)
     {
         mainSplit.SplitterDistance = ClientSize.Width * 3 / 5;
@@ -110,20 +131,23 @@ class MainForm : Form
         // running executable, which is C:\Program Files\dotnet when the app is started as
         // `dotnet minihax.dll` (as the VS Code debugger does), and that folder is not writable.
         string webViewData = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "minihax", "WebView2");
-        var webViewEnvironment = await CoreWebView2Environment.CreateAsync(userDataFolder: webViewData);
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "minihax", "WebView2");
+        var webViewEnvironment =
+            await CoreWebView2Environment.CreateAsync(userDataFolder: webViewData);
         await transcript.EnsureCoreWebView2Async(webViewEnvironment);
         transcript.CoreWebView2.NavigationStarting += OnNavigationStarting;
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
         } catch(Exception ex) {
-            Log($"Error: {ex.Message}", ex.ToString());
-            transcriptHtml.Append($"<div class=\"error\">{WebUtility.HtmlEncode(ex.Message)}</div>");
+            ShowError(ex);
             sendButton.Enabled = false;
         }
         ShowTranscript("");
     }
 
+    // Send: puts the prompt in the transcript, runs the agent loop on a background thread, then
+    // shows the answer or the error. Send and Clear are disabled while the loop runs.
     async void OnSend(object sender, EventArgs e)
     {
         string prompt = promptBox.Text.Trim();
@@ -140,10 +164,10 @@ class MainForm : Form
             // The agent loop blocks while it waits for the model, so it runs on a background
             // thread. Meanwhile the window stays responsive and the log keeps filling in.
             string answer = await Task.Run(() => agent.Ask(prompt));
-            transcriptHtml.Append($"<div class=\"answer\">{Markdown.ToHtml(answer, Pipeline)}</div>");
+            string answerHtml = Markdown.ToHtml(answer, Pipeline);
+            transcriptHtml.Append($"<div class=\"answer\">{answerHtml}</div>");
         } catch(Exception ex) {
-            Log($"Error: {ex.Message}", ex.ToString());
-            transcriptHtml.Append($"<div class=\"error\">{WebUtility.HtmlEncode(ex.Message)}</div>");
+            ShowError(ex);
         }
 
         ShowTranscript("");
@@ -152,6 +176,15 @@ class MainForm : Form
         promptBox.Focus();
     }
 
+    // Logs an exception in full and adds its message to the transcript in an error box. The
+    // caller shows the transcript afterwards.
+    void ShowError(Exception ex)
+    {
+        Log($"Error: {ex.Message}", ex.ToString());
+        transcriptHtml.Append($"<div class=\"error\">{WebUtility.HtmlEncode(ex.Message)}</div>");
+    }
+
+    // Clear: forgets the conversation in the agent and empties the transcript. The log stays.
     void OnClear(object sender, EventArgs e)
     {
         agent?.Clear();
@@ -172,6 +205,7 @@ class MainForm : Form
         logList.TopIndex = logList.Items.Count - 1;
     }
 
+    // Shows the full detail of the log entry just selected.
     void OnLogSelected(object sender, EventArgs e)
     {
         int i = logList.SelectedIndex;
@@ -179,11 +213,15 @@ class MainForm : Form
         logDetail.Text = detail.ReplaceLineEndings("\r\n"); // a TextBox needs Windows line endings
     }
 
+    // Reloads the transcript page from transcriptHtml, with extra HTML (such as "Working...")
+    // after it, and scrolls to the bottom.
     void ShowTranscript(string extra)
     {
         transcript.NavigateToString(
-            $"<!doctype html><html><head><meta charset=\"utf-8\"><style>{PageStyle}</style></head>" +
-            $"<body>{transcriptHtml}{extra}<script>window.scrollTo(0, document.body.scrollHeight);</script></body></html>");
+            "<!doctype html><html><head><meta charset=\"utf-8\">" +
+            $"<style>{PageStyle}</style></head>" +
+            $"<body>{transcriptHtml}{extra}" +
+            "<script>window.scrollTo(0, document.body.scrollHeight);</script></body></html>");
     }
 
     // A link clicked in an answer opens in the default browser instead of replacing the transcript.

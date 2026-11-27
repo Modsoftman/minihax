@@ -37,6 +37,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+// The agent: the system prompt, the tools, the conversation context, and Ask(), which runs the
+// agent loop for one prompt. It does all its work synchronously; the caller picks the thread.
 class Agent
 {
 #if MOCK_API // build with -p:DefineConstants=MOCK_API to talk to a local mock server instead
@@ -51,30 +53,48 @@ class Agent
     const int MaxReadChars = 100000;
 
     // Adapted from hax's DEFAULT_SYSTEM_PROMPT (src/agent_core.c), keeping only what fits a
-    // read-only agent. The constructor appends an Environment section and ./AGENTS.md.
+    // read-only agent. The constructor appends an Environment section and ./AGENTS.md. Each
+    // paragraph is wrapped to fit the source width; the model reads a line break inside a
+    // paragraph as a space.
     const string SystemPrompt = """
-        You are minihax, a minimalist coding assistant running as a desktop app on the user's computer. You can read files, but you cannot edit them or run commands.
+        You are minihax, a minimalist coding assistant running as a desktop app on the user's
+        computer. You can read files, but you cannot edit them or run commands.
 
-        Prefer action over explanation: when a question can be answered by reading a file, do so. Read several files in one response when they are independent. Be concise: no filler, no trailing summaries. Reference code as path:line.
+        Prefer action over explanation: when a question can be answered by reading a file, do
+        so. Read several files in one response when they are independent. Be concise: no
+        filler, no trailing summaries. Reference code as path:line.
 
-        When something is ambiguous, infer from the code and pick a sensible default rather than stopping. If a task needs changes you cannot make, say exactly what should be changed.
+        When something is ambiguous, infer from the code and pick a sensible default rather
+        than stopping. If a task needs changes you cannot make, say exactly what should be
+        changed.
         """;
 
-    // The tool definitions, exactly as the model receives them. The wording comes from hax's
-    // read tool (src/tools/read.c). "strict": false keeps optional parameters optional: in
-    // strict mode the API makes every parameter required.
-    const string ToolsJson = """
+    // The read tool's description, from hax's read tool (src/tools/read.c). It is a separate
+    // constant only so it can be split across lines: a JSON string cannot hold a line break.
+    const string ReadDescription =
+        "Read a file from disk and return its contents in `cat -n` style: each line is " +
+        "prefixed with its 1-indexed line number, a → arrow, then the line's content. The " +
+        "prefix is presentation only; it is NOT part of the file on disk. Optional 1-indexed " +
+        "line `offset` and `limit` slice a range; without them, the whole file is returned " +
+        "(at most 2000 lines).";
+
+    // The tool definitions as the model receives them, with ReadDescription filled in at
+    // {{ReadDescription}}. "strict": false keeps optional parameters optional: in strict mode
+    // the API makes every parameter required.
+    const string ToolsJson = $$"""
         [{
           "type": "function",
           "name": "read",
-          "description": "Read a file from disk and return its contents in `cat -n` style: each line is prefixed with its 1-indexed line number, a → arrow, then the line's content. The prefix is presentation only; it is NOT part of the file on disk. Optional 1-indexed line `offset` and `limit` slice a range; without them, the whole file is returned (at most 2000 lines).",
+          "description": "{{ReadDescription}}",
           "strict": false,
           "parameters": {
             "type": "object",
             "properties": {
               "path":   {"type": "string", "description": "Path to the file."},
-              "offset": {"type": "integer", "minimum": 1, "description": "1-indexed first line to return. Default 1."},
-              "limit":  {"type": "integer", "minimum": 1, "description": "Maximum number of lines to return. Default: to EOF."}
+              "offset": {"type": "integer", "minimum": 1,
+                         "description": "1-indexed first line to return. Default 1."},
+              "limit":  {"type": "integer", "minimum": 1,
+                         "description": "Maximum number of lines to return. Default: to EOF."}
             },
             "required": ["path"]
           }
@@ -98,6 +118,9 @@ class Agent
     readonly JsonNode tools;
     JsonArray context = new JsonArray();
 
+    // Reads the codex CLI's saved login, then does steps 1 and 2. Everything the agent does is
+    // reported to log as a one-line summary and the full detail (or null). Throws if there is
+    // no saved login.
     public Agent(Action<string, string> log)
     {
         this.log = log;
@@ -107,11 +130,14 @@ class Agent
         // `codex` does.
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string authPath = Path.Combine(home, ".codex", "auth.json");
-        JsonNode tokens = File.Exists(authPath) ? JsonNode.Parse(File.ReadAllText(authPath))["tokens"] : null;
+        JsonNode tokens = File.Exists(authPath)
+            ? JsonNode.Parse(File.ReadAllText(authPath))["tokens"]
+            : null;
         accessToken = (string)tokens?["access_token"];
         accountId = (string)tokens?["account_id"];
         if(accessToken == null || accountId == null) {
-            throw new InvalidOperationException($"No ChatGPT login in {authPath}. Run `codex login` first.");
+            throw new InvalidOperationException(
+                $"No ChatGPT login in {authPath}. Run `codex login` first.");
         }
         log($"Credentials read from {authPath}", null);
 
@@ -218,13 +244,15 @@ class Agent
             foreach(JsonObject toolResult in toolResults) {
                 context.Add(toolResult);
             }
-            log($"7. Appended {output.Count} output items and {toolResults.Count} tool results; context has {context.Count} items",
+            log($"7. Appended {output.Count} output items and {toolResults.Count} tool results; " +
+                $"context has {context.Count} items",
                 context.ToJsonString(Readable));
 
             // 8. A response with tool calls needs another turn so the model can read the
             //    results. A response without any is the final answer.
             if(toolResults.Count > 0) {
-                log($"8. {toolResults.Count} tool call(s), so the results go back to the model", null);
+                log($"8. {toolResults.Count} tool call(s), so the results go back to the model",
+                    null);
                 continue;
             }
 
@@ -240,11 +268,13 @@ class Agent
                     }
                 }
             }
-            log($"8-9. No tool calls, so this is the final answer ({answer.Length:N0} chars)", answer.ToString());
+            log($"8-9. No tool calls, so this is the final answer ({answer.Length:N0} chars)",
+                answer.ToString());
             return answer.ToString();
         }
 
-        throw new InvalidOperationException($"The model was still calling tools after {MaxTurns} turns.");
+        throw new InvalidOperationException(
+            $"The model was still calling tools after {MaxTurns} turns.");
     }
 
     // The read tool. Takes the model's JSON arguments and returns the text the model sees.
@@ -276,7 +306,8 @@ class Agent
                     continue;
                 }
                 if(shown == limit || text.Length > MaxReadChars) {
-                    text.Append($"\n[stopped at line {number - 1}; the file has more, so pass offset/limit to read more]");
+                    text.Append($"\n[stopped at line {number - 1}; the file has more, " +
+                                "so pass offset/limit to read more]");
                     break;
                 }
                 text.Append($"{number,6}→{line}\n");
@@ -329,7 +360,8 @@ class Agent
             string type = (string)sseEvent["type"];
             if(type == "response.output_item.done") {
                 output.Add(sseEvent["item"].DeepClone());
-            } else if(type == "response.completed" || type == "response.failed" || type == "response.incomplete") {
+            } else if(type == "response.completed" || type == "response.failed" ||
+                      type == "response.incomplete") {
                 response = sseEvent["response"];
             }
         }
