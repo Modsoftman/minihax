@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading.Tasks;
@@ -105,7 +106,13 @@ class MainForm : Form
         logSplit.SplitterDistance = ClientSize.Height / 2;
         promptBox.Focus();
 
-        await transcript.EnsureCoreWebView2Async();
+        // WebView2 needs a folder for its browser data. By default it uses one next to the
+        // running executable, which is C:\Program Files\dotnet when the app is started as
+        // `dotnet minihax.dll` (as the VS Code debugger does), and that folder is not writable.
+        string webViewData = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "minihax", "WebView2");
+        var webViewEnvironment = await CoreWebView2Environment.CreateAsync(userDataFolder: webViewData);
+        await transcript.EnsureCoreWebView2Async(webViewEnvironment);
         transcript.CoreWebView2.NavigationStarting += OnNavigationStarting;
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
