@@ -3,11 +3,26 @@
 // Tests for the / commands (Commands.cs), which the window and the command line share. A
 // command is answered by minihax itself, so none of them sends a request to the model.
 
+using System.Linq;
 using System.Text.Json.Nodes;
 using Xunit;
 
 public class CommandsTests
 {
+    // Commands finds every Command class by reflection, in name order, and builds /help from
+    // their names and descriptions.
+    [Fact]
+    public void EveryCommandClass_IsFound_AndListedInHelp()
+    {
+        Assert.Equal(new[] { "/clear", "/exit", "/help" },
+                     Commands.All.Select(command => command.Name));
+        Assert.Equal("Type a prompt and press Enter to send it. Commands:\n" +
+                     "  /clear  forget the conversation\n" +
+                     "  /exit   quit\n" +
+                     "  /help   show this list",
+                     Commands.HelpText);
+    }
+
     // Text that does not start with / is a prompt, and Run leaves it for agent.Ask(). A / later
     // on, even at the start of a later line, does not make it a command.
     [Theory]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// Integration tests for the agent loop (Agent.cs). Each test runs the real loop, the real read
-// tool on real files and the real request building and stream parsing. Only the network is
+// Integration tests for the agent loop (Agent.cs). Each test runs the real loop, the real tools
+// on real files and the real request building and stream parsing. Only the network is
 // replaced, by FakeCodexServer. A test checks what the agent returned, what it sent to the
 // server, and what it reported through its log callback: the same two channels the window uses.
 
@@ -34,7 +34,9 @@ public class AgentLoopTests
         Assert.False((bool)body["store"]);
         Assert.True((bool)body["stream"]);
         Assert.StartsWith("You are minihax", (string)body["instructions"]);
-        Assert.Equal("read", (string)body["tools"][0]["name"]);
+        // The toolbox finds every Tool class and lists them by name.
+        Assert.Equal(new[] { "glob", "grep", "list", "read", "stat" },
+                     body["tools"].AsArray().Select(tool => (string)tool["name"]));
         JsonNode prompt = Assert.Single(body["input"].AsArray());
         Assert.Equal("user", (string)prompt["role"]);
         Assert.Equal("Say hello", (string)prompt["content"]);
@@ -182,8 +184,8 @@ public class AgentLoopTests
     [InlineData("read", """{"path":"five.txt","offset":9}""",
                 "(file has 5 lines; offset 9 is past the end)")]
     [InlineData("read", """{"path":"empty.txt"}""", "(empty file)")]
-    [InlineData("read", """{"path":"missing.txt"}""", "error reading missing.txt: ")]
-    [InlineData("read", """{"offset":1}""", "missing 'path' argument")]
+    [InlineData("read", """{"path":"missing.txt"}""", "error: Could not find file")]
+    [InlineData("read", """{"offset":1}""", "error: missing 'path' argument")]
     [InlineData("write", """{"path":"five.txt"}""", "error: unknown tool")]
     public void ReadTool_ReturnsWhatTheModelSees(string tool, string arguments, string expected)
     {
@@ -198,6 +200,82 @@ public class AgentLoopTests
 
         string output = (string)t.Server.Requests[1].Body["input"][2]["output"];
         Assert.StartsWith(expected, output);
+    }
+
+    // Step 6: the list, glob, grep and stat tools, driven through the loop on a small project:
+    //
+    //   bin/out.cs        a build folder, which glob and grep skip
+    //   empty/
+    //   src/app.cs
+    //   src/lib/util.cs
+    //   data.bin          binary, which grep skips
+    //   notes.txt
+    [Theory]
+    [InlineData("list", "{}", "bin/\nempty/\nsrc/\ndata.bin\nnotes.txt\n")]
+    [InlineData("list", """{"path":"src"}""", "lib/\napp.cs\n")]
+    [InlineData("list", """{"path":"empty"}""", "(empty folder)")]
+    [InlineData("list", """{"path":"missing"}""", "error: Could not find a part of the path")]
+    [InlineData("glob", """{"pattern":"**/*.cs"}""", "src/app.cs\nsrc/lib/util.cs\n")]
+    [InlineData("glob", """{"pattern":"*.cs","path":"src"}""", "src/app.cs\n")]
+    [InlineData("glob", """{"pattern":"src/*/*.CS"}""", "src/lib/util.cs\n")]
+    [InlineData("glob", """{"pattern":"bin/*.cs"}""", "(no files match)")]
+    [InlineData("glob", """{"pattern":"*.cs","path":"bin"}""", "bin/out.cs\n")]
+    [InlineData("glob", """{"path":"src"}""", "error: missing 'pattern' argument")]
+    [InlineData("grep", """{"pattern":"TODO"}""",
+                "src/app.cs:3:    // TODO tidy\nsrc/lib/util.cs:1:// TODO one\n")]
+    [InlineData("grep", """{"pattern":"(?i)todo","glob":"*.txt"}""", "notes.txt:1:todo later\n")]
+    [InlineData("grep", """{"pattern":"TODO","path":"src/lib/util.cs"}""",
+                "src/lib/util.cs:1:// TODO one\n")]
+    [InlineData("grep", """{"pattern":"nowhere"}""", "(no matches)")]
+    [InlineData("grep", """{"pattern":"TODO","path":"missing"}""", "error: missing does not exist")]
+    [InlineData("grep", """{"pattern":"("}""", "error: Invalid pattern '('")]
+    [InlineData("stat", """{"path":"notes.txt"}""",
+                "path: notes.txt\ntype: file\nsize: 11 bytes\nlines: 1\nmodified: ")]
+    [InlineData("stat", """{"path":"data.bin"}""",
+                "path: data.bin\ntype: file\nsize: 5 bytes\nlines: none, it is binary\n")]
+    [InlineData("stat", """{"path":"src"}""",
+                "path: src\ntype: folder\nfiles: 1\nfolders: 1\nmodified: ")]
+    [InlineData("stat", """{"path":"missing"}""", "error: missing does not exist")]
+    [InlineData("stat", "{}", "error: missing 'path' argument")]
+    public void SearchTools_ReturnWhatTheModelSees(string tool, string arguments, string expected)
+    {
+        using var t = new TestSetup();
+        string project = Path.Combine(t.Folder, "project");
+        Directory.CreateDirectory(Path.Combine(project, "bin"));
+        Directory.CreateDirectory(Path.Combine(project, "empty"));
+        Directory.CreateDirectory(Path.Combine(project, "src", "lib"));
+        File.WriteAllText(Path.Combine(project, "bin", "out.cs"), "// TODO built\n");
+        File.WriteAllText(Path.Combine(project, "src", "app.cs"),
+                          "class App\n{\n    // TODO tidy\n}\n");
+        File.WriteAllText(Path.Combine(project, "src", "lib", "util.cs"),
+                          "// TODO one\nstatic class Util {}\n");
+        File.WriteAllBytes(Path.Combine(project, "data.bin"), new byte[] { 84, 79, 68, 79, 0 });
+        File.WriteAllText(Path.Combine(project, "notes.txt"), "todo later\n");
+        Environment.CurrentDirectory = project;
+        t.Server.Reply(Sse.ToolCall("call_1", tool, arguments))
+                .Reply(Sse.Message("ok"));
+
+        t.CreateAgent().Ask("Go");
+
+        string output = (string)t.Server.Requests[1].Body["input"][2]["output"];
+        Assert.StartsWith(expected, output);
+    }
+
+    // Step 6: grep stops at 200 matching lines and says how to see the rest.
+    [Fact]
+    public void Grep_StopsAfter200Matches()
+    {
+        using var t = new TestSetup();
+        t.WriteFile("many.txt", string.Concat(Enumerable.Repeat("match\n", 250)));
+        Environment.CurrentDirectory = t.Folder;
+        t.Server.Reply(Sse.ToolCall("call_1", "grep", """{"pattern":"match"}"""))
+                .Reply(Sse.Message("ok"));
+
+        t.CreateAgent().Ask("Go");
+
+        string output = (string)t.Server.Requests[1].Body["input"][2]["output"];
+        Assert.Equal(200, output.Split('\n').Count(line => line.StartsWith("many.txt:")));
+        Assert.EndsWith("[stopped after 200 matches; narrow the pattern, path or glob]", output);
     }
 
     // Step 1: ./AGENTS.md, when there is one, is appended to the system prompt.

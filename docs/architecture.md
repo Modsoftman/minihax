@@ -1,7 +1,7 @@
 # How minihax works
 
 minihax is a Windows desktop app, with a minimal command-line twin, that runs one agent loop
-against one model endpoint, with one read-only tool. This document explains how the pieces fit together, how they map to hax,
+against one model endpoint, with five read-only tools. This document explains how the pieces fit together, how they map to hax,
 and how to work on the code. The README covers setup.
 
 ## Projects and files
@@ -10,7 +10,7 @@ and how to work on the code. The README covers setup.
 
 | Project | Target | Holds | References |
 |---|---|---|---|
-| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `Commands.cs` | nothing beyond .NET |
+| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `Discovery.cs`, `Commands/`, `Tools/` | nothing beyond .NET |
 | `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
 | `tests/minihax.Tests/` | `net10.0` xUnit tests | the agent loop tests | `minihax.Agent` |
@@ -18,8 +18,10 @@ and how to work on the code. The README covers setup.
 
 | File | Role |
 |---|---|
-| `Agent.cs` | The agent: system prompt, tools, context and the loop. No UI code. |
-| `Commands.cs` | The `/` commands that both front ends share. No UI code. |
+| `Agent.cs` | The agent: system prompt, context and the loop. No UI code. |
+| `Tools/` | The tools the model can call: the `Tool` base class, one class per tool, the `Toolbox` that holds them and the `Files` helpers. No UI code. |
+| `Commands/` | The `/` commands that both front ends share: the `Command` base class, one class per command, and `Commands`, which finds and runs them. No UI code. |
+| `Discovery.cs` | Finds the tool and command classes by reflection. |
 | `MainForm.cs` | The window: menu, transcript, prompt box, internal log, context panel. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
@@ -49,7 +51,7 @@ other Windows-only API. `Agent` reports everything it does through a single call
  │        ▲                                                  │                │
  │        │                                            SseToResponse()        │
  │        │                                                  │                │
- │        └──── output items + function_call_output ◄── ToolRead()           │
+ │        └──── output items + function_call_output ◄── the tools            │
  └────────────────────────────────────────────────────────┬──────────────────┘
                                                           ▼
                               https://chatgpt.com/backend-api/codex/responses
@@ -89,9 +91,10 @@ parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs f
 one per part, giving its name, source and size with its text as the detail (or a note that
 there is no AGENTS.md), then the joined prompt.
 
-**2. Tools.** `ToolsJson` is the tool list exactly as the model receives it: a single function
-called `read`, with `path`, `offset` and `limit` parameters. `"strict": false` keeps `offset`
-and `limit` optional.
+**2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection
+(see "The tools" below), and asks it for their `Definitions()`: the tool list exactly as the
+model receives it, five read-only functions. The agent keeps that list to send with every request,
+and exposes it as `ToolDefinitions`. Step 2 logs the tools' names with the list as the detail.
 
 ### Every prompt, in `Ask()`
 
@@ -121,10 +124,10 @@ login.
 The `output` array holds items of three types: `reasoning`, `message` (text) and
 `function_call` (a tool request).
 
-**6. Execute tools.** Each `function_call` named `read` runs `ToolRead()`. It returns lines in
-`cat -n` style (`     12→text`), capped at 2000 lines and about 100,000 characters, with a note
-telling the model how to read further. Errors come back as text rather than exceptions, so the
-model can read them and try something else. Any other tool name gets `error: unknown tool`.
+**6. Execute tools.** Each `function_call` goes to `toolbox.Execute(name, arguments)`, which
+runs the tool of that name on the model's JSON arguments and returns the text the model sees.
+Errors come back as text rather than exceptions, so the model can read them and try something
+else. A name the toolbox doesn't have gets `error: unknown tool`.
 
 **7. Append.** Every output item goes into `context` unchanged except that its `id` is removed,
 because ids refer to server-side storage, which `store:false` turned off. After all of them,
@@ -152,6 +155,56 @@ After one question that needed one file read, `context` holds something like:
 A follow-up question is appended after the last item, and the whole array is sent again. That
 is all chat memory is. `/clear` replaces `context` with an empty array. The system prompt and
 tools stay as they were.
+
+## The tools
+
+Every tool is a subclass of the abstract class `Tool` in `src/minihax.Agent/Tools/`. A
+subclass says what the tool is and does the work. The base class does everything that is the
+same for every tool:
+
+| Member | Who writes it | What it is |
+|---|---|---|
+| `Name` | the subclass | The name the model calls the tool by. |
+| `Description` | the subclass | What the tool does. It is all the model knows about the tool, so it says what comes back and where the limits are. |
+| `ParametersJson` | the subclass | A JSON schema for the arguments, as a raw string literal. |
+| `Run(args)` | the subclass | Does the work on the parsed arguments and returns the text the model sees. It may throw. |
+| `Definition()` | `Tool` | The definition a request sends: `type`, `name`, `description`, `"strict": false` (which keeps optional parameters optional) and `parameters`. |
+| `Execute(argumentsJson)` | `Tool` | Parses the arguments, calls `Run`, and turns any exception into `error: ` and its message. This is why no tool needs a `try`. |
+| `Required(args, name)` | `Tool` | Reads a string argument the model must pass, or throws `missing 'path' argument`. |
+
+The five tools:
+
+| Class | Tool | Parameters | Returns |
+|---|---|---|---|
+| `ReadTool` | `read` | `path`, optional `offset` and `limit` | A file's lines in `cat -n` style (`     12→text`), at most 2000 lines and about 100,000 characters, with a note telling the model how to read further. From hax's read tool. |
+| `ListTool` | `list` | optional `path` | One folder's entries, one per line: folders first, each ending in `/`, then files. At most 1000. |
+| `GlobTool` | `glob` | `pattern`, optional `path` | The files whose path, relative to `path`, matches a glob such as `**/*.cs`. At most 1000. |
+| `GrepTool` | `grep` | `pattern`, optional `path` and `glob` | Each line that matches a .NET regular expression, as `path:line:text`. At most 200 lines, each cut to 300 characters. The optional `glob` is matched against file names only, such as `*.cs`. |
+| `StatTool` | `stat` | `path` | One `name: value` per line: for a file its size, line count and last change; for a folder how many files and folders it holds. A file's line count tells the model whether `read` will need `offset` and `limit`. |
+
+Each tool's limits are constants in its own class, such as `ReadTool.MaxLines`.
+`GrepTool` gives each match a two-second time limit, because the loop cannot cancel a tool and
+some patterns take practically forever.
+
+`Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by
+reflection" below). Nothing else in the code lists the tools, so adding a tool means only
+writing its class. They come out sorted by name: `glob`, `grep`, `list`, `read`, `stat`.
+Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls
+`Execute(name, arguments)`. The agent knows the tools only through the toolbox.
+
+The static class `Files` holds what several file tools share:
+
+- `Under(folder)` walks a folder tree for `glob` and `grep`, depth first and in name order. It
+  skips the `SkippedFolders`, `.git`, `bin`, `obj` and `node_modules`, because they hold
+  version-control data and build output, which are large and seldom what the model wants. A
+  `path` inside one of them is still searched, and `list` still shows them.
+- `GlobToRegex(pattern)` turns a glob into a regular expression. `*` and `?` stay within one
+  name, `**/` spans any number of folders, including none, and case is ignored, as it is in
+  Windows file names.
+- `IsBinary(file)` is true if the file's first 8 KB hold a zero byte. `grep` skips such files,
+  and `stat` reports them instead of counting lines.
+- `Display(path)` shows a path relative to the working directory, with `/` between folders,
+  so the model can pass it straight back.
 
 ## Threading
 
@@ -249,28 +302,39 @@ a `/` later on, even at the start of a later line in the window's prompt box, le
 prompt. Otherwise `Run` runs the command and returns a `CommandResult`: the `Reply` to show,
 plus `Cleared` and `Exit` flags for the front end to act on.
 
-`Run` does this in two parts:
+The commands follow the same pattern as the tools. Each one is a subclass of the abstract class
+`Command` in `src/minihax.Agent/Commands/`, which declares three members:
+
+| Member | What it is |
+|---|---|
+| `Name` | What the user types, `/` included, such as `/clear`. |
+| `Description` | A few words for the command's line in `/help`. |
+| `Run(agent, parameter)` | Does the work and returns a `CommandResult`. |
+
+The static class `Commands` finds every command class with `Discovery.CreateAll<Command>()`
+(see "Finding classes by reflection" below) and keeps them, sorted by name, in `Commands.All`.
+`HelpText` is built from that list, one line per command with the descriptions lined up, so
+`/help` can never leave a command out. Adding a command means only writing its class.
+
+`Run` does its work in two parts:
 
 - `Commands.Split(text, out name, out parameter)` takes the first word, up to the first space,
   tab or line break, as the name. It skips the white space after it, and everything that
   follows, line breaks included, becomes one parameter string (`""` if there is none).
-- `Commands.Invoke(agent, name, parameter)` is the one entry point for every command. It looks
-  the name up in a table and calls that command's method, such as `RunClear(agent, parameter)`.
+- `Commands.Invoke(agent, name, parameter)` is the one entry point for every command. It finds
+  the command with that name in `All` and calls its `Run`.
 
 Every command receives its parameter string. None of the commands below uses it yet, so they
-ignore it: `/clear please` clears, and so does `/clear` followed by more lines. To add a
-command, write a method with the same signature, add it to the table, and add a line to
-`HelpText`.
+ignore it: `/clear please` clears, and so does `/clear` followed by more lines.
 
-| Command | Effect |
-|---|---|
-| `/help` | Replies with the list of commands. |
-| `/clear` | Calls `agent.Clear()` and sets `Cleared`. |
-| `/exit` | Sets `Exit`. |
+| Class | Command | Effect |
+|---|---|---|
+| `ClearCommand` | `/clear` | Calls `agent.Clear()` and sets `Cleared`. |
+| `ExitCommand` | `/exit` | Sets `Exit`. |
+| `HelpCommand` | `/help` | Replies with `HelpText`. |
 
-A name that is not in the table, such as `/quit`, gets the reply "Unknown command. Type
-/help." The commands are not part of the
-loop, so they are not in `Agent.cs`. They are in the library because both front ends use it,
+A name that no command has, such as `/quit`, gets the reply "Unknown command. Type /help."
+The commands are not part of the loop, so they are not in `Agent.cs`. They are in the library because both front ends use it,
 so the two cannot drift apart. Quitting is left to the front end, because only it knows how.
 
 In the window, a command runs at once on the UI thread. The command as typed and its reply are
@@ -278,6 +342,27 @@ added to the transcript, with the reply in a fixed-width `.command` box. `/clear
 transcript first (the internal log is kept; the context panel empties because the context
 did), and `/exit` closes the window, as **File > Exit** does. The window has no buttons for
 these: **Send** is its only button.
+
+## Finding classes by reflection
+
+Nothing in the code lists the tools or the commands. `Discovery.CreateAll<T>(nameOf)`, in
+`src/minihax.Agent/Discovery.cs`, finds them instead: it looks through the `minihax.Agent`
+library for every class that derives from `T` and is not abstract, creates one of each with
+`Activator.CreateInstance`, and returns them sorted by the name `nameOf` gives. `Toolbox`
+calls it with `T` = `Tool`, and `Commands` with `T` = `Command`. Some consequences:
+
+- Each class needs a public constructor that takes no parameters. If one is missing,
+  `CreateAll` throws when the agent or `Commands` is first used, not later, when the model or
+  the user first asks for it.
+- Only classes in the library are found. A subclass in another project, such as a test
+  project, is not.
+- The results are sorted by name because reflection does not promise any order, and every
+  request and every `/help` should list them the same way.
+- Two classes with the same name make `CreateAll` throw, since nobody could tell them apart.
+  That is an easy mistake when one class is copied from another.
+
+Each folder has a README that says the same for its own kind of class, with the steps for
+adding one: `src/minihax.Agent/Tools/README.md` and `src/minihax.Agent/Commands/README.md`.
 
 ## The command line
 
@@ -313,8 +398,9 @@ against your ChatGPT plan's usage limits. The saved access token lasts several d
 | `MINIHAX_API_URL` | environment variable | Endpoint URL. Default `https://chatgpt.com/backend-api/codex/responses`. The smoke tests use it to point the built apps at a fake server on localhost. |
 | `CODEX_HOME` | environment variable | The codex CLI's home folder, where `auth.json` is read from. Default `%USERPROFILE%\.codex`. |
 | `httpHandler`, `authPath` | optional `Agent` constructor arguments | Used by the agent loop tests: `httpHandler` answers requests in place of the network, and `authPath` replaces the codex `auth.json`. The window and the CLI pass neither. |
-| Working directory | where the app starts; shown in the title bar | Relative `read` paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
-| Constants in `Agent.cs` | source | `ReasoningEffort`, `MaxTurns`, `MaxReadLines`, `MaxReadChars`. |
+| Working directory | where the app starts; shown in the title bar | Relative tool paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
+| Constants in `Agent.cs` | source | `ReasoningEffort`, `MaxTurns`. |
+| Constants in `Tools/` | source | Each tool's limits, such as `ReadTool.MaxLines` and `GrepTool.MaxMatches`, and `Files.SkippedFolders`. |
 
 ## What is deliberately missing
 
@@ -326,14 +412,14 @@ hax has all of these.
 
 ## How the loop maps to hax
 
-| Step | minihax (`Agent.cs`) | hax |
+| Step | minihax | hax |
 |---|---|---|
 | 1. System prompt | `SystemPrompt` + Environment + `./AGENTS.md` | `build_system_prompt` (src/agent_core.c), `agent_env_build_suffix` (src/agent_env.c) |
-| 2. Tools | `ToolsJson` | `TOOLS[]` (src/agent_core.c), `responses_build_tools` (src/providers/responses_body.c) |
+| 2. Tools | `Toolbox.Definitions()`, from each `Tool` subclass the toolbox finds | `TOOLS[]` (src/agent_core.c), `responses_build_tools` (src/providers/responses_body.c) |
 | 3. User prompt | `context.Add` in `Ask` | `agent_session_add_user` (src/agent_core.c) |
 | 4. Submit | `JsonObject` request + `Post` (synchronous `HttpClient.Send`) | `responses_build_body`, `http_provider_stream`, `http_sse_post` (with retries) |
 | 5. Receive | `SseToResponse`: buffered SSE → `output` items | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
-| 6. Execute tools | `ToolRead` | `loop_run_tool`, `TOOL_READ` (src/tools/read.c) |
+| 6. Execute tools | `Toolbox.Execute` → `Tool.Execute` → `ReadTool.Run` and the others | `loop_run_tool`, `TOOL_READ` (src/tools/read.c); minihax's other four tools are its own |
 | 7. Append | `context.Add` of the output items, then each `function_call_output` | `agent_session_absorb`, `agent_tool_result_make` |
 | 8. Repeat | `if(toolResults.Count > 0) continue` | `if (!absorbed.had_tool_call)` in `loop_run_active` (src/agent_loop.c) |
 | 9. Final answer | the `output_text` parts | `print_assistant_messages` (src/oneshot.c) |
@@ -377,7 +463,7 @@ name it: `dotnet test tests/minihax.Tests`.
 and the `/` commands (`CommandsTests.cs`). They check the details.
 
 - The tests reference the `minihax.Agent` library, not the apps.
-- Each test runs the real loop, the real `read` tool on temporary files, and the real request
+- Each test runs the real loop, the real tools on temporary files, and the real request
   building and stream parsing. Only the network is replaced: `FakeCodexServer` is an
   `HttpMessageHandler` that records each request and answers with canned server-sent events.
 - Tests observe the agent the way the window does: through `Ask()`'s return value and the

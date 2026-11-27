@@ -7,7 +7,8 @@
 //
 // This file is the agent itself. It has no user interface code: MainForm.cs shows the
 // conversation, and everything the agent does internally is reported through the log
-// callback passed to the constructor.
+// callback passed to the constructor. The tools it offers the model are classes of their own,
+// in the Tools folder.
 //
 // The constructor does the two one-time steps, and Ask() is the agent loop for one prompt:
 //
@@ -46,9 +47,7 @@ public class Agent
     const string DefaultApiUrl = "https://chatgpt.com/backend-api/codex/responses";
     const string DefaultModel = "gpt-6-luna"; // override with MINIHAX_MODEL
     const string ReasoningEffort = "medium";
-    const int MaxTurns = 20;        // guard against a model that never stops calling tools
-    const int MaxReadLines = 2000;  // the read tool's caps, as in hax
-    const int MaxReadChars = 100000;
+    const int MaxTurns = 20; // guard against a model that never stops calling tools
 
     // Adapted from hax's DEFAULT_SYSTEM_PROMPT (src/agent_core.c), keeping only what fits a
     // read-only agent. Step 1 adds an Environment section and ./AGENTS.md after it. Each
@@ -56,47 +55,17 @@ public class Agent
     // paragraph as a space.
     const string SystemPrompt = """
         You are minihax, a minimalist coding assistant running as a desktop app on the user's
-        computer. You can read files, but you cannot edit them or run commands.
+        computer. You can list folders, find files by name, search their contents and read
+        them, but you cannot edit files or run commands.
 
         Prefer action over explanation: when a question can be answered by reading a file, do
-        so. Read several files in one response when they are independent. Be concise: no
-        filler, no trailing summaries. Reference code as path:line.
+        so. Use glob to find files and grep to find where something is, rather than reading
+        file after file. Call several tools in one response when they are independent. Be
+        concise: no filler, no trailing summaries. Reference code as path:line.
 
         When something is ambiguous, infer from the code and pick a sensible default rather
         than stopping. If a task needs changes you cannot make, say exactly what should be
         changed.
-        """;
-
-    // The read tool's description, from hax's read tool (src/tools/read.c). It is a separate
-    // constant only so it can be split across lines: a JSON string cannot hold a line break.
-    const string ReadDescription =
-        "Read a file from disk and return its contents in `cat -n` style: each line is " +
-        "prefixed with its 1-indexed line number, a → arrow, then the line's content. The " +
-        "prefix is presentation only; it is NOT part of the file on disk. Optional 1-indexed " +
-        "line `offset` and `limit` slice a range; without them, the whole file is returned " +
-        "(at most 2000 lines).";
-
-    // The tool definitions as the model receives them, with ReadDescription filled in at
-    // {{ReadDescription}}. "strict": false keeps optional parameters optional: in strict mode
-    // the API makes every parameter required.
-    const string ToolsJson = $$"""
-        [{
-          "type": "function",
-          "name": "read",
-          "description": "{{ReadDescription}}",
-          "strict": false,
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "path":   {"type": "string", "description": "Path to the file."},
-              "offset": {"type": "integer", "minimum": 1,
-                         "description": "1-indexed first line to return. Default 1."},
-              "limit":  {"type": "integer", "minimum": 1,
-                         "description": "Maximum number of lines to return. Default: to EOF."}
-            },
-            "required": ["path"]
-          }
-        }]
         """;
 
     // Indented JSON with "→" and quotes left unescaped, so logged JSON reads well.
@@ -112,7 +81,8 @@ public class Agent
     readonly string accessToken;
     readonly string accountId;
     readonly string systemPrompt;
-    readonly JsonNode tools;
+    readonly Toolbox toolbox;
+    readonly JsonArray tools; // the toolbox's definitions, as each request sends them
     JsonArray context = new JsonArray();
 
     // The system prompt and the tool definitions exactly as each request sends them, for a
@@ -200,10 +170,12 @@ public class Agent
         log($"1. System prompt built from {parts.Count} parts, joined by blank lines " +
             $"({systemPrompt.Length:N0} chars)", systemPrompt);
 
-        // 2. Define the available tools and their schemas.
-        tools = JsonNode.Parse(ToolsJson);
+        // 2. Define the available tools and their schemas. Each tool is a class of its own in
+        //    the Tools folder. The toolbox finds them all, and runs them by name in step 6.
+        toolbox = new Toolbox();
+        tools = toolbox.Definitions();
         ToolDefinitions = tools.ToJsonString(Readable);
-        log("2. Tools defined: read", ToolDefinitions);
+        log("2. Tools defined: " + string.Join(", ", toolbox.Names), ToolDefinitions);
     }
 
     // Forget the conversation. The system prompt and tools stay.
@@ -283,7 +255,7 @@ public class Agent
                 }
                 string name = (string)item["name"];
                 string arguments = (string)item["arguments"];
-                string result = name == "read" ? ToolRead(arguments) : "error: unknown tool";
+                string result = toolbox.Execute(name, arguments);
                 log($"6. Ran {name} {arguments}: {result.Length:N0} chars", result);
                 toolResults.Add(new JsonObject {
                     ["type"] = "function_call_output",
@@ -328,54 +300,6 @@ public class Agent
 
         throw new InvalidOperationException(
             $"The model was still calling tools after {MaxTurns} turns.");
-    }
-
-    // The read tool. Takes the model's JSON arguments and returns the text the model sees.
-    // Errors are returned as text too: the model reads them and can try something else.
-    static string ToolRead(string argumentsJson)
-    {
-        string path = null;
-        try {
-            JsonNode args = JsonNode.Parse(argumentsJson);
-            path = (string)args["path"];
-            int offset = (int?)args["offset"] ?? 1;
-            int limit = (int?)args["limit"] ?? MaxReadLines;
-            if(path == null) {
-                return "missing 'path' argument";
-            }
-            if(offset < 1) {
-                offset = 1;
-            }
-            if(limit < 1 || limit > MaxReadLines) {
-                limit = MaxReadLines;
-            }
-
-            var text = new StringBuilder();
-            int number = 0;
-            int shown = 0;
-            foreach(string line in File.ReadLines(path)) {
-                number++;
-                if(number < offset) {
-                    continue;
-                }
-                if(shown == limit || text.Length > MaxReadChars) {
-                    text.Append($"\n[stopped at line {number - 1}; the file has more, " +
-                                "so pass offset/limit to read more]");
-                    break;
-                }
-                text.Append($"{number,6}→{line}\n");
-                shown++;
-            }
-            if(number == 0) {
-                return "(empty file)";
-            }
-            if(shown == 0) {
-                return $"(file has {number} lines; offset {offset} is past the end)";
-            }
-            return text.ToString();
-        } catch(Exception e) {
-            return $"error reading {path}: {e.Message}";
-        }
     }
 
     // POST a JSON body and return the entire response body. HttpClient.Send is synchronous:
