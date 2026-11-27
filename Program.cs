@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT
+//
+// minihax: the smallest possible agentic coding harness, for teaching.
+// Derived from hax, https://github.com/OleksandrChekhovskyi/hax. See LICENSE.
+//
+//   Agent.cs     the agent: system prompt, tools, context and the agent loop
+//   MainForm.cs  the window: conversation, prompt box and internal log
+
+using System;
+using System.Windows.Forms;
+
+static class Program
+{
+    [STAThread] // WinForms and WebView2 need a single-threaded-apartment UI thread
+    static void Main()
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new MainForm());
+    }
+}

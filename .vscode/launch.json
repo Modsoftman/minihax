@@ -1,0 +1,15 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug minihax",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build minihax",
+            "program": "${workspaceFolder}/bin/Debug/net10.0-windows/minihax.dll",
+            "cwd": "${workspaceFolder}",
+            "console": "internalConsole",
+            "stopAtEntry": false
+        }
+    ]
+}
