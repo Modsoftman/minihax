@@ -201,6 +201,12 @@ class MainForm : Form
     const int LogMinChars = 52;
     const int BodyMargin = 10; // the backdrop showing left and right of the columns
 
+    // The log's and the Selected entry box's font size, in points, before any zoom. Ctrl+wheel
+    // zooms each of them on its own (see OnLogWheel), between these limits.
+    const float LogFontSize = 9.5f;
+    const float MinLogFontSize = 6, MaxLogFontSize = 28;
+    static readonly Font BaseLogFont = new Font("Consolas", LogFontSize);
+
     readonly MenuStrip menu = new MenuStrip { Padding = new Padding(6, 3, 0, 3) };
     readonly ToolStripMenuItem logMenuItem = new ToolStripMenuItem("&Internal Log") {
         CheckOnClick = true,
@@ -273,7 +279,7 @@ class MainForm : Form
         HorizontalScrollbar = true,
         BorderStyle = BorderStyle.None,
         DrawMode = DrawMode.OwnerDrawVariable, // entries wrap, so their heights differ
-        Font = new Font("Consolas", 9.5f),
+        Font = new Font("Consolas", LogFontSize),
     };
     readonly TextBox logDetail = new TextBox {
         Dock = DockStyle.Fill,
@@ -284,7 +290,7 @@ class MainForm : Form
         MaxLength = int.MaxValue,
         BorderStyle = BorderStyle.None,
         BackColor = Color.White,
-        Font = new Font("Consolas", 9.5f),
+        Font = new Font("Consolas", LogFontSize),
     };
 
     // Four columns from three splits: sideSplit puts conversationSplit on the left and
@@ -425,6 +431,8 @@ class MainForm : Form
         logList.DrawItem += OnDrawLogEntry;
         logList.Resize += (sender, e) => RewrapLog();
         logList.SelectedIndexChanged += OnLogSelected;
+        logList.MouseWheel += OnLogWheel;
+        logDetail.MouseWheel += OnLogWheel;
         logMenuItem.CheckedChanged += (sender, e) => {
             conversationSplit.Panel2Collapsed = !logMenuItem.Checked;
             SetColumnMinimums();
@@ -467,8 +475,11 @@ class MainForm : Form
         double page = PageScale;
         int[] widths = {
             (int)(ConversationMinWidth * page) + border,
-            MeasureLogText(new string('0', LogMinChars)) + LogIndent + 8 +
-                SystemInformation.VerticalScrollBarWidth + border, // see LogLineWidth
+            // Measured in the log's unzoomed font, so zooming the log does not widen the
+            // window. See LogIndent and LogLineWidth.
+            8 + MeasureLogText("00:00:00  ", BaseLogFont) +
+                MeasureLogText(new string('0', LogMinChars), BaseLogFont) + 8 +
+                SystemInformation.VerticalScrollBarWidth + border,
             (int)(ContextMinWidth * page) + border,
             (int)(UsageMinWidth * page) + border,
         };
@@ -1031,9 +1042,10 @@ class MainForm : Form
     int LogLineWidth =>
         Math.Max(1, logList.Width - SystemInformation.VerticalScrollBarWidth - LogIndent - 8);
 
-    int MeasureLogText(string text)
+    int MeasureLogText(string text, Font font = null)
     {
-        return TextRenderer.MeasureText(text, logList.Font, Size.Empty, LogTextFlags).Width;
+        return TextRenderer.MeasureText(text, font ?? logList.Font, Size.Empty, LogTextFlags)
+                           .Width;
     }
 
     // Splits a summary into lines no wider than width, breaking only between words. A word
@@ -1063,7 +1075,7 @@ class MainForm : Form
         List<string> lines = WrapLogText(summary, LogLineWidth);
         // A list box entry can be at most 255 pixels high, so a very long one is cut off.
         e.ItemHeight = Math.Min(255, lines.Count * logList.Font.Height + 6);
-        int width = LogIndent + lines.Max(MeasureLogText) + 8;
+        int width = LogIndent + lines.Max(line => MeasureLogText(line)) + 8;
         logList.HorizontalExtent = Math.Max(logList.HorizontalExtent, width);
     }
 
@@ -1114,6 +1126,30 @@ class MainForm : Form
         }
         logList.EndUpdate();
         rewrappingLog = false;
+    }
+
+    // Ctrl+wheel over the log or the Selected entry box makes its text bigger or smaller, a
+    // point a notch, as the web views do on their own. Each zooms by itself. Without Ctrl the
+    // wheel scrolls as usual. A larger font wraps the log differently, so it is wrapped again.
+    void OnLogWheel(object sender, MouseEventArgs e)
+    {
+        if((ModifierKeys & Keys.Control) == 0 || e.Delta == 0) {
+            return;
+        }
+        if(e is HandledMouseEventArgs handled) {
+            handled.Handled = true; // zoom, don't also scroll
+        }
+        var control = (Control)sender;
+        float size = Math.Clamp(control.Font.Size + Math.Sign(e.Delta),
+                                MinLogFontSize, MaxLogFontSize);
+        if(size == control.Font.Size) {
+            return;
+        }
+        control.Font = new Font(control.Font.FontFamily, size);
+        if(control == logList) {
+            logWrapWidth = 0; // RewrapLog only wraps again when it sees a change
+            RewrapLog();
+        }
     }
 
     // View > Clear Internal Log: empties the log and the Selected entry box. Only the window's
