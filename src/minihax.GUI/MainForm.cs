@@ -457,6 +457,48 @@ class MainForm : Form
         return border;
     }
 
+    // Dragging the window's right edge widens the last column shown, and dragging its left edge
+    // widens the first. Any other resize, such as maximizing, scales all the columns. Windows
+    // sends WM_SIZING during the drag, saying which edge moves, and WM_EXITSIZEMOVE when it ends.
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_SIZING = 0x0214, WM_EXITSIZEMOVE = 0x0232;
+        const int WMSZ_LEFT = 1, WMSZ_RIGHT = 2, WMSZ_TOPLEFT = 4, WMSZ_TOPRIGHT = 5,
+                  WMSZ_BOTTOMLEFT = 7, WMSZ_BOTTOMRIGHT = 8;
+        if(m.Msg == WM_SIZING) {
+            int edge = (int)m.WParam;
+            if(edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT) {
+                FixColumns(FixedPanel.Panel2);
+            } else if(edge == WMSZ_RIGHT || edge == WMSZ_TOPRIGHT || edge == WMSZ_BOTTOMRIGHT) {
+                FixColumns(FixedPanel.Panel1);
+            }
+        } else if(m.Msg == WM_EXITSIZEMOVE) {
+            FixColumns(FixedPanel.None);
+        }
+        base.WndProc(ref m);
+    }
+
+    // Sets which side of each column split keeps its width when the window is resized. The
+    // splits are nested, so fixing every Panel1 sends the change to the rightmost column shown,
+    // and fixing every Panel2 sends it to the conversation.
+    void FixColumns(FixedPanel fixedPanel)
+    {
+        foreach(SplitContainer split in new[] { sideSplit, conversationSplit, rightSplit }) {
+            if(split.FixedPanel == fixedPanel) {
+                continue;
+            }
+            split.FixedPanel = fixedPanel;
+            if(fixedPanel == FixedPanel.None) {
+                // With no fixed panel, a split keeps the ratio from when its splitter was last
+                // moved, which is from before the drag. Setting the same distance again is
+                // ignored, so it moves the splitter a pixel and back to take the new ratio.
+                int distance = split.SplitterDistance;
+                split.SplitterDistance = distance > split.Panel1MinSize ? distance - 1 : distance + 1;
+                split.SplitterDistance = distance;
+            }
+        }
+    }
+
     // Runs once the window has its real size. Sets the splitter positions, starts WebView2 and
     // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)

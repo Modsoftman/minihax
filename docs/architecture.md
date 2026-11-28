@@ -514,6 +514,15 @@ split cannot collapse both its panels, so `ShowSidePanels` collapses the panels 
 and, when both sides of a split are off, that split's side of the split holding it, to match
 the View menu.
 
+Dragging the window's right edge widens the last column shown, and dragging its left edge
+widens the conversation. Any other resize, such as maximizing, scales all the columns. While
+an edge drag runs, `WndProc` sees `WM_SIZING`, which says which edge moves, and `FixColumns`
+sets `FixedPanel` on the three column splits: `Panel1` for the right edge and `Panel2` for the
+left. Because the splits are nested, the change goes to the outermost column shown. On
+`WM_EXITSIZEMOVE` it goes back to `FixedPanel.None`. With no fixed panel, a split keeps the
+ratio from when its splitter last moved, and setting the same `SplitterDistance` again is
+ignored, so `FixColumns` moves each splitter a pixel and back to take the new ratio.
+
 The splits are `PreviewSplitContainer`s. While you drag a splitter, a half-transparent bar
 (`PreviewBar`) shows where it will go, and the columns are resized once, when you let go. A
 plain `SplitContainer` works the same way, but it draws its bar on itself, underneath its
