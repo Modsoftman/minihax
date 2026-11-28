@@ -263,6 +263,13 @@ public class SmokeTests
         };
         // The real endpoint, whatever the shell running the tests has set.
         start.Environment.Remove("MINIHAX_API_URL");
+        // The window reads its preferences from the repository's .minihax/ and writes them
+        // there when it closes, Extra High effort included. The test needs the defaults (a
+        // hidden log would hide the steps it waits for), so it moves any preferences aside
+        // and puts them back at the end.
+        string prefsPath = Path.Combine(RepoRoot(), ".minihax", "prefs.json");
+        string savedPrefs = File.Exists(prefsPath) ? File.ReadAllText(prefsPath) : null;
+        File.Delete(prefsPath);
         using Process gui = Process.Start(start);
         try {
             AutomationElement window = WaitFor("the window", () => {
@@ -309,6 +316,11 @@ public class SmokeTests
             if(!gui.WaitForExit(10_000)) {
                 gui.Kill(entireProcessTree: true);
             }
+            if(savedPrefs != null) {
+                File.WriteAllText(prefsPath, savedPrefs);
+            } else {
+                File.Delete(prefsPath);
+            }
         }
     }
 
@@ -339,6 +351,67 @@ public class SmokeTests
                 gui.Kill(entireProcessTree: true);
             }
         }
+    }
+
+    // minihax.exe: the window opens as ./.minihax/prefs.json says, and writes the file back
+    // as it is when it closes.
+    [Fact]
+    public void Gui_OpensAndClosesWithItsPreferences()
+    {
+        using var t = new TestSetup();
+        string prefsPath = Path.Combine(t.Folder, ".minihax", "prefs.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(prefsPath));
+        File.WriteAllText(prefsPath, """
+            {
+              "view": { "context": false, "internalLogFontSize": 12 },
+              "model": { "model": "gpt-6-sol", "effort": "ultra", "summary": "off" }
+            }
+            """);
+        using Process gui =
+            Process.Start(StartInfo("minihax.GUI", "net10.0-windows", "minihax.exe", t));
+        try {
+            AutomationElement window = WaitFor("the window", () => {
+                gui.Refresh();
+                return gui.MainWindowHandle == IntPtr.Zero
+                    ? null
+                    : AutomationElement.FromHandle(gui.MainWindowHandle);
+            });
+            // The model's settings wait for the model list, since it says which efforts the
+            // model accepts; gpt-6-sol accepts ultra and the default model does not.
+            WaitFor("the model in the status bar", () => StatusText(window, "Model: gpt-6-sol"));
+            Assert.NotNull(StatusText(window, "Effort: ultra"));
+            Assert.NotNull(StatusText(window, "Summary: off"));
+            Assert.NotNull(LogEntry(window, "Preferences: gpt-6-sol"));
+            Assert.Equal((true, false), MenuItemState(window, "View", "Context"));
+            WaitFor("the usage page", () => PageText(window, "usage", "No requests yet."));
+            Assert.Null(PageText(window, "context",
+                "The context is empty. A prompt adds the first item."));
+
+            ChooseMenuItem(window, "View", "Context");
+            WaitFor("the context to show", () => PageText(window, "context",
+                "The context is empty. A prompt adds the first item."));
+            ChooseMenuItem(window, "View", "Usage");
+            WaitFor("the usage panel to hide",
+                    () => PageText(window, "usage", "No requests yet.") == null ? window : null);
+            gui.CloseMainWindow();
+            Assert.True(gui.WaitForExit(30_000), "minihax.exe did not exit.");
+        } finally {
+            if(!gui.HasExited) {
+                gui.Kill(entireProcessTree: true);
+            }
+        }
+
+        JsonNode prefs = JsonNode.Parse(File.ReadAllText(prefsPath));
+        output.WriteLine(prefs.ToJsonString());
+        Assert.True((bool)prefs["view"]["context"]);
+        Assert.False((bool)prefs["view"]["usage"]);
+        Assert.True((bool)prefs["view"]["internalLog"]);
+        Assert.Equal(12, (float)prefs["view"]["internalLogFontSize"]);
+        Assert.True((int)prefs["view"]["contextWidth"] > 0);
+        Assert.Equal("gpt-6-sol", (string)prefs["model"]["model"]);
+        Assert.Equal("ultra", (string)prefs["model"]["effort"]);
+        Assert.Equal("off", (string)prefs["model"]["summary"]);
+        Assert.Empty(t.Server.Requests);
     }
 
     // Types text into the window's prompt box and presses Send. The prompt box is the only

@@ -346,6 +346,11 @@ class MainForm : Form
     // The requests as the timeline last showed them, so a click on one can describe it.
     IReadOnlyList<RequestStats> shownRequests = new RequestStats[0];
 
+    // The preferences read from ./.minihax/prefs.json when the window opened (see Prefs.cs),
+    // and why they could not be read, for the log. OnFormClosing writes them back.
+    readonly Prefs prefs;
+    readonly string prefsError;
+
     // Builds the window's controls and wires up their events. The agent is created later, in
     // OnLoad, so that an error creating it can be shown in the window.
     public MainForm()
@@ -453,13 +458,137 @@ class MainForm : Form
         sideSplit.Drop = DropSideSplit;
         Load += OnLoad;
 
-        // Wide enough for every column at its preferred width, and at least 1600 pixels at 100%
-        // scale, but no more than nine tenths of the screen.
-        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int needed = PreferredColumnWidths().Sum() + 3 * sideSplit.SplitterWidth;
-        Size = new Size(StartWidth(needed, screen),
-                        Math.Min(screen.Height * 9 / 10, 950 * DeviceDpi / 96));
+        prefs = Prefs.Load(out prefsError);
+        ApplyViewPrefs();
     }
+
+    // Shows the parts of the window, sets the log's zoom and sizes the window as the
+    // preferences say. The pages' zoom waits for WebView2 and the model's settings for the
+    // agent (see OnLoad), and the columns are placed in OnLoad, once the window has its size.
+    void ApplyViewPrefs()
+    {
+        ViewPrefs view = prefs.View;
+        // Each change runs ShowLogColumn or ShowSidePanels, which leave the window's size alone
+        // until the columns have been placed.
+        logMenuItem.Checked = view.InternalLog;
+        entryMenuItem.Checked = view.SelectedEntry;
+        contextMenuItem.Checked = view.Context;
+        usageMenuItem.Checked = view.Usage;
+        if(view.InternalLogFontSize > 0) {
+            logList.Font = new Font(BaseLogFont.FontFamily,
+                Math.Clamp(view.InternalLogFontSize, MinLogFontSize, MaxLogFontSize));
+        }
+        if(view.SelectedEntryFontSize > 0) {
+            logDetail.Font = new Font(BaseLogFont.FontFamily,
+                Math.Clamp(view.SelectedEntryFontSize, MinLogFontSize, MaxLogFontSize));
+        }
+        int[] saved = { view.ConversationWidth, view.LogWidth, view.ContextWidth, view.UsageWidth };
+        for(int i = 0; i < saved.Length; i++) {
+            columnWidths[i] = Math.Max(0, saved[i]) * DeviceDpi / 96;
+        }
+        bool[] shown = ColumnsShown();
+        columnsWereShown = shown;
+
+        // With saved widths, the window is as wide as the columns shown. Without, it is wide
+        // enough for every column at its preferred width, and at least 1600 pixels at 100%
+        // scale. Either way it is no wider than the screen, and no taller than nine tenths.
+        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        int[] width = StartColumnWidths();
+        int columns = Enumerable.Range(0, 4).Where(i => shown[i]).Sum(i => width[i])
+                      + (shown.Count(s => s) - 1) * sideSplit.SplitterWidth;
+        int windowWidth = columnWidths.Any(w => w > 0)
+            ? Math.Min(columns + Chrome, screen.Width)
+            : StartWidth(columns, screen);
+        int height = view.WindowHeight > 0 ? view.WindowHeight : 950;
+        Size = new Size(windowWidth, Math.Min(screen.Height * 9 / 10, height * DeviceDpi / 96));
+        if(view.Maximized) {
+            WindowState = FormWindowState.Maximized;
+        }
+    }
+
+    // The width each column starts at: the saved one, or else its preferred width.
+    int[] StartColumnWidths()
+    {
+        int[] min = ColumnMinimums();
+        int[] preferred = PreferredColumnWidths();
+        return Enumerable.Range(0, 4)
+            .Select(i => columnWidths[i] > 0 ? Math.Max(columnWidths[i], min[i]) : preferred[i])
+            .ToArray();
+    }
+
+    // Writes the preferences as the window now is, so it opens the same way next time.
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if(e.Cancel) {
+            return;
+        }
+        RememberColumnWidths();
+        ViewPrefs view = prefs.View;
+        view.InternalLog = logMenuItem.Checked;
+        view.SelectedEntry = entryMenuItem.Checked;
+        view.Context = contextMenuItem.Checked;
+        view.Usage = usageMenuItem.Checked;
+        view.ConversationZoom = transcript.ZoomFactor;
+        view.ContextZoom = contextView.ZoomFactor;
+        view.UsageZoom = usageView.ZoomFactor;
+        view.TimelineZoom = timelineView.ZoomFactor;
+        view.InternalLogFontSize = logList.Font.Size;
+        view.SelectedEntryFontSize = logDetail.Font.Size;
+        view.ConversationWidth = columnWidths[0] * 96 / DeviceDpi;
+        view.LogWidth = columnWidths[1] * 96 / DeviceDpi;
+        view.ContextWidth = columnWidths[2] * 96 / DeviceDpi;
+        view.UsageWidth = columnWidths[3] * 96 / DeviceDpi;
+        if(logMenuItem.Checked && EntryShown) {
+            view.LogHeight = logSplit.SplitterDistance * 96 / DeviceDpi;
+        }
+        view.Maximized = WindowState == FormWindowState.Maximized;
+        Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        view.WindowHeight = bounds.Height * 96 / DeviceDpi;
+        if(agent != null) {
+            // A setting at minihax's default is saved as null, so that it follows the default
+            // if a later minihax changes it.
+            ModelSettings settings = agent.Settings;
+            prefs.Model.Model = settings.Model == settings.DefaultModel ? null : settings.Model;
+            prefs.Model.Effort = settings.Effort == null ? "model"
+                               : settings.Effort == ModelSettings.DefaultEffort ? null
+                               : settings.Effort;
+            prefs.Model.Summary = settings.Summary == null ? "off"
+                                : settings.Summary == ModelSettings.DefaultSummary ? null
+                                : settings.Summary;
+        }
+        prefs.Save(); // the window is closing, so a file that cannot be written is left be
+    }
+
+    // Sets the model and its reasoning settings as the preferences say, once the agent has
+    // the model catalog, which says which efforts the model accepts. A setting the agent
+    // refuses is logged, and it and the ones after it stay at minihax's defaults.
+    void ApplyModelPrefs()
+    {
+        ModelPrefs model = prefs.Model;
+        if(model.Model == null && model.Effort == null && model.Summary == null) {
+            return;
+        }
+        try {
+            if(model.Model != null) {
+                agent.SetModel(model.Model);
+            }
+            if(model.Effort != null) {
+                agent.Settings.SetEffort(model.Effort == "model" ? null : model.Effort);
+            }
+            if(model.Summary != null) {
+                agent.Settings.SetSummary(model.Summary == "off" ? null : model.Summary);
+            }
+        } catch(ArgumentException ex) {
+            Log($"Preferences: {ex.Message}", null);
+        }
+        Log($"Preferences: {agent.Settings.Model}, {agent.Settings.Requested}", Prefs.FilePath);
+        ShowContext(shownContext, shownIds); // the system prompt names the model
+        UpdateStatus();
+    }
+
+    // A saved page zoom, within the range WebView2's own Ctrl+wheel zoom keeps to.
+    static double PageZoom(double zoom) => zoom > 0 ? Math.Clamp(zoom, 0.25, 5) : 1;
 
     // The window's width for columns this wide in all: wide enough for them, and at least 1600
     // pixels at 100% scale, but no more than nine tenths of the screen.
@@ -819,8 +948,10 @@ class MainForm : Form
         // The log, context and usage columns start at their preferred widths, and the
         // conversation has the rest.
         SetColumnMinimums();
-        PlaceColumns(PreferredColumnWidths(), ColumnsShown());
-        logSplit.SplitterDistance = logSplit.Height / 2;
+        PlaceColumns(StartColumnWidths(), ColumnsShown());
+        logSplit.SplitterDistance = prefs.View.LogHeight > 0
+            ? Math.Min(prefs.View.LogHeight * DeviceDpi / 96, logSplit.Height * 9 / 10)
+            : logSplit.Height / 2;
         columnsPlaced = true;
         // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
         // of padding above and below, 33 CSS pixels. It is set here, before the window first
@@ -844,6 +975,10 @@ class MainForm : Form
         await usageView.EnsureCoreWebView2Async(webViewEnvironment);
         await contextView.EnsureCoreWebView2Async(webViewEnvironment);
         await timelineView.EnsureCoreWebView2Async(webViewEnvironment);
+        transcript.ZoomFactor = PageZoom(prefs.View.ConversationZoom);
+        usageView.ZoomFactor = PageZoom(prefs.View.UsageZoom);
+        contextView.ZoomFactor = PageZoom(prefs.View.ContextZoom);
+        timelineView.ZoomFactor = PageZoom(prefs.View.TimelineZoom);
         transcript.CoreWebView2.NavigationStarting += OnNavigationStarting;
         usageView.CoreWebView2.NavigationStarting += OnNavigationStarting;
         contextView.CoreWebView2.NavigationStarting += OnNavigationStarting;
@@ -859,6 +994,9 @@ class MainForm : Form
         await LoadTimelinePage();
         ShowUsage(new RequestStats[0]);
         ShowTimeline(new RequestStats[0]);
+        if(prefsError != null) {
+            Log(prefsError, null);
+        }
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
             agent.ContextChanged = OnContextChanged;
@@ -877,6 +1015,7 @@ class MainForm : Form
             // Without the catalog minihax still works, with only the default efforts, so a
             // failure here goes to the log and the status bar, not the transcript.
             await RefreshModels(reportFailure: false);
+            ApplyModelPrefs();
         }
     }
 
