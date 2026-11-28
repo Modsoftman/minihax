@@ -175,24 +175,45 @@ public class SmokeTests
             Assert.NotNull(PageText(window, "context", "Deciding how to greet."));
             Assert.NotNull(PageText(window, "context", "Encrypted reasoning:"));
             Assert.NotNull(LogEntry(window, "5. Usage: this request"));
-            // The usage panel tabulates the same figures, and has a View menu item of its own.
+            // The usage panel tabulates the same figures, and the timeline groups the requests
+            // by turn. View > Usage hides and shows them together.
             WaitFor("the usage table", () => PageText(window, "usage", "Reasoning output"));
             Assert.NotNull(PageText(window, "usage", "Equivalent API Cost"));
-            ChooseMenuItem(window, "View", "Usage and Cost");
+            WaitFor("the timeline", () => PageText(window, "timeline", "Turn 1"));
+            ChooseMenuItem(window, "View", "Usage");
             WaitFor("the usage panel to hide",
                     () => PageText(window, "usage", "Reasoning output") == null ? window : null);
-            Assert.NotNull(PageText(window, "context", "Say hello"));
-            ChooseMenuItem(window, "View", "Usage and Cost");
-            WaitFor("the usage panel to return",
-                    () => PageText(window, "usage", "Reasoning output"));
-            // The timeline groups the requests by turn, and hides and returns the same way.
-            WaitFor("the timeline", () => PageText(window, "timeline", "Turn 1"));
-            ChooseMenuItem(window, "View", "Request Timeline");
             WaitFor("the timeline to hide",
                     () => PageText(window, "timeline", "Turn 1") == null ? window : null);
-            Assert.NotNull(PageText(window, "usage", "Reasoning output"));
-            ChooseMenuItem(window, "View", "Request Timeline");
+            Assert.NotNull(PageText(window, "context", "Say hello"));
+            ChooseMenuItem(window, "View", "Usage");
+            WaitFor("the usage panel to return",
+                    () => PageText(window, "usage", "Reasoning output"));
             WaitFor("the timeline to return", () => PageText(window, "timeline", "Turn 1"));
+            // Selected entry has a View menu item of its own. With the log off it stays, for the
+            // context's items. With the context off too it goes, and its menu item is greyed out
+            // until the context returns, but stays checked to say it will be shown then.
+            Assert.NotNull(SelectedEntry(window));
+            ChooseMenuItem(window, "View", "Selected Entry");
+            WaitFor("the selected entry to hide",
+                    () => SelectedEntry(window) == null ? window : null);
+            Assert.NotNull(LogEntry(window, "2. Tools defined"));
+            ChooseMenuItem(window, "View", "Selected Entry");
+            WaitFor("the selected entry to return", () => SelectedEntry(window));
+            ChooseMenuItem(window, "View", "Internal Log");
+            WaitFor("the log to hide",
+                    () => LogEntry(window, "2. Tools defined") == null ? window : null);
+            Assert.NotNull(SelectedEntry(window));
+            ChooseMenuItem(window, "View", "Context");
+            WaitFor("the selected entry to go with the context",
+                    () => SelectedEntry(window) == null ? window : null);
+            Assert.Equal((false, true), MenuItemState(window, "View", "Selected Entry"));
+            ChooseMenuItem(window, "View", "Context");
+            WaitFor("the selected entry to come back with the context",
+                    () => SelectedEntry(window));
+            Assert.Equal((true, true), MenuItemState(window, "View", "Selected Entry"));
+            ChooseMenuItem(window, "View", "Internal Log");
+            WaitFor("the log to return", () => LogEntry(window, "2. Tools defined"));
 
             // /clear is a command, so minihax answers it without asking the model, and the
             // transcript starts again.
@@ -337,7 +358,7 @@ public class SmokeTests
     }
 
     // Opens one of the window's menus, and any submenus on the way, and chooses the last item
-    // named, as clicks would: ChooseMenuItem(window, "View", "Usage and Cost").
+    // named, as clicks would: ChooseMenuItem(window, "View", "Usage").
     static void ChooseMenuItem(AutomationElement window, params string[] path)
     {
         AutomationElement parent = window;
@@ -356,6 +377,29 @@ public class SmokeTests
                 ((InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             }
             parent = item;
+        }
+    }
+
+    // Whether a menu's item is enabled and checked. Opens the menu to look, then closes it.
+    static (bool Enabled, bool Checked) MenuItemState(AutomationElement window, string menu,
+                                                      string name)
+    {
+        AutomationElement top = WaitFor(menu, () => window.FindFirst(TreeScope.Descendants,
+            new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+                new PropertyCondition(AutomationElement.NameProperty, menu))));
+        var expander = (ExpandCollapsePattern)top.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+        expander.Expand();
+        try {
+            AutomationElement item = WaitFor(name, () => top.FindFirst(TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty,
+                                          ControlType.MenuItem),
+                    new PropertyCondition(AutomationElement.NameProperty, name))));
+            var toggle = (TogglePattern)item.GetCurrentPattern(TogglePattern.Pattern);
+            return (item.Current.IsEnabled, toggle.Current.ToggleState == ToggleState.On);
+        } finally {
+            expander.Collapse();
         }
     }
 
@@ -498,6 +542,13 @@ public class SmokeTests
             .FindAll(TreeScope.Children, Condition.TrueCondition)
             .Cast<AutomationElement>()
             .FirstOrDefault(entry => entry.Current.Name.Contains(text));
+    }
+
+    // The window's Selected entry box, or null if it is hidden.
+    static AutomationElement SelectedEntry(AutomationElement window)
+    {
+        return window.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "selectedEntry"));
     }
 
     // How many of the window's internal log entries contain this.

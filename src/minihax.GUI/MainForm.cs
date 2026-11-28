@@ -5,8 +5,9 @@
 // - Conversation: each prompt in a box, then the answer rendered from Markdown. Below it is
 //   the prompt box, which also takes the / commands in Commands.cs.
 // - Internal log: the agent's log, each entry wrapped to the column's width. Click an entry to
-//   see its full detail below it, such as the exact request JSON or the raw server-sent events
-//   of a response.
+//   see its full detail in Selected entry below it, such as the exact request JSON or the raw
+//   server-sent events of a response. Selected entry also shows a context item you click, so
+//   it is shown on its own when only the log is hidden, at the column's full height.
 // - Context: everything the model receives, item by item, colored by who wrote it: the user,
 //   the scaffold (minihax itself) or the model.
 // - Usage and Cost above Request timeline. Usage and Cost tabulates the conversation's tokens
@@ -14,7 +15,8 @@
 //   cost, with a total for each turn, so you can watch the resent context grow and the prompt
 //   cache take over.
 //
-// The View menu shows and hides the log, context, usage and timeline, and clears the log. The Model menu
+// The View menu shows and hides the log, the selected entry, context, and usage with the
+// timeline, and clears the log. The Model menu
 // chooses the model, its reasoning effort and its reasoning summary, and shows and reloads the
 // price list. The status bar at the bottom shows the settings with the token totals. None of the agent's logic is here; see Agent.cs.
 
@@ -213,7 +215,15 @@ class MainForm : Form
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.L,
     };
-    readonly ToolStripMenuItem usageMenuItem = new ToolStripMenuItem("&Usage and Cost") {
+    // Selected Entry is greyed out while neither the log nor the context is shown, since it
+    // has nothing to show. Its check says whether it will be shown when one returns.
+    readonly ToolStripMenuItem entryMenuItem = new ToolStripMenuItem("&Selected Entry") {
+        CheckOnClick = true,
+        Checked = true,
+        ShortcutKeys = Keys.Control | Keys.E,
+    };
+    // Usage and Cost and Request timeline are shown and hidden together, as the usage column.
+    readonly ToolStripMenuItem usageMenuItem = new ToolStripMenuItem("&Usage") {
         CheckOnClick = true,
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.U,
@@ -222,11 +232,6 @@ class MainForm : Form
         CheckOnClick = true,
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.K,
-    };
-    readonly ToolStripMenuItem timelineMenuItem = new ToolStripMenuItem("Request &Timeline") {
-        CheckOnClick = true,
-        Checked = true,
-        ShortcutKeys = Keys.Control | Keys.T,
     };
     readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
         ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
@@ -283,6 +288,7 @@ class MainForm : Form
     };
     readonly TextBox logDetail = new TextBox {
         Dock = DockStyle.Fill,
+        Name = "selectedEntry", // UI Automation reports it as the automation id
         Multiline = true,
         ReadOnly = true,
         WordWrap = false,
@@ -294,8 +300,8 @@ class MainForm : Form
     };
 
     // Four columns from three splits: sideSplit puts conversationSplit on the left and
-    // rightSplit on the right. conversationSplit puts the log (logSplit, with its detail) on
-    // the right of the conversation. rightSplit puts the context on the left of the usage
+    // rightSplit on the right. conversationSplit puts the log column (logSplit: the log above
+    // the selected entry) on the right of the conversation. rightSplit puts the context on the left of the usage
     // column (usageSplit: usage above the timeline). Hiding a column or a panel collapses its
     // side of a split.
     readonly SplitContainer sideSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
@@ -387,7 +393,7 @@ class MainForm : Form
         exitItem.Click += (sender, e) => Close();
         menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
         menu.Items.Add(new ToolStripMenuItem("&View", null,
-            logMenuItem, contextMenuItem, usageMenuItem, timelineMenuItem,
+            logMenuItem, entryMenuItem, contextMenuItem, usageMenuItem,
             new ToolStripSeparator(),
             clearLogItem));
         clearLogItem.Click += (sender, e) => ClearLog();
@@ -433,13 +439,10 @@ class MainForm : Form
         logList.SelectedIndexChanged += OnLogSelected;
         logList.MouseWheel += OnLogWheel;
         logDetail.MouseWheel += OnLogWheel;
-        logMenuItem.CheckedChanged += (sender, e) => {
-            conversationSplit.Panel2Collapsed = !logMenuItem.Checked;
-            SetColumnMinimums();
-        };
+        logMenuItem.CheckedChanged += (sender, e) => ShowLogColumn();
+        entryMenuItem.CheckedChanged += (sender, e) => ShowLogColumn();
         usageMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         contextMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
-        timelineMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         DpiChanged += (sender, e) => SetColumnMinimums();
         Load += OnLoad;
 
@@ -499,8 +502,8 @@ class MainForm : Form
     {
         int[] min = ColumnMinimums();
         int gap = sideSplit.SplitterWidth;
-        bool usageColumn = usageMenuItem.Checked || timelineMenuItem.Checked;
-        int left = logMenuItem.Checked ? min[0] + gap + min[1] : min[0];
+        bool usageColumn = usageMenuItem.Checked;
+        int left = LogColumnShown ? min[0] + gap + min[1] : min[0];
         int right = contextMenuItem.Checked && usageColumn ? min[2] + gap + min[3]
                   : contextMenuItem.Checked ? min[2]
                   : usageColumn ? min[3]
@@ -510,22 +513,41 @@ class MainForm : Form
         sideSplit.Panel1MinSize = left;
         sideSplit.Panel2MinSize = right;
         conversationSplit.Panel1MinSize = min[0];
-        conversationSplit.Panel2MinSize = logMenuItem.Checked ? min[1] : 0;
+        conversationSplit.Panel2MinSize = LogColumnShown ? min[1] : 0;
         rightSplit.Panel1MinSize = contextMenuItem.Checked ? min[2] : 0;
         rightSplit.Panel2MinSize = usageColumn ? min[3] : 0;
     }
 
-    // Shows context, usage and the timeline as the View menu says. A SplitContainer cannot
+    // Selected entry shows the detail of a log entry or a context item you click, so it is
+    // shown when it is checked and the log or the context is.
+    bool EntryShown =>
+        entryMenuItem.Checked && (logMenuItem.Checked || contextMenuItem.Checked);
+
+    // The log column holds the log above the selected entry, and goes when both are off.
+    bool LogColumnShown => logMenuItem.Checked || EntryShown;
+
+    // Shows the log and the selected entry as the View menu says. While neither the log nor
+    // the context is shown, Selected Entry is greyed out and keeps its check, which says
+    // whether it will be shown when one returns. With the log off, the selected entry has the
+    // column's full height.
+    void ShowLogColumn()
+    {
+        entryMenuItem.Enabled = logMenuItem.Checked || contextMenuItem.Checked;
+        conversationSplit.Panel2Collapsed = !LogColumnShown;
+        ShowBoth(logSplit, logMenuItem.Checked, EntryShown);
+        SetColumnMinimums();
+    }
+
+    // Shows the context and the usage column as the View menu says. A SplitContainer cannot
     // collapse both of its panels, so when both sides of a split are off, the split itself
     // goes, from the split that holds it.
     void ShowSidePanels()
     {
         bool context = contextMenuItem.Checked;
-        bool usageColumn = usageMenuItem.Checked || timelineMenuItem.Checked;
+        bool usageColumn = usageMenuItem.Checked;
         sideSplit.Panel2Collapsed = !context && !usageColumn;
         ShowBoth(rightSplit, context, usageColumn);
-        ShowBoth(usageSplit, usageMenuItem.Checked, timelineMenuItem.Checked);
-        SetColumnMinimums();
+        ShowLogColumn(); // the selected entry depends on the context too
     }
 
     // Shows the panels of a split that are wanted. With neither wanted it changes nothing,
@@ -1354,8 +1376,7 @@ class MainForm : Form
     // Fits the usage panel to the height its page reports.
     void FitUsagePanel(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if(!int.TryParse(e.TryGetWebMessageAsString(), out int height) || height <= 0 ||
-           usageSplit.Panel1Collapsed || usageSplit.Panel2Collapsed) {
+        if(!int.TryParse(e.TryGetWebMessageAsString(), out int height) || height <= 0) {
             return;
         }
         SetUsageHeight(height);
