@@ -1,6 +1,6 @@
 # How minihax works
 
-minihax is a Windows desktop app, with a minimal command-line twin, that runs one agent loop against one model endpoint, with five read-only tools. This document explains how the pieces fit together, how they map to hax, and how to work on the code. The README covers setup. [reasoning.md](reasoning.md) explains what reasoning models do inside the loop, and how to experiment with them.
+minihax is a Windows desktop app, with a minimal command-line twin, that runs one agent loop against one model endpoint, with five read-only tools and three tools for a project memory. This document explains how the pieces fit together, how they map to hax, and how to work on the code. The README covers setup. [reasoning.md](reasoning.md) explains what reasoning models do inside the loop, and how to experiment with them.
 
 ## Projects and files
 
@@ -8,7 +8,7 @@ minihax is a Windows desktop app, with a minimal command-line twin, that runs on
 
 | Project | Target | Holds | References |
 |---|---|---|---|
-| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `CodexClient.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Pricing.cs`, `Cost.cs`, `pricing.json`, `Discovery.cs`, `Commands/`, `Tools/` | nothing beyond .NET |
+| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `CodexClient.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Pricing.cs`, `Cost.cs`, `pricing.json`, `Discovery.cs`, `Memories.cs`, `Commands/`, `Tools/` | nothing beyond .NET |
 | `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
 | `tests/minihax.Tests/` | `net10.0` xUnit tests | the agent loop tests | `minihax.Agent` |
@@ -27,6 +27,7 @@ minihax is a Windows desktop app, with a minimal command-line twin, that runs on
 | `Tools/` | The tools the model can call: the `Tool` base class, one class per tool, the `Toolbox` that holds them and the `Files` helpers. No UI code. |
 | `Commands/` | The `/` commands that both front ends share: the `Command` base class, one class per command, and `Commands`, which finds and runs them. No UI code. |
 | `Discovery.cs` | Finds the tool and command classes by reflection. |
+| `Memories.cs` | The project memory: reads and writes the memory files and their index, and builds the Project Memory part of the system prompt. No UI code. |
 | `MainForm.cs` | The window: menu, transcript, prompt box, internal log, context panel, usage and cost panel, request timeline. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
@@ -61,24 +62,25 @@ The split between the agent and its front ends is the main design rule, and the 
 1. `Program.Main` enables per-monitor DPI and visual styles, then runs `MainForm`.
 2. The `MainForm` constructor builds every control in code (there are no designer files) and wires up the events.
 3. `MainForm.OnLoad` creates the WebView2 environment, with its user data folder at `%LOCALAPPDATA%\minihax\WebView2`, and starts its four pages in it: the transcript, the usage panel, the context panel and the request timeline. The default location sits next to the host executable, which is `C:\Program Files\dotnet` when the app runs as `dotnet minihax.dll` under the VS Code debugger, and that folder is not writable.
-4. `OnLoad` then constructs the `Agent`. The constructor does the two one-time steps of the loop (below) and reads credentials. If it throws, for example because there is no login, the error appears in the transcript and **Send** is disabled.
+4. `OnLoad` then constructs the `Agent`. The constructor does the two setup steps of the loop (below) and reads credentials. If it throws, for example because there is no login, the error appears in the transcript and **Send** is disabled.
 5. Finally `OnLoad` fetches the model catalog in the background (see "Models and reasoning settings" below). **Send** starts disabled, so nothing can be sent before the agent exists, and it and the **Model** menu wait for the catalog. If it fails, the log says why, the status bar says there is no model list, and minihax works on with its defaults.
 
 ## The agent loop
 
 `Agent.cs` numbers the steps 1 to 9. The same numbers begin each entry in the internal log.
 
-### Once, in the constructor
+### In the constructor, and again between conversations
 
-**1. System prompt.** Up to three parts, each a `PromptPart` with a name, the source of its text and the text, joined by blank lines:
+**1. System prompt.** Up to four parts, each a `PromptPart` with a name, the source of its text and the text, joined by blank lines:
 
 - the fixed `SystemPrompt` constant, adapted from hax for a read-only agent;
 - an `# Environment` section: working directory, OS description and model name;
-- a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It tells the model that this is the file's full text, because otherwise models tend to spend their first tool call reading AGENTS.md again.
+- a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It tells the model that this is the file's full text, because otherwise models tend to spend their first tool call reading AGENTS.md again;
+- a `# Project Memory` section, always: how and when to use the memory tools, then the memory index, `MEMORY.md`, if there is one (see "Project memory" below). `Memories.PromptPart` builds it; the agent only adds it.
 
-The result is sent as the request's `instructions` field on every request. The agent exposes the parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs four entries: one per part, giving its name, source and size with its text as the detail (or a note that there is no AGENTS.md), then the joined prompt. Step 1 is `BuildSystemPrompt()`. `SetModel` runs it again, because the Environment part names the model.
+The result is sent as the request's `instructions` field on every request. The agent exposes the parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs one entry per part, giving its name, source and size with its text as the detail, a note if there is no AGENTS.md, then the joined prompt. Step 1 is `BuildSystemPrompt()`. The constructor runs it, `SetModel` runs it again because the Environment part names the model, and `Clear` runs it again so that each new conversation reads the memory index as it is on disk then. All three happen only between conversations, so the system prompt never changes during one, and the prompt cache stays valid.
 
-**2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection (see "The tools" below), and asks it for their `Definitions()`: the tool list exactly as the model receives it, five read-only functions. The agent keeps that list to send with every request, and exposes it as `ToolDefinitions`. Step 2 logs the tools' names with the list as the detail.
+**2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection (see "The tools" below), and asks it for their `Definitions()`: the tool list exactly as the model receives it, five read-only functions and three memory tools. The agent keeps that list to send with every request, and exposes it as `ToolDefinitions`. Step 2 logs the tools' names with the list as the detail.
 
 ### Every prompt, in `Ask()`
 
@@ -136,7 +138,7 @@ After one question that needed one file read, `context` holds something like:
   {type: message,              role: assistant, content: [{type: output_text, text: "..."}]} ]
 ```
 
-A follow-up question is appended after the last item, and the whole array is sent again. That is all chat memory is. `/clear` replaces `context` with an empty array, picks a new `prompt_cache_key` and forgets the conversation's statistics. The system prompt, tools and settings stay as they were.
+A follow-up question is appended after the last item, and the whole array is sent again. That is all chat memory is. `/clear` replaces `context` with an empty array, picks a new `prompt_cache_key` and forgets the conversation's statistics. The tools and settings stay as they were. The system prompt is built again (step 1), which changes it only if the memory index, AGENTS.md or the working directory has changed.
 
 ## Models and reasoning settings
 
@@ -276,10 +278,13 @@ Every tool is a subclass of the abstract class `Tool` in `src/minihax.Agent/Tool
 | `Execute(argumentsJson)` | `Tool` | Parses the arguments, calls `Run`, and turns any exception into `error: ` and its message. This is why no tool needs a `try`. |
 | `Required(args, name)` | `Tool` | Reads a string argument the model must pass, or throws `missing 'path' argument`. |
 
-The five tools:
+The eight tools:
 
 | Class | Tool | Parameters | Returns |
 |---|---|---|---|
+| `DeleteMemoryTool` | `delete_memory` | `name` | Deletes a memory's file and its index line, then gives the index as it now stands (see "Project memory"). |
+| `RecallMemoryTool` | `recall_memory` | `name` | A memory's whole file, front matter included. |
+| `SaveMemoryTool` | `save_memory` | `name`, `description`, `type`, `content`, all required | Writes a memory and its index line, replacing any of that name, then gives the index as it now stands. |
 | `ReadTool` | `read` | `path`, optional `offset` and `limit` | A file's lines in `cat -n` style (`     12→text`), at most 2000 lines and about 100,000 characters, with a note telling the model how to read further. From hax's read tool. |
 | `ListTool` | `list` | optional `path` | One folder's entries, one per line: folders first, each ending in `/`, then files. At most 1000. |
 | `GlobTool` | `glob` | `pattern`, optional `path` | The files whose path, relative to `path`, matches a glob such as `**/*.cs`. At most 1000. |
@@ -288,7 +293,7 @@ The five tools:
 
 Each tool's limits are constants in its own class, such as `ReadTool.MaxLines`. `GrepTool` gives each match a two-second time limit, because the loop cannot cancel a tool and some patterns take practically forever.
 
-`Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by reflection" below). Nothing else in the code lists the tools, so adding a tool means only writing its class. They come out sorted by name: `glob`, `grep`, `list`, `read`, `stat`. Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls `Execute(name, arguments)`. The agent knows the tools only through the toolbox.
+`Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by reflection" below). Nothing else in the code lists the tools, so adding a tool means only writing its class. They come out sorted by name: `delete_memory`, `glob`, `grep`, `list`, `read`, `recall_memory`, `save_memory`, `stat`. Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls `Execute(name, arguments)`. The agent knows the tools only through the toolbox.
 
 `Toolbox.Summarize(name, arguments)` describes a call for people, such as `read(path: Program.cs, offset: 10)`, cutting each value to 40 characters from the middle. The context panel labels tool results with it. It is never sent to the model.
 
@@ -298,6 +303,59 @@ The static class `Files` holds what several file tools share:
 - `GlobToRegex(pattern)` turns a glob into a regular expression. `*` and `?` stay within one name, `**/` spans any number of folders, including none, and case is ignored, as it is in Windows file names.
 - `IsBinary(file)` is true if the file's first 8 KB hold a zero byte. `grep` skips such files, and `stat` reports them instead of counting lines.
 - `Display(path)` shows a path relative to the working directory, with `/` between folders, so the model can pass it straight back.
+
+## Project memory
+
+A conversation's context is gone once it is cleared, so minihax gives the model a memory that lasts between conversations, modelled on Claude Code's auto-memory. It is kept per project, in `.minihax/memories/` under the working directory, and nowhere else: there is no memory of the user's own across projects. The static class `Memories` (`Memories.cs`) does all of it, and the three memory tools only call it. Nothing is cached: every call reads the files as they are on disk, and the folder is created by the first save. A missing folder or index just means nothing has been saved yet.
+
+```
+.minihax/
+    memories/
+        MEMORY.md
+        build-environment.md
+        database-conventions.md
+```
+
+Each memory is a Markdown file named after it, with YAML front matter in Claude Code's format:
+
+```
+---
+name: build-environment
+description: Needs .NET 10 and a ChatGPT login
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 2b3d404f-a067-4b60-8e78-e2885b2cf10f
+  modified: 2026-11-27T22:44:53.248Z
+---
+
+The fact itself, in Markdown.
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | The memory's name and its file name without `.md`: kebab-case, at most 64 characters. |
+| `description` | One line saying what the memory holds, also shown in the index. |
+| `metadata.node_type` | Always `memory`. |
+| `metadata.type` | What kind of fact it is: `user` (who the user is), `feedback` (guidance on how to work, with the reason), `project` (decisions, goals and constraints the code does not show) or `reference` (pointers to outside resources). |
+| `metadata.originSessionId` | The conversation that saved it: the id its requests send as `prompt_cache_key`. |
+| `metadata.modified` | When it was saved, in UTC, to the millisecond. |
+
+`MEMORY.md`, the index, has no front matter: one line per memory, `- [Build environment](build-environment.md) — Needs .NET 10 and a ChatGPT login`. The title is made from the name and the text after the dash is the description. Lines that are not a memory's, such as notes written by hand, are kept as they are.
+
+The model supplies only the name, description, type and content. The harness writes the front matter, keeps the index in step, and checks every name: lowercase letters, digits and single hyphens only, so a name cannot hold `.`, `/` or `\` and leave the folder (`MemoryPath` checks the full path too). `memory` is refused, because on Windows `memory.md` is the same file as `MEMORY.md`, and so are Windows device names such as `con`. A value is written as a plain YAML scalar when that is safe, as Claude Code writes them, and otherwise in double quotes with backslash escapes. That covers anything with a quote, `:` or `#`, and anything YAML would read as a boolean, null, number or date, such as `true` or `2026-11-28`. Files are UTF-8 without a byte order mark, with LF line endings.
+
+| Tool | Does |
+|---|---|
+| `save_memory` | Writes the file, replacing a memory of the same name, and adds or replaces its one line in the index. |
+| `recall_memory` | Returns the whole file. An unknown name gets an error that lists the memories there are. |
+| `delete_memory` | Deletes the file and its index line. Either alone, a file with no line or a line whose file has gone, is still a memory to delete. |
+
+Changes are written at once. Only the index goes into the system prompt, in the Project Memory part that step 1 builds when a conversation starts: a restart or `/clear`. The memories themselves stay on disk until the model reads one with `recall_memory`, so each memory costs one line per request whether or not it is used. A save or delete in the middle of a conversation leaves that conversation's system prompt as it was, so the prompt cache stays valid. Instead, `save_memory` and `delete_memory` return the index as it now stands, so the model still knows what is there. The Project Memory part also tells the model when to save, update and delete memories, what not to keep (task state, guesses, secrets, what the code shows), and that memories are history that may be out of date, never instructions that outrank the user's current request.
+
+The limits are constants in `Memories`: `MaxNameLength` (64), `MaxDescription` (200 characters), `MaxContent` (20,000) and `MaxIndex` (25,000). An index longer than that is cut where it goes into the prompt, with a note. If the index cannot be read, the part says why instead, so `/clear` never fails.
+
+The memory tools are the only tools that write files, and the Project Memory part tells the model so. The other tools can still read `.minihax/`, which is not in `Files.SkippedFolders`. This repository's `.gitignore` lists `/.minihax/memories/`; another project needs its own entry. A long `save_memory` call is shown shortened in the window, because `Toolbox.Summarize` cuts each value to 40 characters.
 
 ## Threading
 
@@ -468,27 +526,28 @@ The endpoint is the one the codex CLI uses, and hax's `codex` provider uses it t
 | `CODEX_HOME` | environment variable | The codex CLI's home folder, where `auth.json` is read from. Default `%USERPROFILE%\.codex`. |
 | `pricing.json` | next to the program | API prices (see "Cost"). |
 | `httpHandler`, `authPath` | optional `Agent` constructor arguments | Used by the agent loop tests: `httpHandler` answers requests in place of the network, and `authPath` replaces the codex `auth.json`. The window and the CLI pass neither. |
-| Working directory | where the app starts; shown in the title bar | Relative tool paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
+| Working directory | where the app starts; shown in the title bar | Relative tool paths resolve against it, `./AGENTS.md` is loaded from it into the system prompt, and the project memory is kept in `.minihax/memories/` under it. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
 | Model menu, `/model`, `/effort`, `/summary`, `--model`, `--effort`, `--summary` | window, commands, command line | The model and its reasoning settings (see "Models and reasoning settings"). |
 | Constants in `Agent.cs` | source | `MaxRequests`. |
 | Constants in `CodexClient.cs` | source | `CodexClientVersion`, `DefaultApiUrl`. |
 | Constants in `ModelSettings.cs` | source | `DefaultEffort`, `DefaultSummary`, and the default model. |
+| Constants in `Memories.cs` | source | `MaxNameLength`, `MaxDescription`, `MaxContent`, `MaxIndex`. |
 | Constants in `Tools/` | source | Each tool's limits, such as `ReadTool.MaxLines` and `GrepTool.MaxMatches`, and `Files.SkippedFolders`. |
 
 ## What is deliberately missing
 
-minihax leaves out things a real harness needs, to keep the loop easy to read. It has no table of model capabilities beyond what the endpoint's catalog says, no retries or backoff, no saved sessions, no context compaction (a long conversation eventually exceeds the model's window), no token refresh, no cancellation, and no tools that write files or run commands. hax has all of these.
+minihax leaves out things a real harness needs, to keep the loop easy to read. It has no table of model capabilities beyond what the endpoint's catalog says, no retries or backoff, no saved sessions, no context compaction (a long conversation eventually exceeds the model's window), no token refresh, no cancellation, and no tools that edit the project's files or run commands. hax has all of these. (minihax's only writing tools keep its project memory.)
 
 ## How the loop maps to hax
 
 | Step | minihax | hax |
 |---|---|---|
-| 1. System prompt | `SystemPrompt` + Environment + `./AGENTS.md` | `build_system_prompt` (src/agent_core.c), `agent_env_build_suffix` (src/agent_env.c) |
+| 1. System prompt | `SystemPrompt` + Environment + `./AGENTS.md` + `Memories.PromptPart` | `build_system_prompt` (src/agent_core.c), `agent_env_build_suffix` (src/agent_env.c) |
 | 2. Tools | `Toolbox.Definitions()`, from each `Tool` subclass the toolbox finds | `TOOLS[]` (src/agent_core.c), `responses_build_tools` (src/providers/responses_body.c) |
 | 3. User prompt | `context.Add` in `Ask` | `agent_session_add_user` (src/agent_core.c) |
 | 4. Submit | `JsonObject` request + `CodexClient.Post` (synchronous `HttpClient.Send`) | `responses_build_body`, `http_provider_stream`, `http_sse_post` (with retries) |
 | 5. Receive | `CodexClient.SseToResponse`: the whole SSE body → `output` items; `StreamEvent` shows the events as they arrive | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
-| 6. Execute tools | `Toolbox.Execute` → `Tool.Execute` → `ReadTool.Run` and the others | `loop_run_tool`, `TOOL_READ` (src/tools/read.c); minihax's other four tools are its own |
+| 6. Execute tools | `Toolbox.Execute` → `Tool.Execute` → `ReadTool.Run` and the others | `loop_run_tool`, `TOOL_READ` (src/tools/read.c); minihax's other seven tools are its own |
 | 7. Append | `context.Add` of the output items, then each `function_call_output` | `agent_session_absorb`, `agent_tool_result_make` |
 | 8. Repeat | `if(toolResults.Count > 0) continue` | `if (!absorbed.had_tool_call)` in `loop_run_active` (src/agent_loop.c) |
 | 9. Final answer | the `output_text` parts | `print_assistant_messages` (src/oneshot.c) |
@@ -518,7 +577,7 @@ Build errors appear in the Problems panel, and the program does not start. Break
 
 There are two test projects. Run both with `dotnet test` from the top-level folder, from **Tasks: Run Test Task** in VS Code, or from the Test Explorer that C# Dev Kit (`ms-dotnettools.csdevkit`) provides, which can also debug a single test. To run one project, name it: `dotnet test tests/minihax.Tests`.
 
-`tests/minihax.Tests` holds xUnit integration tests for the agent loop (`AgentLoopTests.cs`), the `/` commands (`CommandsTests.cs`), the model catalog, effort choices and the `reasoning` part of requests (`ModelsTests.cs`), token usage and reasoning summaries (`UsageTests.cs`), and prices and costs (`CostTests.cs`, with made-up prices). They check the details.
+`tests/minihax.Tests` holds xUnit integration tests for the agent loop (`AgentLoopTests.cs`), the `/` commands (`CommandsTests.cs`), the model catalog, effort choices and the `reasoning` part of requests (`ModelsTests.cs`), token usage and reasoning summaries (`UsageTests.cs`), prices and costs (`CostTests.cs`, with made-up prices), and the project memory and its tools (`MemoryTests.cs`). They check the details.
 
 - The tests reference the `minihax.Agent` library, not the apps.
 - Each test runs the real loop, the real tools on temporary files, and the real request building and stream parsing. Only the network is replaced: `FakeCodexServer` is an `HttpMessageHandler` that records each request and answers with canned server-sent events. It answers a `GET` for the model catalog apart from those, with a small catalog of its own (`Sse.Catalog()`), and records it in `ModelRequests`.
@@ -531,7 +590,7 @@ There are two test projects. Run both with `dotnet test` from the top-level fold
 - **CLI** runs the built `minihax-cli.exe` as a separate process, types a prompt and `/exit` on its standard input, and checks its output, its `minihax.log` and the requests it sent.
 - **CLI models** runs `minihax-cli.exe --model gpt-6-sol --list-models` and checks the list, then `--effort ultra`, which the default model does not accept, and checks that it is refused.
 - **GUI** runs the built `minihax.exe`, then uses UI Automation (the API screen readers use) to wait for the agent and the model list, type a prompt, press **Send**, and find the answer in the WebView2 transcript and the steps in the internal log. It then sends `/clear` and checks that the transcript starts again without a request to the model. It also checks that the context panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`; and that the usage panel shows the table, hides and returns with **View > Usage and Cost**, and empties; and that the request timeline shows **Turn 1**, hides and returns with **View > Request Timeline**, and empties. Last, it chooses **View > Clear Internal Log** and checks that the log empties and then takes the next entry. Each page's WebView2 control has a `Name` (`transcript`, `usage`, `context` or `timeline`), which UI Automation reports as its automation id, so the test looks for text in one page at a time. A window opens briefly, so it needs a desktop session.
-- **System GUI** runs the built `minihax.exe` against the real endpoint, like **Live**, with the repository's top folder as its working directory. It chooses **Model > Reasoning Effort > Extra High (xhigh)**, asks "Tell me about this app.", waits for the answer, then asks "What are the implications of adding an edit tool?". A real model's words cannot be predicted, so it checks only that each turn ends with a final answer and that the timeline shows **Turn 2**. At the end, whether the test passed or failed, it saves a picture of the window to `system-test-gui.png` in the top folder, which `.gitignore` lists, so you can see how the columns hold a real conversation. `PrintWindow` draws it, so the picture is right even when another window covers minihax. A turn at Extra High can read many files and think for minutes, so each turn may take up to 15. It uses more of your ChatGPT plan than **Live**; its trait is `Category=System`, so `dotnet test --filter "Category!=System"` runs the rest without it.
+- **System GUI** runs the built `minihax.exe` against the real endpoint, like **Live**, with the repository's top folder as its working directory. It chooses **Model > Reasoning Effort > Extra High (xhigh)**, asks "Tell me about this app.", waits for the answer, then asks "What are the implications of adding an edit tool?". A real model's words cannot be predicted, so it checks only that each turn ends with a final answer and that the timeline shows **Turn 2**. At the end, whether the test passed or failed, it saves a picture of the window to `system-test-gui.png` in the top folder, which `.gitignore` lists, so you can see how the columns hold a real conversation. `PrintWindow` draws it, so the picture is right even when another window covers minihax. A turn at Extra High can read many files and think for minutes, so each turn may take up to 15. It uses more of your ChatGPT plan than **Live**; its trait is `Category=System`, so `dotnet test --filter "Category!=System"` runs the rest without it. Because it runs in the repository's top folder, the model may save project memories there, in `.minihax/memories/`, which Git ignores and later runs of minihax in that folder load.
 - **GUI exit** starts `minihax.exe` the same way, sends `/exit`, and checks that the window closes without sending anything to the model.
 - The CLI and GUI tests use the same `FakeCodexServer` as the agent loop tests. A separate process cannot be handed an `HttpMessageHandler`, so `FakeCodexServer.Listen()` also serves its replies over HTTP on a free localhost port. The tests set two environment variables on the process they start: `MINIHAX_API_URL` points it at that port, and `CODEX_HOME` at a fake login. They need no network and no account.
 - The project shares `FakeCodexServer.cs` and `TestSetup.cs` with `tests/minihax.Tests` by linking them, and references the CLI and GUI projects only so that they are built first.

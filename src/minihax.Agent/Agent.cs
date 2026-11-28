@@ -9,7 +9,7 @@
 // reported through the log callback passed to the constructor. The tools it offers the model are classes
 // of their own, in the Tools folder.
 //
-// The constructor does the two one-time steps, and Ask() is the agent loop for one prompt:
+// The constructor does steps 1 and 2 (Clear does 1 again), and Ask() is the loop for one prompt:
 //
 //   1. construct the system prompt       6. execute the requested tool calls
 //   2. define the tools                  7. append the response and tool results to the context
@@ -48,7 +48,7 @@ public class Agent
     const int MaxRequests = 20; // guard against a model that never stops calling tools
 
     // Adapted from hax's DEFAULT_SYSTEM_PROMPT (src/agent_core.c), keeping only what fits a
-    // read-only agent. Step 1 adds an Environment section and ./AGENTS.md after it. Each
+    // read-only agent. Step 1 adds Environment, ./AGENTS.md and project memory after it. Each
     // paragraph is wrapped to fit the source width; the model reads a line break inside a
     // paragraph as a space.
     const string SystemPrompt = """
@@ -92,7 +92,7 @@ public class Agent
 
     // The system prompt and the tool definitions exactly as each request sends them, for a
     // front end to show. The tools are fixed once the constructor has run. The system prompt
-    // names the model, so SetModel builds it again.
+    // names the model and holds the memory index, so SetModel and Clear build it again.
     public string Instructions => systemPrompt;
     public string ToolDefinitions { get; }
 
@@ -147,17 +147,17 @@ public class Agent
         log("2. Tools defined: " + string.Join(", ", toolbox.Names), ToolDefinitions);
     }
 
-    // 1. Construct the system prompt from up to three parts, joined by blank lines: fixed
-    //    guidance, facts about this machine, then project guidance from ./AGENTS.md if there
-    //    is one. Each part is logged with where its text came from, then the whole. The
-    //    constructor does this once, and SetModel again, because the Environment part names
-    //    the model.
+    // 1. Construct the system prompt from up to four parts, joined by blank lines: fixed
+    //    guidance, facts about this machine, project guidance from ./AGENTS.md if there is
+    //    one, then the project memory index (Memories.cs). Each part is logged, then the whole.
+    //    Done only between conversations: by the constructor, by SetModel because Environment
+    //    names the model, and by Clear so that a new conversation reads the index afresh.
     void BuildSystemPrompt()
     {
         var parts = new List<PromptPart>();
         parts.Add(new PromptPart("Fixed guidance", "the SystemPrompt constant in Agent.cs",
                                  SystemPrompt));
-        parts.Add(new PromptPart("Environment", "this machine, read at startup",
+        parts.Add(new PromptPart("Environment", "this machine, read when the prompt is built",
             "# Environment\n\n" +
             $"- Working directory: {Environment.CurrentDirectory}\n" +
             $"- Operating system: {RuntimeInformation.OSDescription}\n" +
@@ -172,11 +172,12 @@ public class Agent
                 $"## {agentsMd}\n\n" +
                 File.ReadAllText(agentsMd)));
         }
+        parts.Add(Memories.PromptPart(conversationId));
         foreach(PromptPart part in parts) {
             log($"1. System prompt part: {part.Name}, from {part.Source} " +
                 $"({part.Text.Length:N0} chars)", part.Text);
         }
-        if(parts.Count < 3) {
+        if(!File.Exists(agentsMd)) {
             log($"1. No Project Context part: there is no {agentsMd}", null);
         }
         InstructionParts = parts;
@@ -185,7 +186,7 @@ public class Agent
             $"({systemPrompt.Length:N0} chars)", systemPrompt);
     }
 
-    // Forget the conversation and its statistics. The system prompt, tools and settings stay.
+    // Forget the conversation and its statistics. Tools and settings stay; step 1 runs again.
     public void Clear()
     {
         context = new JsonArray();
@@ -193,6 +194,7 @@ public class Agent
         conversationId = Guid.NewGuid().ToString();
         Stats.Clear();
         log("Context cleared", null);
+        BuildSystemPrompt(); // the new conversation sees the memory index as it is now
         ReportContext();
     }
 

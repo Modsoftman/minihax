@@ -29,4 +29,4 @@ The next time minihax starts, step 2 of the loop logs your tool's name and the m
 - If two tools have the same `Name`, or one has no public constructor without parameters, the agent fails when it starts and says why.
 - A class that derives from `Tool` is always loaded. To take a tool away, delete its class or make it abstract.
 
-[`Files.cs`](Files.cs) is not a tool. It holds helpers the file tools share, such as walking a folder tree and matching glob patterns.
+[`Files.cs`](Files.cs) is not a tool. It holds helpers the file tools share, such as walking a folder tree and matching glob patterns. Nor is [`Memories.cs`](../Memories.cs), outside this folder, which the three memory tools call to read and write the project memory.

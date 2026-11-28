@@ -35,7 +35,8 @@ public class AgentLoopTests
         Assert.True((bool)body["stream"]);
         Assert.StartsWith("You are minihax", (string)body["instructions"]);
         // The toolbox finds every Tool class and lists them by name.
-        Assert.Equal(new[] { "glob", "grep", "list", "read", "stat" },
+        Assert.Equal(new[] { "delete_memory", "glob", "grep", "list", "read", "recall_memory",
+                             "save_memory", "stat" },
                      body["tools"].AsArray().Select(tool => (string)tool["name"]));
         JsonNode prompt = Assert.Single(body["input"].AsArray());
         Assert.Equal("user", (string)prompt["role"]);
@@ -345,7 +346,8 @@ public class AgentLoopTests
         string instructions = (string)t.Server.Requests[0].Body["instructions"];
         Assert.Contains("# Project Context", instructions);
         Assert.Contains("no need to read it", instructions);
-        Assert.EndsWith("Always answer in French.", instructions);
+        // AGENTS.md comes in full, and the project memory part follows it.
+        Assert.Contains("Always answer in French.\n\n# Project Memory", instructions);
     }
 
     [Fact]
@@ -373,7 +375,7 @@ public class AgentLoopTests
 
         Agent agent = t.CreateAgent();
 
-        Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context" },
+        Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context", "Project Memory" },
                      agent.InstructionParts.Select(part => part.Name));
         Assert.Equal(agentsMd, agent.InstructionParts[2].Source);
         Assert.Equal(string.Join("\n\n", agent.InstructionParts.Select(part => part.Text)),
@@ -402,7 +404,7 @@ public class AgentLoopTests
             .Select(entry => entry.Summary.Substring(0, entry.Summary.IndexOf('.')))
             .ToArray();
         Assert.Equal(
-            new[] { "1", "1", "1", "1", "2", "3",
+            new[] { "1", "1", "1", "1", "1", "2", "3",
                     "4", "5", "5", "5", "5", "5", "6", "7", "8",
                     "4", "5", "5", "5", "5", "5", "7", "8-9", "9", "9" },
             steps);
