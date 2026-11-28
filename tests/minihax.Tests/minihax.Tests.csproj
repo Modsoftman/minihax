@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Integration tests for the agent loop in minihax.Agent. The window is not tested. -->
+  <!-- Integration tests for the agent loop in minihax.Agent. The window is not tested,
+       apart from EntryText below. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -11,6 +12,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\minihax.Agent\minihax.Agent.csproj" />
+  </ItemGroup>
+
+  <!-- The window's layout of the Selected entry box has no Windows code, so it is tested here. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\minihax.GUI\EntryText.cs" Link="EntryText.cs" />
   </ItemGroup>
 
   <ItemGroup>

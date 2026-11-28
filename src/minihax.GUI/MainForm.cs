@@ -323,6 +323,10 @@ class MainForm : Form
     // logDetails[i] is the full detail of logList.Items[i].
     readonly List<string> logDetails = new List<string>();
     int logWrapWidth;   // the width the log entries were last wrapped to
+    // What the Selected entry box shows before EntryText lays it out, and the width in
+    // characters it was laid out for, so a resize or zoom can lay it out again.
+    string entryText = "";
+    int entryColumns;
     bool rewrappingLog; // true while RewrapLog adds the entries again
     readonly StringBuilder transcriptHtml = new StringBuilder();
 
@@ -445,10 +449,22 @@ class MainForm : Form
         sendButton.Click += OnSend;
         logList.MeasureItem += OnMeasureLogEntry;
         logList.DrawItem += OnDrawLogEntry;
-        logList.Resize += (sender, e) => RewrapLog();
+        // A log hidden since the window opened has no window handle yet. When it is shown, the
+        // handle is made and the entries are added to it one by one, and the list box can be
+        // resized while that happens. Wrapping again then would empty the list under it, so
+        // the wrap waits until the list box is ready.
+        logList.Resize += (sender, e) => {
+            if(IsHandleCreated) {
+                BeginInvoke(new Action(RewrapLog));
+            } else {
+                RewrapLog(); // the window is still being built, so nothing is being added
+            }
+        };
         logList.SelectedIndexChanged += OnLogSelected;
         logList.MouseWheel += OnLogWheel;
         logDetail.MouseWheel += OnLogWheel;
+        logDetail.Resize += (sender, e) => ShowEntry(entryText, false);
+        logDetail.FontChanged += (sender, e) => ShowEntry(entryText, false);
         logMenuItem.CheckedChanged += (sender, e) => ShowLogColumn();
         entryMenuItem.CheckedChanged += (sender, e) => ShowLogColumn();
         usageMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
@@ -1490,7 +1506,7 @@ class MainForm : Form
         logList.Items.Clear();
         logDetails.Clear();
         logList.HorizontalExtent = 0;
-        logDetail.Text = "";
+        ShowEntry("");
     }
 
     // Shows the full detail of the log entry just selected.
@@ -1501,7 +1517,30 @@ class MainForm : Form
         }
         int i = logList.SelectedIndex;
         string detail = i < 0 ? "" : logDetails[i] ?? "(no more detail for this entry)";
-        logDetail.Text = detail.ReplaceLineEndings("\r\n"); // a TextBox needs Windows line endings
+        ShowEntry(detail);
+    }
+
+    // How many characters fit on a line of the Selected entry box. Its font is monospaced.
+    int EntryColumns()
+    {
+        double charWidth = TextRenderer.MeasureText(new string('0', 10), logDetail.Font,
+                                                    Size.Empty, LogTextFlags).Width / 10.0;
+        return (int)((logDetail.ClientSize.Width - 8) / charWidth);
+    }
+
+    // Shows text in the Selected entry box, laid out to read well at its width (EntryText.cs).
+    // The log file keeps the exact text. After a resize or zoom, again is false, and the text
+    // is laid out again only if the width in characters changed.
+    void ShowEntry(string text, bool again = true)
+    {
+        int columns = EntryColumns();
+        if(!again && columns == entryColumns) {
+            return;
+        }
+        entryText = text;
+        entryColumns = columns;
+        // A TextBox needs Windows line endings.
+        logDetail.Text = EntryText.Format(text, columns).ReplaceLineEndings("\r\n");
     }
 
     // The transcript page is loaded once, like the panels below, and changed with messages,
@@ -1900,8 +1939,7 @@ class MainForm : Form
         string about = $"Context item [{i}], as minihax keeps it and sends it in every " +
             "request's input." + (id == null ? "" :
             $" The server sent it with the id {id}, which step 7 removed.");
-        logDetail.Text = $"{about}\n\n{shownContext[i].ToJsonString(Readable)}"
-            .ReplaceLineEndings("\r\n");
+        ShowEntry($"{about}\n\n{shownContext[i].ToJsonString(Readable)}");
     }
 
     // The timeline page replaces its table with what it is sent. It scrolls to the newest
@@ -2020,7 +2058,7 @@ class MainForm : Form
             string cost = charge.Cost == null ? "unknown" : Money(charge.Cost.Value);
             text.Append($"  {charge.Category}: {tokens} tokens at {rate} per 1M = {cost}\n");
         }
-        logDetail.Text = text.ToString().ReplaceLineEndings("\r\n");
+        ShowEntry(text.ToString());
     }
 
     // Shows what the model receives on each request: the system prompt and tools, which the
