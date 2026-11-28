@@ -532,10 +532,17 @@ class MainForm : Form
     // column's full height.
     void ShowLogColumn()
     {
+        RememberColumnWidths();
+        ShowLogPanels();
+        SetColumnMinimums();
+        FitWindowToColumns();
+    }
+
+    void ShowLogPanels()
+    {
         entryMenuItem.Enabled = logMenuItem.Checked || contextMenuItem.Checked;
         conversationSplit.Panel2Collapsed = !LogColumnShown;
         ShowBoth(logSplit, logMenuItem.Checked, EntryShown);
-        SetColumnMinimums();
     }
 
     // Shows the context and the usage column as the View menu says. A SplitContainer cannot
@@ -543,11 +550,94 @@ class MainForm : Form
     // goes, from the split that holds it.
     void ShowSidePanels()
     {
+        RememberColumnWidths();
         bool context = contextMenuItem.Checked;
         bool usageColumn = usageMenuItem.Checked;
         sideSplit.Panel2Collapsed = !context && !usageColumn;
         ShowBoth(rightSplit, context, usageColumn);
-        ShowLogColumn(); // the selected entry depends on the context too
+        ShowLogPanels(); // the selected entry depends on the context too
+        SetColumnMinimums();
+        FitWindowToColumns();
+    }
+
+    // Which columns are shown: conversation, log, context and usage.
+    bool[] ColumnsShown() =>
+        new[] { true, LogColumnShown, contextMenuItem.Checked, usageMenuItem.Checked };
+
+    // The width of each column, kept while it is hidden so it comes back at that width, and
+    // which columns were shown when the widths were last read. A column never shown yet has
+    // width 0, and comes back at its minimum.
+    readonly int[] columnWidths = new int[4];
+    bool[] columnsWereShown = { true, true, true, true };
+
+    // Reads the widths of the columns that were shown, before a View change hides any.
+    void RememberColumnWidths()
+    {
+        if(!columnsPlaced) {
+            return;
+        }
+        int[] now = {
+            conversationSplit.Panel1.Width, conversationSplit.Panel2.Width,
+            rightSplit.Panel1.Width, rightSplit.Panel2.Width,
+        };
+        for(int i = 0; i < now.Length; i++) {
+            if(columnsWereShown[i]) {
+                columnWidths[i] = now[i];
+            }
+        }
+    }
+
+    // Set by OnLoad once the splitters have their first positions.
+    bool columnsPlaced;
+
+    // Hiding a column narrows the window by that column, and showing one widens it, so the
+    // other columns keep their widths. The left edge stays where it is and the right edge
+    // moves. A maximized window keeps its size, and the columns share the change. The window
+    // grows no wider than the screen; past that the conversation gives up the room.
+    void FitWindowToColumns()
+    {
+        bool[] shown = ColumnsShown();
+        if(!columnsPlaced || shown.SequenceEqual(columnsWereShown)) {
+            return;
+        }
+        columnsWereShown = shown;
+        if(WindowState != FormWindowState.Normal) {
+            return;
+        }
+        int[] min = ColumnMinimums();
+        int[] width = new int[4];
+        int columns = 0;
+        for(int i = 0; i < width.Length; i++) {
+            if(shown[i]) {
+                width[i] = Math.Max(columnWidths[i], min[i]);
+                columns += width[i];
+            }
+        }
+        int gap = sideSplit.SplitterWidth;
+        columns += (shown.Count(s => s) - 1) * gap;
+        Width = Math.Min(columns + Chrome, Screen.FromControl(this).WorkingArea.Width);
+
+        // Each split's right side gets its width back, and the conversation has the rest.
+        int right = shown[2] && shown[3] ? width[2] + gap + width[3]
+                  : shown[2] ? width[2]
+                  : shown[3] ? width[3]
+                  : 0;
+        if(right > 0) {
+            PlaceSplitter(sideSplit, sideSplit.Width - gap - right);
+        }
+        if(shown[2] && shown[3]) {
+            PlaceSplitter(rightSplit, width[2]);
+        }
+        if(shown[1]) {
+            PlaceSplitter(conversationSplit, conversationSplit.Width - gap - width[1]);
+        }
+    }
+
+    // Moves a splitter, kept within its panels' minimums.
+    static void PlaceSplitter(SplitContainer split, int distance)
+    {
+        int most = split.Width - split.SplitterWidth - split.Panel2MinSize;
+        split.SplitterDistance = Math.Max(split.Panel1MinSize, Math.Min(distance, most));
     }
 
     // Shows the panels of a split that are wanted. With neither wanted it changes nothing,
@@ -652,6 +742,7 @@ class MainForm : Form
             conversationSplit.Width - gap - conversationSplit.Panel2MinSize;
         rightSplit.SplitterDistance = rightSplit.Panel1MinSize;
         logSplit.SplitterDistance = logSplit.Height / 2;
+        columnsPlaced = true;
         // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
         // of padding above and below, 33 CSS pixels. It is set here, before the window first
         // appears, so that nothing jumps when the page loads. WebView2 scales a page by the
