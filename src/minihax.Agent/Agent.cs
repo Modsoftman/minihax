@@ -360,9 +360,14 @@ public class Agent
             var stats = new RequestStats(
                 Usage.FromResponse(response), seconds,
                 output.Count(item => (string)item["type"] == "function_call"));
-            Stats.Add(stats, Settings.Model); // which also prices it (Cost.cs)
+            long? written = Stats.Add(stats, Settings.Model); // which also prices it (Cost.cs)
             log($"5. Usage: {RequestStats.Describe(new[] { stats })}",
                 response["usage"]?.ToJsonString(Readable));
+            if(written != null) {
+                log($"5. Cache writes inferred: request {Stats.Conversation.Count - 1} wrote " +
+                    $"at least {written:N0} tokens, which this request read back; the API " +
+                    "reported 0", null);
+            }
 
             var toolResults = new List<JsonObject>();
             foreach(JsonNode outputItem in output) {

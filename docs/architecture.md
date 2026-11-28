@@ -152,6 +152,8 @@ Step 5 logs, in order:
   response's `reasoning` object. They can differ: asked for `summary: auto`, the endpoint
   reports `detailed`, and with effort left out it reports the effort it chose;
 - the request's token usage (see "Token usage" below);
+- if this request read back cache writes the previous one reported as 0, how many it inferred
+  (see "Inferred cache writes");
 - each output item. A reasoning item's entry gives the length of its summary and of its
   encrypted content.
 
@@ -286,6 +288,30 @@ to them. The log's "uncached input" is everything not read from the cache, cache
 count the API did not report is null, shown as `n/a`, and anything calculated from it is null
 too. Missing counts are never treated as 0.
 
+### Inferred cache writes
+
+The Codex endpoint reports `cache_write_tokens` as 0 even when it has cached a prefix: in a
+real three-request conversation, request 3 read 19,072 cached tokens while every request
+reported writing none. So `UsageTotals.Add` infers the writes from the reads. Whatever a request
+reads from the cache beyond what the request before it read, the earlier request wrote:
+
+```
+written(N) = cached(N+1) − cached(N), at most uncached(N)
+```
+
+It replaces only a reported 0, never a reported count or a missing one, and marks the
+`Usage` with `CacheWriteInferred`. The earlier request is then priced again, at the rates it was
+first priced at, and `Add` returns the count so step 5 can log it:
+
+```
+5. Cache writes inferred: request 2 wrote at least 19,072 tokens, which this request read back; the API reported 0
+```
+
+The figure is a lower bound: a write that nothing reads back, because it expired or the next
+request went to another server, is not seen. It is also one request late, so the latest
+request keeps the API's 0 until the next one arrives. `Describe` adds `inferred cache writes
+19,072` to minihax's half of the line when any request has one.
+
 `RequestStats` adds what minihax measured itself: the seconds from sending the request to the
 last byte, and the number of tool calls the response asked for. The agent keeps one per
 request in `agent.Stats`, a `UsageTotals`: `Ask` calls `StartTurn` and then `Add` for each
@@ -331,7 +357,9 @@ the log explains.
 
 `agent.Stats.Add` calls `InvocationCost.Of` as each request completes, with the usage the API
 reported and the price of the model that was asked for. The result is kept with the request.
-Reloading prices therefore changes only later requests, and `/clear` forgets all of it.
+Reloading prices therefore changes only later requests, and `/clear` forgets all of it. The one
+exception is an inferred cache write (see "Inferred cache writes"), which prices the earlier
+request again at its own rates.
 
 | Charge | Tokens | Rate |
 |---|---|---|
@@ -521,7 +549,8 @@ tool calls. Each request's figures are in the request timeline below it.
 
 A figure that leaves something out is never shown as complete: the total reads `at least $…` or
 `unknown`, a warning says how many requests are not fully priced, partial cells end in `*`, and
-the savings and share say how many requests they cover.
+the savings and share say how many requests they cover. The cache writes row is labeled
+**Cache writes (est.)**, since its counts are inferred (see "Inferred cache writes").
 
 The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page
 before the window appears, so nothing jumps. After that the page reports its height whenever

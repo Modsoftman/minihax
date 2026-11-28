@@ -204,6 +204,106 @@ public class CostTests
         Assert.Equal(4000, usage.CacheWrite12h);
     }
 
+    static UsageTotals TotalsWith(string prices)
+    {
+        var totals = new UsageTotals();
+        totals.Prices.FilePath = Setup.WriteFile("prices.json", prices);
+        Assert.True(totals.Prices.Reload());
+        return totals;
+    }
+
+    static RequestStats Request(long input, long cached, long? written = 0)
+    {
+        return new RequestStats(new Usage(input, cached, 10, 0, input + 10, CacheWrite: written),
+                                1, 0);
+    }
+
+    // The counts of a real conversation with the Codex endpoint, which reports every write as
+    // 0: request 3 read 19,072 tokens, so request 2 wrote them. Request 1 wrote nothing that
+    // was read back, and request 3's writes are not known yet.
+    [Fact]
+    public void ReportedZeroWrites_AreInferredFromLaterReads()
+    {
+        UsageTotals totals = TotalsWith(Prices);
+
+        Assert.Null(totals.Add(Request(1054, 0), "gpt-6-luna"));
+        Assert.Null(totals.Add(Request(19154, 0), "gpt-6-luna"));
+        Assert.Equal(19072, totals.Add(Request(21322, 19072), "gpt-6-luna"));
+
+        Usage[] usage = totals.Conversation.Select(r => r.Usage).ToArray();
+        Assert.Equal(new long?[] { 0, 19072, 0 }, usage.Select(u => u.CacheWrite));
+        Assert.Equal(new[] { false, true, false }, usage.Select(u => u.CacheWriteInferred));
+        // Request 2 is priced again: 82 ordinary tokens and 19,072 written, on the long tier.
+        InvocationCost second = totals.Conversation[1].Cost;
+        Assert.Equal(82 * 20m / 1_000_000, CostOf(second, TokenCategory.OrdinaryInput));
+        Assert.Equal(19072 * 25m / 1_000_000, CostOf(second, TokenCategory.CacheWrite));
+        Assert.Equal(-19072 * 5m / 1_000_000, second.CacheSavings);
+        Assert.Contains("inferred cache writes 19,072 · ",
+                        RequestStats.Describe(totals.Conversation));
+    }
+
+    // Only a reported 0 is replaced, once, and by no more than the request did not read.
+    [Fact]
+    public void InferredWrites_AreOnlyForAReportedZero_AndAtMostTheUncachedInput()
+    {
+        UsageTotals reported = TotalsWith(Prices);
+        reported.Add(Request(2000, 0, written: 1500), "gpt-6-luna");
+        reported.Add(Request(2500, 1800), "gpt-6-luna");
+        UsageTotals unknown = TotalsWith(Prices);
+        unknown.Add(Request(2000, 0, written: null), "gpt-6-luna");
+        unknown.Add(Request(2500, 1800), "gpt-6-luna");
+        UsageTotals capped = TotalsWith(Prices);
+        capped.Add(Request(2000, 1000), "gpt-6-luna");
+        long? written = capped.Add(Request(5000, 4000), "gpt-6-luna");
+        UsageTotals expired = TotalsWith(Prices);
+        expired.Add(Request(2000, 1000), "gpt-6-luna");
+        expired.Add(Request(2500, 0), "gpt-6-luna");
+
+        Assert.Equal(1500, reported.Conversation[0].Usage.CacheWrite);
+        Assert.Null(unknown.Conversation[0].Usage.CacheWrite);
+        Assert.Equal(1000, written); // read 3,000 more, but only 1,000 was not cached already
+        Assert.Equal(0, expired.Conversation[0].Usage.CacheWrite);
+        Assert.False(expired.Conversation[0].Usage.CacheWriteInferred);
+    }
+
+    // An inferred write is priced at the rates its request was priced at, not reloaded ones.
+    [Fact]
+    public void InferredWrites_KeepTheirRequestsPrice()
+    {
+        UsageTotals totals = TotalsWith(Prices);
+        totals.Add(Request(500, 0), "gpt-6-luna");
+        File.WriteAllText(totals.Prices.FilePath, Prices.Replace("\"cacheWrite30m\": 12.5",
+                                                                 "\"cacheWrite30m\": 99"));
+        Assert.True(totals.Prices.Reload());
+
+        totals.Add(Request(600, 400), "gpt-6-luna");
+
+        Assert.Equal(400 * 12.5m / 1_000_000,
+                     CostOf(totals.Conversation[0].Cost, TokenCategory.CacheWrite));
+    }
+
+    // Through the loop, the request that shows an earlier write logs it.
+    [Fact]
+    public void Loop_LogsAnInferredWrite()
+    {
+        using var t = new TestSetup();
+        string notes = t.WriteFile("notes.txt", "text");
+        JsonObject first = Sse.Usage(1500, 0, 10, 0);
+        first["input_tokens_details"]["cache_write_tokens"] = 0;
+        JsonObject second = Sse.Usage(1700, 1408, 10, 0);
+        second["input_tokens_details"]["cache_write_tokens"] = 0;
+        t.Server.ReplyWith(new JsonObject { ["usage"] = first }, Sse.Read("call_1", notes))
+                .ReplyWith(new JsonObject { ["usage"] = second }, Sse.Message("Done."));
+        Agent agent = t.CreateAgent();
+
+        agent.Ask("Read it");
+
+        Assert.Contains(t.Log, entry => entry.Summary ==
+            "5. Cache writes inferred: request 1 wrote at least 1,408 tokens, which this " +
+            "request read back; the API reported 0");
+        Assert.True(agent.Stats.Conversation[0].Usage.CacheWriteInferred);
+    }
+
     // Through the loop: every request is priced and kept, over turns. New prices apply only to
     // later requests, a file that cannot be read changes nothing, and Clear starts again.
     [Fact]

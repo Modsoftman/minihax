@@ -1098,7 +1098,8 @@ class MainForm : Form
         var kinds = new[] {
             (TokenCategory.OrdinaryInput, "Ordinary input", "ordinary"),
             (TokenCategory.CachedInput, "Cached input", "cached"),
-            (TokenCategory.CacheWrite, "Cache writes", "written"),
+            // Estimated: the endpoint reports 0, so Usage.cs infers them from later reads.
+            (TokenCategory.CacheWrite, "Cache writes (est.)", "written"),
             (TokenCategory.NonReasoningOutput, "Non-reasoning output", "other"),
             (TokenCategory.ReasoningOutput, "Reasoning output", "reasoning"),
             (TokenCategory.UnsplitOutput, "Output, split not reported", "unsplit"),
@@ -1260,7 +1261,7 @@ class MainForm : Form
     static readonly (string Heading, string Name, Func<Usage, long?> Count)[] TimelineColumns = {
         ("Input", "Ordinary input", u => u.Input - u.Cached - u.CacheWrite),
         ("Cached", "Cached input", u => u.Cached),
-        ("Written", "Cache writes", u => u.CacheWrite),
+        ("Written", "Cache writes (est.)", u => u.CacheWrite),
         ("Output", "Non-reasoning output", u => u.NonReasoning),
         ("Reasoning", "Reasoning output", u => u.Reasoning),
     };

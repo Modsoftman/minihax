@@ -19,14 +19,26 @@
 //
 // A count the API did not report is null, never 0: "n/a" in the log, and left out of a sum.
 // What the tokens cost is worked out in Cost.cs.
+//
+// The Codex endpoint reports cache_write_tokens as 0 even when it has cached a prefix, so
+// UsageTotals infers the writes from the reads. Whatever a request reads from the cache beyond
+// what the request before it read was written by that earlier request:
+//
+//   written(N) = cached(N+1) - cached(N)
+//
+// It is a lower bound, since a write nothing reads back is not seen, and it is known one
+// request late, so the latest request keeps the 0 the API reported until the next one arrives.
 
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 
 // One request's token counts, as the API reported them. Any of them may be null.
+// CacheWriteInferred is true once UsageTotals has replaced a reported 0 cache write with what a
+// later request read back; CacheWrite is then minihax's figure, not the API's.
 public record Usage(long? Input, long? Cached, long? Output, long? Reasoning, long? Total,
-                    long? CacheWrite = null, long? CacheWrite12h = null)
+                    long? CacheWrite = null, long? CacheWrite12h = null,
+                    bool CacheWriteInferred = false)
 {
     // Calculated by minihax, not reported. Null if either count they come from is missing.
     public long? Uncached => Input - Cached;
@@ -78,9 +90,19 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
             $"total {Sum(requests, r => r.Usage.Total)} | " +
             $"minihax: uncached input {Sum(requests, r => r.Usage.Uncached)} · " +
             $"non-reasoning output {Sum(requests, r => r.Usage.NonReasoning)} · " +
+            InferredWrites(requests) +
             $"{requests.Sum(request => request.Seconds):0.0} s · " +
             $"{toolCalls} tool call{(toolCalls == 1 ? "" : "s")}";
         return requests.Count == 1 ? described : $"{requests.Count} requests · {described}";
+    }
+
+    // "inferred cache writes 19,072 · ", or nothing if no request has an inferred write.
+    static string InferredWrites(IReadOnlyList<RequestStats> requests)
+    {
+        List<RequestStats> inferred =
+            requests.Where(request => request.Usage.CacheWriteInferred).ToList();
+        return inferred.Count == 0 ? ""
+            : $"inferred cache writes {inferred.Sum(r => r.Usage.CacheWrite.Value):N0} · ";
     }
 
     // The total tokens of these requests, for a status bar: "6,541", or "n/a".
@@ -108,11 +130,13 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
 
 // The requests of one conversation, and where the current turn's requests begin. The agent
 // adds one RequestStats per request and starts a new turn with each prompt; Clear forgets them.
-// Each request is priced as it is added, and keeps that cost: reloading the price list changes
-// only what later requests cost.
+// Each request is priced as it is added, and keeps that price: reloading the price list changes
+// only what later requests cost. The one change to an earlier request is an inferred cache
+// write (see the top of this file), and it is priced at the rates the request was priced at.
 public class UsageTotals
 {
     List<RequestStats> requests = new List<RequestStats>();
+    List<ModelPrice> pricedAt = new List<ModelPrice>(); // pricedAt[i] priced requests[i]
     int turnStart;
     int turns; // how many turns have started, so the current turn's number
 
@@ -128,15 +152,44 @@ public class UsageTotals
         turns++;
     }
 
-    public void Add(RequestStats request, string model)
+    // Prices and keeps a request. Returns the cache write this request showed the previous
+    // request made, or null if it inferred none.
+    public long? Add(RequestStats request, string model)
     {
-        InvocationCost cost = InvocationCost.Of(request.Usage, Prices.Find(model));
-        requests.Add(request with { Cost = cost, Turn = turns });
+        long? inferred = InferCacheWrite(request.Usage);
+        ModelPrice price = Prices.Find(model);
+        requests.Add(request with { Cost = InvocationCost.Of(request.Usage, price), Turn = turns });
+        pricedAt.Add(price);
+        return inferred;
+    }
+
+    // If the previous request reported writing nothing to the cache, but this one reads more
+    // from it than that one did, the difference is what the previous one wrote. It cannot have
+    // written more than it did not read itself.
+    long? InferCacheWrite(Usage next)
+    {
+        if(requests.Count == 0) {
+            return null;
+        }
+        RequestStats previous = requests[^1];
+        Usage usage = previous.Usage;
+        long? written = next.Cached - usage.Cached;
+        if(usage.CacheWrite != 0 || usage.CacheWriteInferred || usage.Uncached == null ||
+           !(written > 0)) {
+            return null;
+        }
+        written = System.Math.Min(written.Value, usage.Uncached.Value);
+        Usage inferred = usage with { CacheWrite = written, CacheWriteInferred = true };
+        requests[^1] = previous with {
+            Usage = inferred, Cost = InvocationCost.Of(inferred, pricedAt[^1]),
+        };
+        return written;
     }
 
     public void Clear()
     {
         requests = new List<RequestStats>();
+        pricedAt = new List<ModelPrice>();
         turnStart = 0;
         turns = 0;
     }
