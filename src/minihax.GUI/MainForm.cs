@@ -192,15 +192,18 @@ class MainForm : Form
     // API, not charges.
     const string CostName = "Equivalent API Cost";
 
-    // The narrowest each column may be, chosen so that a real conversation's figures fit with
-    // little wrapping and no sideways scrolling. The pages' widths are in CSS pixels, which
-    // WebView2 enlarges (see PageScale); the usage column's is the timeline's, the wider of
-    // its two tables. The log's is in characters: most of its summaries fit on one line. The
-    // conversation takes any width left over.
-    const int ConversationMinWidth = 380;
-    const int ContextMinWidth = 300;
-    const int UsageMinWidth = 400;
-    const int LogMinChars = 52;
+    // The width each column opens at, chosen so that a real conversation's figures fit with
+    // little wrapping and no sideways scrolling. The pages' widths are in CSS pixels at zoom 1,
+    // which WebView2 enlarges (see PageScale); the usage column's is the timeline's, the wider
+    // of its two tables. The log's is in characters: most of its summaries fit on one line.
+    // The conversation takes any width left over.
+    const int ConversationPreferredWidth = 380;
+    const int ContextPreferredWidth = 300;
+    const int UsagePreferredWidth = 400;
+    const int LogPreferredChars = 52;
+    // The narrowest a splitter may drag any column, in pixels at 100% scale, so a column is
+    // never lost and can always be dragged wider again.
+    const int ColumnMinWidth = 80;
     const int BodyMargin = 10; // the backdrop showing left and right of the columns
 
     // The log's and the Selected entry box's font size, in points, before any zoom. Ctrl+wheel
@@ -233,6 +236,7 @@ class MainForm : Form
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.K,
     };
+    readonly ToolStripMenuItem resetViewItem = new ToolStripMenuItem("&Reset");
     readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
         ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
     };
@@ -304,7 +308,7 @@ class MainForm : Form
     // the selected entry) on the right of the conversation. rightSplit puts the context on the left of the usage
     // column (usageSplit: usage above the timeline). Hiding a column or a panel collapses its
     // side of a split.
-    readonly SplitContainer sideSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
+    readonly PreviewSplitContainer sideSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
     readonly SplitContainer rightSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
     readonly SplitContainer usageSplit = new PreviewSplitContainer {
         Dock = DockStyle.Fill,
@@ -387,15 +391,16 @@ class MainForm : Form
             split.SplitterWidth = 8;
         }
 
-        // The menu: File > Exit, and View with a check box for each part that can be hidden
-        // and an item that clears the log.
+        // The menu: File > Exit, and View with a check box for each part that can be hidden,
+        // an item that resets zoom and column widths, and one that clears the log.
         var exitItem = new ToolStripMenuItem("E&xit") { ShortcutKeyDisplayString = "Alt+F4" };
         exitItem.Click += (sender, e) => Close();
         menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
         menu.Items.Add(new ToolStripMenuItem("&View", null,
             logMenuItem, entryMenuItem, contextMenuItem, usageMenuItem,
             new ToolStripSeparator(),
-            clearLogItem));
+            resetViewItem, clearLogItem));
+        resetViewItem.Click += (sender, e) => ResetView();
         clearLogItem.Click += (sender, e) => ClearLog();
         // A placeholder in each list, so it shows its arrow before it is first opened.
         foreach(ToolStripMenuItem list in new[] { selectModelItem, effortItem, summaryItem }) {
@@ -444,15 +449,22 @@ class MainForm : Form
         usageMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         contextMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         DpiChanged += (sender, e) => SetColumnMinimums();
+        sideSplit.DragLimits = SideSplitLimits;
+        sideSplit.Drop = DropSideSplit;
         Load += OnLoad;
 
-        // Wide enough for every column at its narrowest, and at least 1600 pixels at 100%
+        // Wide enough for every column at its preferred width, and at least 1600 pixels at 100%
         // scale, but no more than nine tenths of the screen.
         Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int needed = ColumnMinimums().Sum() + 3 * sideSplit.SplitterWidth + Chrome;
-        Size = new Size(Math.Min(screen.Width * 9 / 10, Math.Max(needed, 1600 * DeviceDpi / 96)),
+        int needed = PreferredColumnWidths().Sum() + 3 * sideSplit.SplitterWidth;
+        Size = new Size(StartWidth(needed, screen),
                         Math.Min(screen.Height * 9 / 10, 950 * DeviceDpi / 96));
     }
+
+    // The window's width for columns this wide in all: wide enough for them, and at least 1600
+    // pixels at 100% scale, but no more than nine tenths of the screen.
+    int StartWidth(int columns, Rectangle screen) =>
+        Math.Min(screen.Width * 9 / 10, Math.Max(columns + Chrome, 1600 * DeviceDpi / 96));
 
     // How much WebView2 enlarges a page: by the display's scale, and also by the Windows
     // "Text size" setting, which WinForms leaves out.
@@ -469,22 +481,22 @@ class MainForm : Form
     // The window's width that is not columns or splitters: its frame and the margins.
     int Chrome => Width - ClientSize.Width + 2 * BodyMargin;
 
-    // The narrowest each column may be on this display, in pixels: conversation, log, context
+    // The width each column opens at on this display, in pixels: conversation, log, context
     // and usage, each with its card's border. If nine tenths of the screen cannot hold them
     // all, they shrink in proportion.
-    int[] ColumnMinimums()
+    int[] PreferredColumnWidths()
     {
         const int border = 2;
         double page = PageScale;
         int[] widths = {
-            (int)(ConversationMinWidth * page) + border,
+            (int)(ConversationPreferredWidth * page) + border,
             // Measured in the log's unzoomed font, so zooming the log does not widen the
             // window. See LogIndent and LogLineWidth.
             8 + MeasureLogText("00:00:00  ", BaseLogFont) +
-                MeasureLogText(new string('0', LogMinChars), BaseLogFont) + 8 +
+                MeasureLogText(new string('0', LogPreferredChars), BaseLogFont) + 8 +
                 SystemInformation.VerticalScrollBarWidth + border,
-            (int)(ContextMinWidth * page) + border,
-            (int)(UsageMinWidth * page) + border,
+            (int)(ContextPreferredWidth * page) + border,
+            (int)(UsagePreferredWidth * page) + border,
         };
         int room = Screen.FromControl(this).WorkingArea.Width * 9 / 10
                    - 3 * sideSplit.SplitterWidth - Chrome;
@@ -493,6 +505,14 @@ class MainForm : Form
             widths = widths.Select(width => width * room / total).ToArray();
         }
         return widths;
+    }
+
+    // The narrowest a splitter may drag each column on this display, in pixels. The same for
+    // every column, and well below its preferred width.
+    int[] ColumnMinimums()
+    {
+        int min = ColumnMinWidth * DeviceDpi / 96;
+        return new[] { min, min, min, min };
     }
 
     // Gives each split the minimum widths of the columns it holds, and the window the sum of
@@ -566,7 +586,7 @@ class MainForm : Form
 
     // The width of each column, kept while it is hidden so it comes back at that width, and
     // which columns were shown when the widths were last read. A column never shown yet has
-    // width 0, and comes back at its minimum.
+    // width 0, and comes back at its preferred width.
     readonly int[] columnWidths = new int[4];
     bool[] columnsWereShown = { true, true, true, true };
 
@@ -605,19 +625,25 @@ class MainForm : Form
             return;
         }
         int[] min = ColumnMinimums();
+        int[] preferred = PreferredColumnWidths();
         int[] width = new int[4];
         int columns = 0;
         for(int i = 0; i < width.Length; i++) {
             if(shown[i]) {
-                width[i] = Math.Max(columnWidths[i], min[i]);
+                width[i] = columnWidths[i] > 0 ? Math.Max(columnWidths[i], min[i]) : preferred[i];
                 columns += width[i];
             }
         }
-        int gap = sideSplit.SplitterWidth;
-        columns += (shown.Count(s => s) - 1) * gap;
+        columns += (shown.Count(s => s) - 1) * sideSplit.SplitterWidth;
         Width = Math.Min(columns + Chrome, Screen.FromControl(this).WorkingArea.Width);
+        PlaceColumns(width, shown);
+    }
 
-        // Each split's right side gets its width back, and the conversation has the rest.
+    // Puts the splitters so each column shown on the right of a split has its width, and the
+    // conversation has the rest.
+    void PlaceColumns(int[] width, bool[] shown)
+    {
+        int gap = sideSplit.SplitterWidth;
         int right = shown[2] && shown[3] ? width[2] + gap + width[3]
                   : shown[2] ? width[2]
                   : shown[3] ? width[3]
@@ -631,6 +657,63 @@ class MainForm : Form
         if(shown[1]) {
             PlaceSplitter(conversationSplit, conversationSplit.Width - gap - width[1]);
         }
+    }
+
+    // The splitter between the left and right columns moves only the two columns beside it: the
+    // log (or the conversation, with the log hidden) and the context (or the usage column). The
+    // columns further out keep their widths, so it stops where a column beside it reaches its
+    // minimum.
+    (int Least, int Most) SideSplitLimits()
+    {
+        int gap = sideSplit.SplitterWidth;
+        int least = LogColumnShown
+            ? conversationSplit.SplitterDistance + gap + conversationSplit.Panel2MinSize
+            : sideSplit.Panel1MinSize;
+        int right = contextMenuItem.Checked && usageMenuItem.Checked
+            ? rightSplit.Panel1MinSize + gap + rightSplit.Panel2.Width
+            : sideSplit.Panel2MinSize;
+        return (least, sideSplit.Width - gap - right);
+    }
+
+    void DropSideSplit(int distance)
+    {
+        int conversation = conversationSplit.SplitterDistance;
+        int usage = rightSplit.Panel2.Width;
+        sideSplit.SplitterDistance = distance;
+        if(LogColumnShown) {
+            PlaceSplitter(conversationSplit, conversation);
+        }
+        if(contextMenuItem.Checked && usageMenuItem.Checked) {
+            PlaceSplitter(rightSplit, rightSplit.Width - rightSplit.SplitterWidth - usage);
+        }
+    }
+
+    // View > Reset: puts every panel's zoom back to 1 and every column, shown or hidden, back
+    // to its preferred width, without showing or hiding any. The window takes the width it
+    // starts at for the columns shown, and the conversation has whatever is left over. A
+    // maximized window keeps its size.
+    void ResetView()
+    {
+        foreach(WebView2 view in new[] { transcript, usageView, contextView, timelineView }) {
+            view.ZoomFactor = 1;
+        }
+        logDetail.Font = new Font(BaseLogFont.FontFamily, LogFontSize);
+        if(logList.Font.Size != LogFontSize) {
+            logList.Font = new Font(BaseLogFont.FontFamily, LogFontSize);
+            logWrapWidth = 0; // RewrapLog only wraps again when it sees a change
+            RewrapLog();
+        }
+
+        int[] preferred = PreferredColumnWidths();
+        preferred.CopyTo(columnWidths, 0);
+        bool[] shown = ColumnsShown();
+        columnsWereShown = shown;
+        if(WindowState == FormWindowState.Normal) {
+            int columns = Enumerable.Range(0, 4).Where(i => shown[i]).Sum(i => preferred[i])
+                          + (shown.Count(c => c) - 1) * sideSplit.SplitterWidth;
+            Width = StartWidth(columns, Screen.FromControl(this).WorkingArea);
+        }
+        PlaceColumns(preferred, shown);
     }
 
     // Moves a splitter, kept within its panels' minimums.
@@ -733,14 +816,10 @@ class MainForm : Form
     // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)
     {
-        // The log, context and usage columns start at their narrowest, and the conversation
-        // has the rest.
+        // The log, context and usage columns start at their preferred widths, and the
+        // conversation has the rest.
         SetColumnMinimums();
-        int gap = sideSplit.SplitterWidth;
-        sideSplit.SplitterDistance = sideSplit.Width - gap - sideSplit.Panel2MinSize;
-        conversationSplit.SplitterDistance =
-            conversationSplit.Width - gap - conversationSplit.Panel2MinSize;
-        rightSplit.SplitterDistance = rightSplit.Panel1MinSize;
+        PlaceColumns(PreferredColumnWidths(), ColumnsShown());
         logSplit.SplitterDistance = logSplit.Height / 2;
         columnsPlaced = true;
         // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
@@ -1974,6 +2053,11 @@ class MainForm : Form
         int target;     // where the splitter goes if the mouse is let go now
         readonly PreviewBar bar = new PreviewBar();
 
+        // Where the splitter may be dragged, and what letting it go does. By default the
+        // limits are this split's panels' minimums, and letting go just moves the splitter.
+        public Func<(int Least, int Most)> DragLimits;
+        public Action<int> Drop;
+
         public PreviewSplitContainer()
         {
             SetStyle(ControlStyles.Selectable, false);
@@ -2002,8 +2086,9 @@ class MainForm : Form
                 return;
             }
             int length = Orientation == Orientation.Vertical ? Width : Height;
-            target = Math.Clamp(Along(e) - grip, Panel1MinSize,
-                                length - Panel2MinSize - SplitterWidth);
+            (int least, int most) = DragLimits?.Invoke()
+                                    ?? (Panel1MinSize, length - Panel2MinSize - SplitterWidth);
+            target = Math.Clamp(Along(e) - grip, least, Math.Max(least, most));
             Rectangle where = Orientation == Orientation.Vertical
                 ? new Rectangle(target, 0, SplitterWidth, Height)
                 : new Rectangle(0, target, Width, SplitterWidth);
@@ -2022,7 +2107,11 @@ class MainForm : Form
             }
             int distance = target;
             Capture = false; // ends the drag, in OnMouseCaptureChanged
-            SplitterDistance = distance;
+            if(Drop != null) {
+                Drop(distance);
+            } else {
+                SplitterDistance = distance;
+            }
         }
 
         // The drag ends whenever the mouse is released to another window. If that happens
