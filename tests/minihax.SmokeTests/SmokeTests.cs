@@ -174,7 +174,7 @@ public class SmokeTests
             // A reasoning item shows its readable summary apart from its encrypted content.
             Assert.NotNull(PageText(window, "context", "Deciding how to greet."));
             Assert.NotNull(PageText(window, "context", "Encrypted reasoning:"));
-            Assert.NotNull(LogEntry(window, "5. Usage: API: input 900"));
+            Assert.NotNull(LogEntry(window, "5. Usage: this request"));
             // The usage panel tabulates the same figures, and has a View menu item of its own.
             WaitFor("the usage table", () => PageText(window, "usage", "Reasoning output"));
             Assert.NotNull(PageText(window, "usage", "Equivalent API Cost"));

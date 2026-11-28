@@ -129,8 +129,18 @@ subtracts to get the other parts, uncached input and non-reasoning output, and l
 its own figures:
 
 ```
-5. Usage: API: input 847 (cached 0) · output 40 (reasoning 32) · total 887 | minihax: uncached input 847 · non-reasoning output 8 · 3.4 s · 0 tool calls
+5. Usage: this request
+    API input: 847 (cached 0)
+    API output: 40 (reasoning 32)
+    API total: 887
+    minihax uncached input: 847
+    minihax non-reasoning output: 8
+    Time: 3.4 s
+    Tool calls: 0
 ```
+
+The log line names only what the figures are for; select it to see them in **Selected
+entry**, followed by the usage object as the API sent it.
 
 Here the model wrote 40 tokens, but 32 of them were reasoning you never see. Only 8 were the
 answer.
@@ -168,7 +178,8 @@ The aim is to change one thing at a time and compare what the log reports.
 
 1. Open minihax in a folder whose code you know, so you can judge the answers.
 2. Choose the model, effort and summary in the **Model** menu. The status bar shows them.
-3. Ask your question. When the answer comes, note the `9. This turn` line in the internal log,
+3. Ask your question. When the answer comes, select the `9. Usage: this turn` entry in the internal log to see its figures in
+   **Selected entry**,
    and look at the reasoning items in the context panel.
 4. Type `/clear`, change one setting, and ask the same question again.
 
@@ -185,7 +196,7 @@ foreach($effort in 'low', 'medium', 'high') { 'Which file runs the agent loop, a
 ```
 
 ```powershell
-Select-String -Path minihax.log -Pattern '4\. Request 1:|9\. This turn'
+Select-String -Path minihax.log -Pattern '4\. Request 1:|9\. Usage: this turn' -Context 0,7
 ```
 
 `--model`, `--summary` and `--list-models` work the same way.

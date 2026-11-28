@@ -361,8 +361,11 @@ public class Agent
                 Usage.FromResponse(response), seconds,
                 output.Count(item => (string)item["type"] == "function_call"));
             long? written = Stats.Add(stats, Settings.Model); // which also prices it (Cost.cs)
-            log($"5. Usage: {RequestStats.Describe(new[] { stats })}",
-                response["usage"]?.ToJsonString(Readable));
+            // The log line says only what the figures are for; its detail has them, one to a
+            // line, then the usage object as the API sent it.
+            log("5. Usage: this request",
+                RequestStats.DescribeLines(new[] { stats }) + "\n\nAs the API sent it:\n" +
+                (response["usage"]?.ToJsonString(Readable) ?? "none"));
             if(written != null) {
                 log($"5. Cache writes inferred: request {Stats.Conversation.Count - 1} wrote " +
                     $"at least {written:N0} tokens, which this request read back; the API " +
@@ -427,8 +430,8 @@ public class Agent
             }
             log($"8-9. No tool calls, so this is the final answer ({answer.Length:N0} chars)",
                 answer.ToString());
-            log($"9. This turn: {RequestStats.Describe(Stats.Turn)}", null);
-            log($"9. This conversation: {RequestStats.Describe(Stats.Conversation)}", null);
+            log("9. Usage: this turn", RequestStats.DescribeLines(Stats.Turn));
+            log("9. Usage: this conversation", RequestStats.DescribeLines(Stats.Conversation));
             return answer.ToString();
         }
 

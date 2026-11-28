@@ -89,16 +89,17 @@ public class UsageTests
 
         agent.Ask("Read it");
 
-        string[] usage = t.Log.Where(entry => entry.Summary.StartsWith("5. Usage"))
-                              .Select(entry => entry.Summary).ToArray();
+        // The log line names the usage; its detail has the figures, one to a line.
+        string[] usage = t.Log.Where(entry => entry.Summary == "5. Usage: this request")
+                              .Select(entry => entry.Detail).ToArray();
         Assert.Equal(2, usage.Length);
-        Assert.StartsWith("5. Usage: API: input 1,000 (cached 0) · output 50 (reasoning 30) · " +
-                          "total 1,050 | minihax: uncached input 1,000 · non-reasoning output 20",
-                          usage[0]);
-        Assert.EndsWith("1 tool call", usage[0]);
-        Assert.Contains(t.Log, entry => entry.Summary.StartsWith(
-            "9. This turn: 2 requests · API: input 2,200 (cached 1,000) · output 70 " +
-            "(reasoning 30) · total 2,270"));
+        Assert.StartsWith("API input: 1,000 (cached 0)\nAPI output: 50 (reasoning 30)\n" +
+                          "API total: 1,050\nminihax uncached input: 1,000\n" +
+                          "minihax non-reasoning output: 20\n", usage[0]);
+        Assert.Contains("Tool calls: 1\n\nAs the API sent it:", usage[0]);
+        Assert.StartsWith("Requests: 2\nAPI input: 2,200 (cached 1,000)\n" +
+                          "API output: 70 (reasoning 30)\nAPI total: 2,270\n",
+                          t.Log.Single(entry => entry.Summary == "9. Usage: this turn").Detail);
         Assert.Equal("2,270", RequestStats.TotalTokens(agent.Stats.Turn));
 
         agent.Ask("Again");

@@ -175,7 +175,8 @@ results. `MaxRequests` (20) stops a model that never stops calling tools.
 
 **9. Return.** A response with no tool calls is the final answer. `Ask()` joins the
 `output_text` parts of its `message` items and returns them as Markdown. It logs the token
-totals for this turn and for the whole conversation.
+totals for this turn and for the whole conversation (`9. Usage: this turn` and `9. Usage: this
+conversation`, with the figures in the entry's detail).
 
 ### What the context looks like
 
@@ -324,6 +325,11 @@ API's figures and minihax's apart:
 API: input 6,378 (cached 4,096) · output 163 (reasoning 100) · total 6,541 |
 minihax: uncached input 2,282 · non-reasoning output 63 · 1.8 s · 1 tool call
 ```
+
+The request timeline uses that line. The log uses `RequestStats.DescribeLines`, the same
+figures one to a line, as the detail of a short entry that says only what they are for:
+`5. Usage: this request`, `9. Usage: this turn` and `9. Usage: this conversation`. Step 5's
+entry adds the `usage` object as the API sent it.
 
 A sum over several requests counts only the requests that reported a figure, and when that is
 not all of them it says so: `2,270 from 2 of 3 requests`.
@@ -603,7 +609,7 @@ item of `context`, numbered as it is in the request's `input` array:
 | Item | Who | Shown as |
 |---|---|---|
 | `message`, role `user` | User | the prompt |
-| `reasoning` | Model | in a dashed box, its readable summary (or a note that there is none); then the length of its encrypted content |
+| `reasoning` | Model | in a dashed box labelled **Summary:**, its readable summary (or "None"); then **Encrypted reasoning:** the length of its encrypted content |
 | `function_call` | Model | the tool name and its JSON arguments |
 | `function_call_output` | Scaffold | labelled with a summary of the call it answers, then the tool's result, exactly as the model reads it |
 | `message`, role `assistant` | Model | its text, as raw Markdown, since that is what the model sees |
@@ -612,9 +618,19 @@ A reasoning item's two parts are shown apart because they are different things. 
 is text the server wrote about the reasoning, for people. The encrypted content is the
 reasoning itself. Its length is in characters of ciphertext, which is not a token count.
 
+Long items fold, with the same triangle as the system prompt: clicking anywhere on one opens
+or closes it, unless the click ends a drag that selected text. Tool results always fold. A
+closed one shows only its label; an open one shows its text in a box that scrolls past 240
+pixels. A message, the user's or the model's, folds only if it is longer than its three-line
+preview; the page measures that, and measures again when the panel is resized. A closed
+message shows the preview and then "(click for more)" on a line of its own, in small grey
+italics; an open one shows all of it. A message that fits in its preview has no triangle and
+does not fold. The page remembers which items are open when it replaces them after a context
+change.
+
 The panel shows no ids, which mean nothing to a reader. It shows what minihax keeps and
-sends; the server may add context of its own, which minihax never sees. Clicking an input item
-shows its JSON, `call_id` included, in **Selected entry**: the
+sends; the server may add context of its own, which minihax never sees. Clicking anywhere on an input item,
+open or closed, shows its JSON, `call_id` included, in **Selected entry**: the
 page posts the item's index with `chrome.webview.postMessage`, and `OnContextItemClicked`
 shows that item from the last copy the panel was given, with its received id.
 

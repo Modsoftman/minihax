@@ -115,6 +115,12 @@ class MainForm : Form
         .label .index { color: #8b949e; font-weight: normal; margin-right: 4px; }
         .body { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
         pre.body { max-height: 240px; overflow: auto; margin-bottom: 2px; }
+        .fold > .label { display: list-item; list-style: disclosure-closed inside; }
+        .fold.open > .label { list-style-type: disclosure-open; }
+        .fold.result:not(.open) > .body { display: none; }
+        .fold.message:not(.open) > .body { max-height: 4.5em; overflow: hidden; }
+        .more { display: none; color: #656d76; font-style: italic; font-size: 11px; }
+        .fold.message:not(.open) > .more { display: block; }
         summary { cursor: pointer; }
         .parts { margin-top: 6px; }
         .parts .item { background: rgba(255, 255, 255, 0.65); margin-bottom: 6px; }
@@ -1079,19 +1085,39 @@ class MainForm : Form
         SetUsageHeight(height);
     }
 
-    // The context page scrolls to the newest item, and reports clicks on input items.
+    // The context page scrolls to the newest item, and reports clicks on input items: a click
+    // anywhere on an item selects it, open or closed. Tool results and the model's messages
+    // fold, with the same triangle as the system prompt's: a click anywhere on one also opens
+    // or closes it, unless the click ended a drag that selected text. Tool results always
+    // fold. A message, the user's or the model's, folds only if it is longer than its preview
+    // (measure, again when the panel is resized); a closed one ends with "(click for more)".
+    // The page remembers which are open when it replaces the items.
     Task LoadContextPage()
     {
         return LoadPage(contextView, ContextStyle,
             "<div class=\"legend\"><span class=\"user\">User</span>" +
             "<span class=\"scaffold\">Scaffold</span><span class=\"model\">Model</span></div>" +
             "<div id=\"items\"></div><script>" +
+            "const open = new Set();" +
             "window.chrome.webview.addEventListener('message', e => {" +
             " document.getElementById('items').innerHTML = e.data;" +
+            " measure();" +
+            " document.querySelectorAll('.fold').forEach(item =>" +
+            "  item.classList.toggle('open', open.has(item.dataset.index)));" +
             " window.scrollTo(0, document.body.scrollHeight); });" +
+            "function measure() {" +
+            " document.querySelectorAll('.message').forEach(item => {" +
+            "  const body = item.querySelector('.body');" +
+            "  const preview = parseFloat(getComputedStyle(body).fontSize) * 4.5;" +
+            "  item.classList.toggle('fold', body.scrollHeight > preview + 1); }); }" +
+            "window.addEventListener('resize', measure);" +
             "document.addEventListener('click', e => {" +
             " const item = e.target.closest('[data-index]');" +
-            " if(item) { window.chrome.webview.postMessage(item.dataset.index); } });" +
+            " if(!item) { return; }" +
+            " if(item.classList.contains('fold') && window.getSelection().isCollapsed) {" +
+            "  if(item.classList.toggle('open')) { open.add(item.dataset.index); }" +
+            "  else { open.delete(item.dataset.index); } }" +
+            " window.chrome.webview.postMessage(item.dataset.index); });" +
             "</script>");
     }
 
@@ -1415,7 +1441,9 @@ class MainForm : Form
 
     // One context item as HTML: who wrote it and what type it is, then its text. Ids are left
     // out, as they mean nothing to a reader; a tool result is labelled with the call it
-    // answers instead. Selected entry shows an item with its ids.
+    // answers instead. Selected entry shows an item with its ids. Tool results fold:
+    // a result shows only its label until opened, then its text in a scrolling box. A message
+    // too long for its preview folds the same way, showing its first lines until opened.
     static string ContextItem(JsonArray context, int index)
     {
         JsonNode item = context[index];
@@ -1441,8 +1469,14 @@ class MainForm : Form
             (who, label, text) = ("scaffold", type, item.ToJsonString());
         }
         string tag = type == "function_call_output" ? "pre" : "div";
+        // A message gets "fold" from the page, only if it is longer than its preview.
+        string fold = type == "function_call_output" ? " fold result"
+                    : type == "message" ? " message" : "";
         bodyHtml ??= $"<{tag} class=\"body\">{WebUtility.HtmlEncode(text)}</{tag}>";
-        return $"<div class=\"item {who}\" data-index=\"{index}\"><div class=\"label\">" +
+        if(type == "message") {
+            bodyHtml += "<div class=\"more\">(click for more)</div>";
+        }
+        return $"<div class=\"item {who}{fold}\" data-index=\"{index}\"><div class=\"label\">" +
                $"<span class=\"index\">[{index}]</span>{WebUtility.HtmlEncode(label)}</div>" +
                $"{bodyHtml}</div>";
     }
@@ -1469,14 +1503,10 @@ class MainForm : Form
         string encrypted = (string)item["encrypted_content"] ?? "";
         string summaryHtml = summary.Length > 0
             ? $"<div class=\"body\">{WebUtility.HtmlEncode(summary)}</div>"
-            : "<div class=\"note\">None: no summary was asked for, or the model wrote none." +
-              "</div>";
-        return "<div class=\"summary\"><div class=\"sublabel\">Reasoning summary: " +
-               "generated from the reasoning, for you to read. It is not the reasoning " +
-               $"itself.</div>{summaryHtml}</div>" +
-               "<div class=\"encrypted\"><span class=\"sublabel\">Encrypted reasoning:</span> " +
-               $"{encrypted.Length:N0} chars, sent back unchanged. Only the server can read " +
-               "it, and its length is not a token count.</div>";
+            : "<div class=\"note\">None</div>";
+        return $"<div class=\"summary\"><div class=\"sublabel\">Summary:</div>{summaryHtml}" +
+               "</div><div class=\"encrypted\"><span class=\"sublabel\">Encrypted reasoning:" +
+               $"</span> {encrypted.Length:N0} chars sent back unchanged</div>";
     }
 
     // A message's text. A user message holds a string; a model message holds a list of parts.

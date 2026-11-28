@@ -96,6 +96,41 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
         return requests.Count == 1 ? described : $"{requests.Count} requests · {described}";
     }
 
+    // The same figures as Describe, one to a line, for a log entry's detail. For example:
+    //   API input: 6,378 (cached 4,096)
+    //   API output: 163 (reasoning 100)
+    //   API total: 6,541
+    //   minihax uncached input: 2,282
+    //   minihax non-reasoning output: 63
+    //   Time: 1.8 s
+    //   Tool calls: 1
+    public static string DescribeLines(IReadOnlyList<RequestStats> requests)
+    {
+        if(requests.Count == 0) {
+            return "No requests";
+        }
+        List<RequestStats> inferred =
+            requests.Where(request => request.Usage.CacheWriteInferred).ToList();
+        var lines = new List<string>();
+        if(requests.Count > 1) {
+            lines.Add($"Requests: {requests.Count}");
+        }
+        lines.Add($"API input: {Sum(requests, r => r.Usage.Input)} " +
+                  $"(cached {Sum(requests, r => r.Usage.Cached)})");
+        lines.Add($"API output: {Sum(requests, r => r.Usage.Output)} " +
+                  $"(reasoning {Sum(requests, r => r.Usage.Reasoning)})");
+        lines.Add($"API total: {Sum(requests, r => r.Usage.Total)}");
+        lines.Add($"minihax uncached input: {Sum(requests, r => r.Usage.Uncached)}");
+        lines.Add($"minihax non-reasoning output: {Sum(requests, r => r.Usage.NonReasoning)}");
+        if(inferred.Count > 0) {
+            lines.Add("minihax inferred cache writes: " +
+                      $"{inferred.Sum(r => r.Usage.CacheWrite.Value):N0}");
+        }
+        lines.Add($"Time: {requests.Sum(request => request.Seconds):0.0} s");
+        lines.Add($"Tool calls: {requests.Sum(request => request.ToolCalls)}");
+        return string.Join("\n", lines);
+    }
+
     // "inferred cache writes 19,072 · ", or nothing if no request has an inferred write.
     static string InferredWrites(IReadOnlyList<RequestStats> requests)
     {
