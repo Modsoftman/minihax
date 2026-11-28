@@ -11,7 +11,7 @@ what reasoning models do inside the loop, and how to experiment with them.
 
 | Project | Target | Holds | References |
 |---|---|---|---|
-| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Discovery.cs`, `Commands/`, `Tools/` | nothing beyond .NET |
+| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Pricing.cs`, `Cost.cs`, `pricing.json`, `Discovery.cs`, `Commands/`, `Tools/` | nothing beyond .NET |
 | `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
 | `tests/minihax.Tests/` | `net10.0` xUnit tests | the agent loop tests | `minihax.Agent` |
@@ -23,10 +23,13 @@ what reasoning models do inside the loop, and how to experiment with them.
 | `ModelSettings.cs` | The model and its reasoning settings, checked against the catalog, and the `reasoning` part of each request. The agent holds one as `Settings`. |
 | `Models.cs` | Reads the endpoint's model catalog: which models there are, and which reasoning efforts each accepts. |
 | `Usage.cs` | Token counts and timing for each request (`Usage`, `RequestStats`), and their totals for a turn and a conversation (`UsageTotals`, which the agent holds as `Stats`). |
+| `Pricing.cs` | The price list (`PriceList`, held as `agent.Stats.Prices`): reads, checks and describes `pricing.json`. |
+| `pricing.json` | The API prices, as data edited by hand. Copied next to each program that is built. |
+| `Cost.cs` | Prices one request (`InvocationCost.Of`) and adds a conversation up (`CostSummary.Of`). |
 | `Tools/` | The tools the model can call: the `Tool` base class, one class per tool, the `Toolbox` that holds them and the `Files` helpers. No UI code. |
 | `Commands/` | The `/` commands that both front ends share: the `Command` base class, one class per command, and `Commands`, which finds and runs them. No UI code. |
 | `Discovery.cs` | Finds the tool and command classes by reflection. |
-| `MainForm.cs` | The window: menu, transcript, prompt box, internal log, token usage panel, context panel. No agent logic. |
+| `MainForm.cs` | The window: menu, transcript, prompt box, internal log, usage and cost panel, context panel. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
 
@@ -75,7 +78,8 @@ other Windows-only API. `Agent` reports everything it does through a single call
    loop (below) and reads credentials. If it throws, for example because there is no login,
    the error appears in the transcript and **Send** is disabled.
 5. Finally `OnLoad` fetches the model catalog in the background (see "Models and reasoning
-   settings" below). **Send** and the **Model** menu wait for it. If it fails, the log says
+   settings" below). **Send** starts disabled, so nothing can be sent before the agent exists, and it
+   and the **Model** menu wait for the catalog. If it fails, the log says
    why, the status bar says there is no model list, and minihax works on with its defaults.
 
 ## The agent loop
@@ -119,6 +123,7 @@ the whole `context`, the tools, and these settings:
 |---|---|---|
 | `store` | `false` | The server keeps nothing between requests, so the whole context is resent each time. |
 | `stream` | `true` | The Codex endpoint only streams. |
+| `prompt_cache_key` | a random id for the conversation | Lets the server serve the prefix that requests share from its prompt cache. Without it the endpoint makes up a new key for each request, and no tokens are cached. The `session-id` header carries the same id. `/clear` picks a new one. |
 | `reasoning.effort` | the effort setting, `medium` at first | How hard the model thinks before it answers. Left out when the setting is "model default", so the model picks. |
 | `reasoning.summary` | the summary setting, `auto` at first | Asks the server for a readable summary of the reasoning. Left out when the setting is "off". With both settings left out there is no `reasoning` object. |
 | `include` | `reasoning.encrypted_content` | With `store:false`, the model's reasoning comes back encrypted and must be resent so the model keeps its train of thought across tool calls. Always sent, whatever the settings. |
@@ -184,8 +189,9 @@ After one question that needed one file read, `context` holds something like:
 ```
 
 A follow-up question is appended after the last item, and the whole array is sent again. That
-is all chat memory is. `/clear` replaces `context` with an empty array and forgets the
-conversation's statistics. The system prompt, tools and settings stay as they were.
+is all chat memory is. `/clear` replaces `context` with an empty array, picks a new
+`prompt_cache_key` and forgets the conversation's statistics. The system prompt, tools and
+settings stay as they were.
 
 ## Models and reasoning settings
 
@@ -269,11 +275,14 @@ Each completed response carries a `usage` object. `Usage.FromResponse` reads it:
 |---|---|---|
 | `input_tokens` | everything the model read: instructions, tools and input | |
 | `input_tokens_details.cached_tokens` | the part of the input served from the prompt cache | `Uncached` = input − cached |
+| `input_tokens_details.cache_write_tokens` | the part of the input written to the prompt cache | |
+| `…cache_write_tokens_details.ttl_12h_tokens` | the part of those to be kept 12 hours, not the default 30 minutes | |
 | `output_tokens` | everything the model wrote, reasoning included | |
 | `output_tokens_details.reasoning_tokens` | the part of the output spent on reasoning | `NonReasoning` = output − reasoning |
 | `total_tokens` | input + output | |
 
-Cached and reasoning tokens are parts of input and output, so they are never added to them. A
+Cached, cache-write and reasoning tokens are parts of input and output, so they are never added
+to them. The log's "uncached input" is everything not read from the cache, cache writes included. A
 count the API did not report is null, shown as `n/a`, and anything calculated from it is null
 too. Missing counts are never treated as 0.
 
@@ -292,9 +301,75 @@ minihax: uncached input 2,282 · non-reasoning output 63 · 1.8 s · 1 tool call
 A sum over several requests counts only the requests that reported a figure, and when that is
 not all of them it says so: `2,270 from 2 of 3 requests`.
 
-`TokenSplit.Of` sums one count over several requests and divides it into a part and the rest
-(input into cached and uncached, output into reasoning and other), for the window's usage
-bars. A request that reported the count without the part is kept apart as unsplit.
+## Cost
+
+minihax estimates what each conversation's tokens would cost at OpenAI's API prices. The
+figures are estimates, not a bill (see "Estimates and bills" below).
+
+### The price list
+
+`src/minihax.Agent/pricing.json` holds the prices, in US dollars per million tokens, with the
+date they were verified, the pages they came from, and each model's effective date (its release
+or latest price change, from OpenAI's changelog, since the pricing page gives no dates). A model
+has one or more tiers: input, cached input, cache write (30 minutes and 12 hours) and output
+rates. A tier with `aboveInputTokens` applies to the whole of a request whose input is more
+than that, as OpenAI's long-context rates do above 272,000 tokens.
+
+Nothing fetches prices: someone reads the official pages, edits the file and updates
+`verified`. The build copies it next to each program, and the copy is the file the program
+reads; **Model > View Model Pricing** shows its path, along with every loaded price. To try a
+change, edit that copy and choose **Model > Reload Model Pricing**. To keep it, edit the file in
+the source folder, because a build replaces the copy once the source file is newer.
+
+A model is looked up by its exact id. A model that is not listed, or a rate left out, makes the
+cost unknown, never 0. A file that cannot be read, or that has a misspelled name or a negative
+rate, is refused: a reload keeps the earlier prices, and at startup every cost is unknown, which
+the log explains.
+
+### How a request is priced
+
+`agent.Stats.Add` calls `InvocationCost.Of` as each request completes, with the usage the API
+reported and the price of the model that was asked for. The result is kept with the request.
+Reloading prices therefore changes only later requests, and `/clear` forgets all of it.
+
+| Charge | Tokens | Rate |
+|---|---|---|
+| Ordinary input | input − cached − cache writes | `input` |
+| Cached input | cached | `cachedInput` |
+| Cache writes | cache writes | `cacheWrite30m`, or `cacheWrite12h` for the 12-hour part |
+| Non-reasoning output | output − reasoning | `output` |
+| Reasoning output | reasoning | `output` |
+
+Each charge is tokens × rate ÷ 1,000,000, and each token is in exactly one charge. The tier is
+chosen from that request's own input length, which is why requests are priced one at a time and
+their costs then added: a rate applied to the summed tokens could be wrong.
+
+- **Reasoning** is billed as output. It is split off the output so that its cost shows, not
+  charged on top.
+- **Caching** replaces the input rate: cached tokens are cheaper, and from GPT-5.6 on, cache
+  writes are dearer (1.25 times input for 30 minutes, 2.5 times for 12 hours). The **net
+  savings** are what the cached and written tokens would have cost at the input rate, less what
+  they did cost. They are negative when the writes cost more than the reads saved. Models listed
+  with no extra write charge have a write rate equal to their input rate. A write whose lifetime
+  is not reported is priced at 30 minutes, the API's default, which minihax never changes.
+- **Missing counts** leave what depends on them unpriced. Without the cache-write count, for
+  example, ordinary input is unknown. Without the reasoning count the output cost is known but
+  not its split, so it is shown as "Output, split not reported".
+
+`CostSummary.Of` adds up the requests for the panel: per category the tokens, the cost, the
+rates that applied and their token-weighted average; then the total, the cache savings and
+reasoning's share of the output cost. It also says what each sum leaves out.
+
+### Estimates and bills
+
+- minihax signs in with a ChatGPT subscription, which is not billed by the token. The panel
+  therefore calls the figure **Equivalent API Cost**: what the same tokens would cost through
+  the API. The Codex endpoint is not the public API, and its token counting need not match.
+- Only requests that complete are counted. A request that fails, or ends incomplete, may still
+  be billed by an API.
+- Standard-tier rates are assumed. Batch, Flex, Fast mode, regional processing uplifts, taxes,
+  discounts and any charges besides tokens are not modelled.
+- Prices change. An estimate is only as good as the file's date.
 
 ## The tools
 
@@ -369,20 +444,20 @@ background. From left to right:
 - **Conversation**: the transcript (below) and the prompt box.
 - **Internal log** above **Selected entry**: one entry per log call, and the full detail of
   the entry you click.
-- **Token Usage** above **Context**: token counts drawn as bars, and what the model receives on
-  every request.
+- **Usage and Cost** above **Context**: the conversation's tokens and estimated cost, and what
+  the model receives on every request.
 
 Below the columns, a status bar shows the model, effort and summary the next request will use,
 and the total tokens the API reported for the last turn and for the whole conversation. A
 setting at minihax's default says so, and an effort minihax had to leave out says why.
 
-**File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Token Usage**
+**File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Usage and Cost**
 (Ctrl+U) and **View > Context** (Ctrl+K) are check boxes that show and hide those parts; all
-start checked. With Token Usage and Context both off, their column goes. **View > Clear
+start checked. With Usage and Cost and Context both off, their column goes. **View > Clear
 Internal Log** (Ctrl+Shift+L) empties the log and the Selected entry box. It clears only the
 window's copy: the agent, its context and the conversation are unchanged.
 
-The **Model** menu has four items:
+The **Model** menu has six items:
 
 - **Select Model**: minihax's default model, then each model the catalog lists, then **Other
   model...**, which asks for any id. The current model is checked.
@@ -391,6 +466,9 @@ The **Model** menu has four items:
 - **Reasoning Summary**: **Disabled** (left out), Automatic (minihax's default), Concise and
   Detailed.
 - **Refresh Available Models** fetches the catalog again.
+- **View Model Pricing** opens a window with the loaded prices, their dates, sources and file
+  path.
+- **Reload Model Pricing** reads the price file again (see "Cost" above).
 
 The three lists are filled in from the agent each time they open (`FillModelList` and the
 others), so they are never out of date. WinForms menus have no radio buttons, so each list
@@ -400,7 +478,7 @@ the catalog is being fetched, `SetBusy` disables **Send** and the whole **Model*
 detail are one column and are hidden together. The columns come from two `SplitContainer`s
 (`sideSplit` holds `conversationSplit` and `usageSplit`; `conversationSplit` holds the
 conversation and the log), so hiding a column collapses one side of a split. `usageSplit` puts
-token usage above the context, and `ShowSidePanels` collapses its panels, or the whole side column,
+usage and cost above the context, and `ShowSidePanels` collapses its panels, or the whole side column,
 to match the View menu.
 
 The splits are `PreviewSplitContainer`s. While you drag a splitter, a half-transparent bar
@@ -424,22 +502,29 @@ when the column's width changes `RewrapLog` takes the entries out and adds them 
 single word wider than the column, such as a long path, is kept whole, and
 `OnMeasureLogEntry` sets `HorizontalExtent` so the sideways scroll bar reaches it.
 
-### The token usage panel
+### The usage and cost panel
 
-The token usage panel draws the conversation's totals from `agent.Stats` (see "Token usage"
-above): the number of requests, seconds and tool calls, then an input bar divided into cached
-and uncached tokens and an output bar divided into reasoning and other tokens, with the
-numbers below each.
+The panel shows the whole conversation, from `agent.Stats`. At the top is the **Equivalent API
+Cost**. Below it a stacked bar divides that cost by kind of token; pointing at a segment gives
+its amount and percentage, and the colored squares in the table are its legend. If some cost is
+unknown, the bar divides only what is known. The table has a row each for ordinary input, cached input, cache writes,
+non-reasoning output, reasoning output and the total, giving tokens, the rate in USD per million
+and the cost to six decimal places. Where different rates applied to a row, it shows their
+average weighted by tokens, marked `avg`. Below the table are the net prompt cache savings,
+reasoning's share of the output cost and the number of API invocations, with the seconds and
+tool calls. There are no per-request or per-turn costs.
+
+A figure that leaves something out is never shown as complete: the total reads `at least $…` or
+`unknown`, a warning says how many requests are not fully priced, partial cells end in `*`, and
+the savings and share say how many requests they cover.
 
 The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page
 before the window appears, so nothing jumps. After that the page reports its height whenever
-that changes, and `FitUsagePanel` moves the splitter to match, up to half the column. It keeps that height
-when the window is resized, so the context gets the rest.
+that changes, and `FitUsagePanel` moves the splitter to match, up to two thirds of the column. It keeps
+that height when the window is resized, so the context gets the rest.
 
-A count the API did not report is `n/a`, a count without its split is drawn grey, and a total
-that leaves requests out says so. The panel updates whenever the context does, so a request
-appears at step 7. `OnContextChanged` copies the figures on the loop's thread, before the loop
-can add to them.
+The panel updates whenever the context does, so a request appears at step 7.
+`OnContextChanged` copies the figures on the loop's thread, before the loop can add to them.
 
 ### The context panel
 
@@ -621,6 +706,7 @@ against your ChatGPT plan's usage limits. The saved access token lasts several d
 | `MINIHAX_MODEL` | environment variable | Model name. Default `gpt-6-luna`. |
 | `MINIHAX_API_URL` | environment variable | Endpoint URL. Default `https://chatgpt.com/backend-api/codex/responses`. The smoke tests use it to point the built apps at a fake server on localhost. |
 | `CODEX_HOME` | environment variable | The codex CLI's home folder, where `auth.json` is read from. Default `%USERPROFILE%\.codex`. |
+| `pricing.json` | next to the program | API prices (see "Cost"). |
 | `httpHandler`, `authPath` | optional `Agent` constructor arguments | Used by the agent loop tests: `httpHandler` answers requests in place of the network, and `authPath` replaces the codex `auth.json`. The window and the CLI pass neither. |
 | Working directory | where the app starts; shown in the title bar | Relative tool paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
 | Model menu, `/model`, `/effort`, `/summary`, `--model`, `--effort`, `--summary` | window, commands, command line | The model and its reasoning settings (see "Models and reasoning settings"). |
@@ -690,8 +776,8 @@ name it: `dotnet test tests/minihax.Tests`.
 
 `tests/minihax.Tests` holds xUnit integration tests for the agent loop (`AgentLoopTests.cs`),
 the `/` commands (`CommandsTests.cs`), the model catalog, effort choices and the `reasoning`
-part of requests (`ModelsTests.cs`), and token usage and reasoning summaries
-(`UsageTests.cs`). They check the details.
+part of requests (`ModelsTests.cs`), token usage and reasoning summaries
+(`UsageTests.cs`), and prices and costs (`CostTests.cs`, with made-up prices). They check the details.
 
 - The tests reference the `minihax.Agent` library, not the apps.
 - Each test runs the real loop, the real tools on temporary files, and the real request
@@ -723,7 +809,7 @@ so together they show the pieces still fit.
   transcript and the steps in the internal log. It then sends `/clear` and checks that the
   transcript starts again without a request to the model. It also checks that the context
   panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`; and
-  that the usage panel shows the figures, hides and returns with **View > Token Usage**, and empties.
+  that the usage panel shows the table, hides and returns with **View > Usage and Cost**, and empties.
   Last, it chooses **View > Clear Internal Log** and checks that the log empties and then
   takes the next entry. Each page's WebView2 control
   has a `Name` (`transcript` or `context`), which UI Automation reports as its automation id,

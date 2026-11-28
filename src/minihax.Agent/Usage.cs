@@ -6,23 +6,27 @@
 //
 //   input_tokens                           everything the model read: instructions, tools, input
 //     input_tokens_details.cached_tokens   the part of input_tokens served from the prompt cache
+//     input_tokens_details.cache_write_tokens  the part of input_tokens written to the cache
+//       cache_write_tokens_details.ttl_12h_tokens  the part of those to be kept 12 hours
 //   output_tokens                          everything the model wrote, reasoning included
 //     output_tokens_details.reasoning_tokens  the part of output_tokens spent on reasoning
 //   total_tokens                           input_tokens + output_tokens
 //
-// Cached and reasoning tokens are parts of input and output, not extra to them, so they are
-// never added to anything. minihax works out the other parts by subtraction: uncached input and
+// Cached, cache-write and reasoning tokens are parts of input and output, not extra to them,
+// so they are never added to anything. minihax works out the other parts by subtraction: uncached input and
 // non-reasoning output. Those two, the elapsed time and the number of tool calls are minihax's
 // own figures, and the log labels them so, apart from the API's.
 //
 // A count the API did not report is null, never 0: "n/a" in the log, and left out of a sum.
+// What the tokens cost is worked out in Cost.cs.
 
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 
 // One request's token counts, as the API reported them. Any of them may be null.
-public record Usage(long? Input, long? Cached, long? Output, long? Reasoning, long? Total)
+public record Usage(long? Input, long? Cached, long? Output, long? Reasoning, long? Total,
+                    long? CacheWrite = null, long? CacheWrite12h = null)
 {
     // Calculated by minihax, not reported. Null if either count they come from is missing.
     public long? Uncached => Input - Cached;
@@ -32,12 +36,15 @@ public record Usage(long? Input, long? Cached, long? Output, long? Reasoning, lo
     public static Usage FromResponse(JsonNode response)
     {
         JsonNode usage = response?["usage"];
+        JsonNode written = usage?["input_tokens_details"]?["cache_write_tokens_details"];
         return new Usage(
             Count(usage?["input_tokens"]),
             Count(usage?["input_tokens_details"]?["cached_tokens"]),
             Count(usage?["output_tokens"]),
             Count(usage?["output_tokens_details"]?["reasoning_tokens"]),
-            Count(usage?["total_tokens"]));
+            Count(usage?["total_tokens"]),
+            Count(usage?["input_tokens_details"]?["cache_write_tokens"]),
+            Count(written?["ttl_12h_tokens"]));
     }
 
     // A count, or null if it is missing or not a number.
@@ -49,7 +56,8 @@ public record Usage(long? Input, long? Cached, long? Output, long? Reasoning, lo
 
 // One request: the API's token counts, and what minihax measured itself, which is how long
 // the request took from sending to the last byte and how many tool calls the reply asked for.
-public record RequestStats(Usage Usage, double Seconds, int ToolCalls)
+// Cost is filled in by UsageTotals.Add.
+public record RequestStats(Usage Usage, double Seconds, int ToolCalls, InvocationCost Cost = null)
 {
     // A one-line description of one request, or of several summed. For example:
     //   API: input 6,378 (cached 4,096) · output 163 (reasoning 100) · total 6,541 |
@@ -96,43 +104,16 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls)
     }
 }
 
-// One count summed over several requests and divided into one of its parts and the rest, such
-// as input into cached and uncached, for drawing as a bar. A request that reported the count
-// but not the part goes into Unsplit, because its part is unknown, not 0. Reported is how many
-// requests reported the count at all; the others are in none of the sums.
-public record TokenSplit(long Part, long Rest, long Unsplit, int Reported)
-{
-    public long Total => Part + Rest + Unsplit;
-
-    public static TokenSplit Of(IReadOnlyList<RequestStats> requests,
-                                System.Func<Usage, long?> total, System.Func<Usage, long?> part)
-    {
-        long parts = 0, rest = 0, unsplit = 0;
-        int reported = 0;
-        foreach(RequestStats request in requests) {
-            long? whole = total(request.Usage);
-            if(whole == null) {
-                continue;
-            }
-            reported++;
-            long? known = part(request.Usage);
-            if(known == null) {
-                unsplit += whole.Value;
-            } else {
-                parts += known.Value;
-                rest += whole.Value - known.Value;
-            }
-        }
-        return new TokenSplit(parts, rest, unsplit, reported);
-    }
-}
-
 // The requests of one conversation, and where the current turn's requests begin. The agent
 // adds one RequestStats per request and starts a new turn with each prompt; Clear forgets them.
+// Each request is priced as it is added, and keeps that cost: reloading the price list changes
+// only what later requests cost.
 public class UsageTotals
 {
     List<RequestStats> requests = new List<RequestStats>();
     int turnStart;
+
+    public PriceList Prices { get; } = new PriceList();
 
     // Copies, so a front end can read them while the loop goes on adding.
     public IReadOnlyList<RequestStats> Turn => requests.Skip(turnStart).ToList();
@@ -143,9 +124,10 @@ public class UsageTotals
         turnStart = requests.Count;
     }
 
-    public void Add(RequestStats request)
+    public void Add(RequestStats request, string model)
     {
-        requests.Add(request);
+        InvocationCost cost = InvocationCost.Of(request.Usage, Prices.Find(model));
+        requests.Add(request with { Cost = cost });
     }
 
     public void Clear()

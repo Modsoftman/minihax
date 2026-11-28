@@ -113,6 +113,30 @@ public class AgentLoopTests
         Assert.Equal("What did I ask?", (string)only["content"]);
     }
 
+    // The requests of one conversation share a prompt cache key, which is what lets the server
+    // find their common prefix in its cache. Clear starts a conversation with a new key.
+    [Fact]
+    public void PromptCacheKey_IsTheSameUntilCleared()
+    {
+        using var t = new TestSetup();
+        t.Server.Reply(Sse.Message("One."))
+                .Reply(Sse.Message("Two."))
+                .Reply(Sse.Message("Three."));
+        Agent agent = t.CreateAgent();
+
+        agent.Ask("First");
+        agent.Ask("Second");
+        agent.Clear();
+        agent.Ask("Third");
+
+        List<string> keys = t.Server.Requests
+            .Select(request => (string)request.Body["prompt_cache_key"]).ToList();
+        Assert.False(string.IsNullOrEmpty(keys[0]));
+        Assert.Equal(keys[0], keys[1]);
+        Assert.NotEqual(keys[0], keys[2]);
+        Assert.Equal(keys, t.Server.Requests.Select(request => request.Headers["session-id"]));
+    }
+
     // ContextChanged hands out a copy of the context after steps 3 and 7 and on Clear, so a
     // front end can show it. The copies are the context as each request sent it, and the agent
     // changing its own context afterwards leaves them as they were.

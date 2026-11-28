@@ -34,7 +34,8 @@ by who wrote each part: you, minihax, or the model. Click an item there to see i
 
 The **Model** menu chooses the model, from the list the endpoint offers, and the model's
 reasoning effort and reasoning summary. The status bar at the bottom shows the current choices
-and the tokens used. `/model`, `/models`, `/effort` and `/summary` do the same from the prompt
+and the tokens used. The **Usage and Cost** panel estimates what the conversation would cost at
+API prices, which are kept in `src/minihax.Agent/pricing.json`. `/model`, `/models`, `/effort` and `/summary` do the same from the prompt
 box or the command line. Changing the model starts a new conversation. To compare models and
 settings, see [docs/reasoning.md](docs/reasoning.md).
 

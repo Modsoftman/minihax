@@ -7,18 +7,19 @@
 // - Internal log: the agent's log, each entry wrapped to the column's width. Click an entry to
 //   see its full detail below it, such as the exact request JSON or the raw server-sent events
 //   of a response.
-// - Token Usage above Context. Token Usage draws the conversation's token counts as bars.
-//   Context is everything the model receives, item by item, colored by who wrote it: the user,
+// - Usage and Cost above Context. Usage and Cost tabulates the conversation's tokens and what
+//   they would cost at API prices. Context is everything the model receives, item by item, colored by who wrote it: the user,
 //   the scaffold (minihax itself) or the model.
 //
-// The View menu shows and hides the log, token usage and context, and clears the log. The Model menu
-// chooses the model, its reasoning effort and its reasoning summary, and the status bar at the
-// bottom shows them with the token totals. None of the agent's logic is here; see Agent.cs.
+// The View menu shows and hides the log, usage and context, and clears the log. The Model menu
+// chooses the model, its reasoning effort and its reasoning summary, and shows and reloads the
+// price list. The status bar at the bottom shows the settings with the token totals. None of the agent's logic is here; see Agent.cs.
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -125,30 +126,41 @@ class MainForm : Form
         .encrypted { font-size: 12px; color: #444; margin-top: 4px; }
         """;
 
-    // The usage page's bars. Input is drawn in two blues and output in two greens (the model's
-    // color), the named part darker than the rest; grey is a count whose split is unknown.
+    // The usage page. The cost bar's colors, one for each kind of token, are also the table's
+    // legend; they stay apart for color-blind readers. Grey is output whose split is unknown.
     const string UsageStyle = """
-        body { font-size: 12px; padding: 8px 14px; font-variant-numeric: tabular-nums; }
-        .heading { font-weight: 600; margin: 0 0 4px; }
-        .heading span { color: #656d76; font-weight: normal; }
-        .total { display: grid; grid-template-columns: 44px 1fr auto; column-gap: 8px;
-                 align-items: center; margin-top: 4px; }
-        .total .count { text-align: right; font-weight: 600; }
-        .keys { grid-column: 1 / 4; display: flex; flex-wrap: wrap; column-gap: 12px;
-                color: #656d76; margin-top: 2px; }
-        .keys span::before { content: ""; display: inline-block; width: 8px; height: 8px;
-                             border-radius: 2px; margin-right: 4px; }
-        .bar { display: flex; gap: 2px; height: 10px; border-radius: 0 4px 4px 0;
-               overflow: hidden; }
-        .total .bar { height: 14px; background: #f0f2f5; }
-        .bar i { display: block; flex-basis: 0; min-width: 2px; }
-        .bar .in-part, .keys .in-part::before { background: #9ec5f4; }
-        .bar .in-rest, .keys .in-rest::before { background: #2a78d6; }
-        .bar .out-part, .keys .out-part::before { background: #008300; }
-        .bar .out-rest, .keys .out-rest::before { background: #8fce8f; }
-        .bar .unsplit, .keys .unsplit::before { background: #c3c2b7; }
+        body { font-size: 11px; padding: 6px 10px; line-height: 1.3;
+               font-variant-numeric: tabular-nums; }
+        .headline { display: flex; justify-content: space-between; align-items: baseline;
+                    flex-wrap: wrap; column-gap: 12px; font-weight: 600; }
+        .headline b { font-size: 18px; }
+        table { width: 100%; border-collapse: collapse; margin: 3px 0; }
+        th, td { text-align: right; padding: 1px 0 1px 6px; white-space: nowrap;
+                 border-top: 1px solid #e3e6ea; }
+        th { color: #656d76; font-weight: normal; }
+        th:first-child, td:first-child { text-align: left; padding-left: 0;
+                                         white-space: normal; }
+        tr.total td { font-weight: 600; }
+        .stats { display: flex; justify-content: space-between; column-gap: 12px; }
         .note { color: #656d76; font-style: italic; }
+        .warning { color: #b45309; }
+        .bar { display: flex; gap: 2px; height: 14px; margin: 4px 0;
+               border-radius: 0 4px 4px 0; overflow: hidden; }
+        .bar i { flex-basis: 0; min-width: 2px; }
+        .key { display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+               margin-right: 5px; }
+        .ordinary { background: #2a78d6; }
+        .cached { background: #eb6834; }
+        .written { background: #1baf7a; }
+        .other { background: #eda100; }
+        .reasoning { background: #e87ba4; }
+        .unsplit { background: #c3c2b7; }
         """;
+
+    // The monetary figures' name. minihax's only login is a ChatGPT subscription, which is
+    // not billed by the token, so the figures are what the same tokens would cost through the
+    // API, not charges.
+    const string CostName = "Equivalent API Cost";
 
     readonly MenuStrip menu = new MenuStrip { Padding = new Padding(6, 3, 0, 3) };
     readonly ToolStripMenuItem logMenuItem = new ToolStripMenuItem("&Internal Log") {
@@ -156,7 +168,7 @@ class MainForm : Form
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.L,
     };
-    readonly ToolStripMenuItem usageMenuItem = new ToolStripMenuItem("Token &Usage") {
+    readonly ToolStripMenuItem usageMenuItem = new ToolStripMenuItem("&Usage and Cost") {
         CheckOnClick = true,
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.U,
@@ -176,6 +188,9 @@ class MainForm : Form
     readonly ToolStripMenuItem effortItem = new ToolStripMenuItem("Reasoning &Effort");
     readonly ToolStripMenuItem summaryItem = new ToolStripMenuItem("Reasoning &Summary");
     readonly ToolStripMenuItem refreshItem = new ToolStripMenuItem("&Refresh Available Models");
+    readonly ToolStripMenuItem viewPricingItem = new ToolStripMenuItem("&View Model Pricing");
+    readonly ToolStripMenuItem reloadPricingItem =
+        new ToolStripMenuItem("Reload Model &Pricing");
     readonly StatusStrip statusStrip = new StatusStrip { SizingGrip = false };
     readonly ToolStripStatusLabel statusLabel = new ToolStripStatusLabel {
         Spring = true,
@@ -194,12 +209,15 @@ class MainForm : Form
         Font = new Font("Segoe UI", 11),
         PlaceholderText = "Ask about the code, or type /help",
     };
+    // Send starts disabled, in its disabled color: until OnLoad has started the web views and
+    // created the agent, there is nothing to send to. SetBusy enables it.
     readonly Button sendButton = new Button {
         Text = "Send",
+        Enabled = false,
         Dock = DockStyle.Right,
         Width = 88,
         FlatStyle = FlatStyle.Flat,
-        BackColor = Accent,
+        BackColor = AccentDisabled,
         ForeColor = Color.White,
         Font = new Font("Segoe UI Semibold", 10),
         Cursor = Cursors.Hand,
@@ -289,7 +307,7 @@ class MainForm : Form
         logSplit.Panel1.Controls.Add(Card("Internal log", logList));
         logSplit.Panel2.Controls.Add(Card("Selected entry", logDetail));
         conversationSplit.Panel2.Controls.Add(logSplit);
-        usageSplit.Panel1.Controls.Add(Card("Token Usage", usageView));
+        usageSplit.Panel1.Controls.Add(Card("Usage and Cost", usageView));
         usageSplit.Panel2.Controls.Add(Card("Context", contextView));
         sideSplit.Panel1.Controls.Add(conversationSplit);
         sideSplit.Panel2.Controls.Add(usageSplit);
@@ -313,7 +331,10 @@ class MainForm : Form
         }
         modelMenu.DropDownItems.AddRange(new ToolStripItem[] {
             selectModelItem, effortItem, summaryItem, new ToolStripSeparator(), refreshItem,
+            new ToolStripSeparator(), viewPricingItem, reloadPricingItem,
         });
+        viewPricingItem.Click += (sender, e) => ViewPricing();
+        reloadPricingItem.Click += (sender, e) => ReloadPricing();
         menu.Items.Add(modelMenu);
         selectModelItem.DropDownOpening += (sender, e) => FillModelList();
         effortItem.DropDownOpening += (sender, e) => FillEffortList();
@@ -406,7 +427,7 @@ class MainForm : Form
         sideSplit.SplitterDistance = sideSplit.Width * 7 / 10;
         conversationSplit.SplitterDistance = conversationSplit.Width * 9 / 14;
         logSplit.SplitterDistance = logSplit.Height / 2;
-        // Token usage starts at the height of its empty page: one line of 12px text with 8px
+        // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
         // of padding above and below, 33 CSS pixels. It is set here, before the window first
         // appears, so that nothing jumps when the page loads. WebView2 scales a page by the
         // display's scale and also by the Windows "Text size" setting, which WinForms leaves
@@ -441,6 +462,9 @@ class MainForm : Form
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
             agent.ContextChanged = OnContextChanged;
+            if(agent.Stats.Prices.Error != null) {
+                Log(agent.Stats.Prices.Error, null); // costs will show as unknown
+            }
             ShowContext(new JsonArray(), new string[0]);
         } catch(Exception ex) {
             ShowError(ex);
@@ -671,6 +695,47 @@ class MainForm : Form
     {
         agent.Settings.SetSummary(summary);
         UpdateStatus();
+    }
+
+    // Model > View Model Pricing: the prices now loaded, in a window of their own.
+    void ViewPricing()
+    {
+        using var window = new Form {
+            Text = "Model pricing",
+            Size = new Size(Width / 2, Height * 3 / 4),
+            StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false,
+            Font = Font,
+        };
+        var text = new TextBox {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Both,
+            WordWrap = false,
+            BackColor = Color.White,
+            Font = logDetail.Font,
+            Text = agent.Stats.Prices.Describe().ReplaceLineEndings("\r\n"),
+        };
+        text.Select(0, 0); // otherwise it opens with everything selected
+        window.Controls.Add(text);
+        window.ShowDialog(this);
+    }
+
+    // Model > Reload Model Pricing. Requests already made keep the cost they were given, so
+    // the usage panel does not change until the next request.
+    void ReloadPricing()
+    {
+        PriceList prices = agent.Stats.Prices;
+        if(prices.Reload()) {
+            string reply = "Model pricing reloaded. It applies from the next request.";
+            Log(reply, prices.Describe());
+            transcriptHtml.Append($"<div class=\"command\">{reply}</div>");
+        } else {
+            ShowError(new InvalidOperationException(
+                $"{prices.Error} The prices loaded before, if any, are still in use."));
+        }
+        ShowTranscript("");
     }
 
     // Send: runs a / command at once and shows its reply. Otherwise puts the prompt in the
@@ -909,16 +974,16 @@ class MainForm : Form
             "</script>");
     }
 
-    // Makes the token usage panel just tall enough for a page of this height, in screen
-    // pixels, but never more than half the column.
+    // Makes the usage panel just tall enough for a page of this height, in screen
+    // pixels, but never more than two thirds of the column.
     void SetUsageHeight(int pageHeight)
     {
         // The card's heading and border take the rest of the panel's height.
         int card = usageSplit.Panel1.Height - usageView.Height;
-        usageSplit.SplitterDistance = Math.Min(pageHeight + card, usageSplit.Height / 2);
+        usageSplit.SplitterDistance = Math.Min(pageHeight + card, usageSplit.Height * 2 / 3);
     }
 
-    // Fits the token usage panel to the height its page reports.
+    // Fits the usage panel to the height its page reports.
     void FitUsagePanel(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if(!int.TryParse(e.TryGetWebMessageAsString(), out int height) || height <= 0 ||
@@ -957,78 +1022,145 @@ class MainForm : Form
         }));
     }
 
-    // Draws the conversation's token counts: a bar for input and one for output.
+    // Shows the conversation's tokens and cost so far.
     void ShowUsage(IReadOnlyList<RequestStats> conversation)
     {
         string html = conversation.Count == 0
             ? "<div class=\"note\">No requests yet.</div>"
-            : UsageSummary(conversation);
+            : UsageTable(conversation);
         usageView.CoreWebView2.PostWebMessageAsString(html);
     }
 
-    // The totals of the requests: a bar for input and one for output, each across the whole
-    // width and divided in proportion, with the numbers written below it.
-    static string UsageSummary(IReadOnlyList<RequestStats> requests)
+    // The total cost, a bar dividing it by kind of token, a row for each kind, then what the cache saved, reasoning's
+    // share and the number of requests. The figures are added up in Cost.cs. A figure that
+    // leaves something out is marked, so it is never taken for the whole.
+    static string UsageTable(IReadOnlyList<RequestStats> requests)
     {
+        CostSummary summary = CostSummary.Of(requests);
+        bool complete = summary.PricedRequests == summary.Requests;
+        bool nothingPriced = !complete && summary.Cost == 0;
+        string total = complete ? Money(summary.Cost)
+                     : nothingPriced ? "unknown"
+                     : $"at least {Money(summary.Cost)}";
+
+        var html = new StringBuilder(
+            $"<div class=\"headline\"><span>{CostName}</span><b>{total}</b></div>");
+        if(!complete) {
+            html.Append("<div class=\"warning\">Incomplete: usage or pricing is missing for " +
+                        $"{summary.Requests - summary.PricedRequests} of " +
+                        $"{Plural(summary.Requests, "request")}. * marks a partial figure.</div>");
+        }
+        var kinds = new[] {
+            (TokenCategory.OrdinaryInput, "Ordinary input", "ordinary"),
+            (TokenCategory.CachedInput, "Cached input", "cached"),
+            (TokenCategory.CacheWrite, "Cache writes", "written"),
+            (TokenCategory.NonReasoningOutput, "Non-reasoning output", "other"),
+            (TokenCategory.ReasoningOutput, "Reasoning output", "reasoning"),
+            (TokenCategory.UnsplitOutput, "Output, split not reported", "unsplit"),
+        };
+        html.Append(CostBar(summary, kinds));
+        html.Append("<table><tr><th>Token category</th><th>Tokens</th>" +
+                    "<th>USD / 1M</th><th>Cost (USD)</th></tr>");
+        foreach((TokenCategory category, string name, string color) in kinds) {
+            CategoryTotal row = summary.Categories[category];
+            if(category == TokenCategory.UnsplitOutput && row.Tokens == 0) {
+                continue;
+            }
+            string tokens = Partial($"{row.Tokens:N0}", row.TokensComplete, row.Tokens > 0);
+            string cost = Partial(Money(row.Cost), row.CostComplete, row.Cost > 0);
+            html.Append($"<tr><td><i class=\"key {color}\"></i>{name}</td><td>{tokens}</td>" +
+                        $"<td>{RateCell(row)}</td><td>{cost}</td></tr>");
+        }
+        // The total tokens are the API's input and output counts, which hold all the rows.
+        List<long> counts = requests
+            .SelectMany(r => new[] { r.Usage.Input, r.Usage.Output })
+            .Where(count => count != null).Select(count => count.Value).ToList();
+        string allTokens = Partial($"{counts.Sum():N0}", counts.Count == 2 * requests.Count,
+                                   counts.Count > 0);
+        html.Append($"<tr class=\"total\"><td>Total</td><td>{allTokens}</td><td></td>" +
+                    $"<td>{Partial(Money(summary.Cost), complete, !nothingPriced)}</td>" +
+                    "</tr></table>");
+
+        string savings = summary.SavingsRequests == 0 ? "unknown"
+            : Money(summary.CacheSavings) +
+              From(summary.SavingsRequests, summary.Requests);
+        string share = summary.ReasoningShare == null ? "n/a"
+            : (summary.ReasoningShare.Value * 100).ToString("0.0", CultureInfo.InvariantCulture) +
+              "%" + From(summary.ShareRequests, summary.Requests);
         int calls = requests.Sum(request => request.ToolCalls);
-        return $"<div class=\"heading\">Conversation <span>· " +
-               $"{Plural(requests.Count, "request")} · " +
-               $"{requests.Sum(request => request.Seconds):0.0} s · " +
-               $"{Plural(calls, "tool call")}</span></div>" +
-               TotalBar("Input", InputSplit(requests), requests.Count,
-                        "in", "cached", "uncached") +
-               TotalBar("Output", OutputSplit(requests), requests.Count,
-                        "out", "reasoning", "other");
-    }
-    static TokenSplit InputSplit(IReadOnlyList<RequestStats> requests)
-    {
-        return TokenSplit.Of(requests, usage => usage.Input, usage => usage.Cached);
+        html.Append(
+            Stat("Net prompt cache savings", savings) +
+            Stat("Reasoning share of output cost", share) +
+            Stat("API invocations", $"{summary.Requests}") +
+            $"<div class=\"note\">{requests.Sum(request => request.Seconds):0.0} s · " +
+            $"{Plural(calls, "tool call")} · an estimate from pricing.json, not a bill</div>");
+        return html.ToString();
     }
 
-    static TokenSplit OutputSplit(IReadOnlyList<RequestStats> requests)
+    // A stacked bar across the whole width, shared among the kinds of token in proportion to
+    // their cost. It divides only the cost that is known, and there is none to draw if that is
+    // nothing. Pointing at a segment names it.
+    static string CostBar(CostSummary summary,
+                          (TokenCategory Category, string Name, string Color)[] kinds)
     {
-        return TokenSplit.Of(requests, usage => usage.Output, usage => usage.Reasoning);
-    }
-
-    static string TotalBar(string name, TokenSplit split, int requests, string kind,
-                           string partName, string restName)
-    {
-        string keys = "";
-        if(split.Reported == 0) {
-            keys = "Not reported";
-        } else {
-            if(split.Part + split.Rest > 0) {
-                keys += $"<span class=\"{kind}-part\">{partName} {split.Part:N0}</span>" +
-                        $"<span class=\"{kind}-rest\">{restName} {split.Rest:N0}</span>";
-            }
-            if(split.Unsplit > 0) {
-                keys += $"<span class=\"unsplit\">split not reported {split.Unsplit:N0}</span>";
-            }
-            // A sum of what is known is not the total, so say when some are missing.
-            if(split.Reported < requests) {
-                keys += $" (from {split.Reported} of {requests} requests)";
-            }
+        if(summary.Cost == 0) {
+            return "";
         }
-        string total = split.Reported == 0 ? "n/a" : $"{split.Total:N0}";
-        return $"<div class=\"total\"><div>{name}</div>" +
-               $"{Bar(split, kind, $"{name}: {total}")}" +
-               $"<div class=\"count\">{total}</div><div class=\"keys\">{keys}</div></div>";
-    }
-
-    // A stacked bar across the whole width. The segments share it in proportion to their
-    // counts.
-    static string Bar(TokenSplit split, string kind, string tip)
-    {
         var segments = new StringBuilder();
-        foreach((string style, long count) in new[] {
-                    ($"{kind}-part", split.Part), ($"{kind}-rest", split.Rest),
-                    ("unsplit", split.Unsplit) }) {
-            if(count > 0) {
-                segments.Append($"<i class=\"{style}\" style=\"flex-grow:{count}\"></i>");
+        foreach((TokenCategory category, string name, string color) in kinds) {
+            decimal cost = summary.Categories[category].Cost;
+            if(cost > 0) {
+                // Shares of 1000, because a flex-grow total under 1 would not fill the bar.
+                string share = (cost / summary.Cost * 1000).ToString(CultureInfo.InvariantCulture);
+                string percent = (cost / summary.Cost * 100)
+                    .ToString("0.0", CultureInfo.InvariantCulture);
+                segments.Append($"<i class=\"{color}\" style=\"flex-grow:{share}\" " +
+                                $"title=\"{name}: {Money(cost)} ({percent}%)\"></i>");
             }
         }
-        return $"<div class=\"bar\" title=\"{WebUtility.HtmlEncode(tip)}\">{segments}</div>";
+        return $"<div class=\"bar\">{segments}</div>";
     }
+
+    // US dollars to six decimal places, because one request may cost far less than a cent.
+    // A negative amount, as when cache writes cost more than reads saved, has a minus sign.
+    static string Money(decimal amount)
+    {
+        string sign = amount < 0 ? "−" : "";
+        return sign + "$" + Math.Abs(amount).ToString("N6", CultureInfo.InvariantCulture);
+    }
+
+    // A sum as the table shows it: as it is if nothing is missing, with * if it covers only
+    // part, and "unknown" if there is nothing to show for it.
+    static string Partial(string sum, bool complete, bool any)
+    {
+        return complete ? sum : any ? $"{sum}*" : "unknown";
+    }
+
+    // The rate that applied, or the average weighted by tokens if there were several.
+    static string RateCell(CategoryTotal row)
+    {
+        if(row.Rates.Count == 0) {
+            return "unknown";
+        }
+        if(row.Rates.Count == 1) {
+            return PriceList.Rate(row.Rates[0]);
+        }
+        return row.AverageRate == null
+            ? "several"
+            : $"<span title=\"Several rates applied; this is their average, weighted by " +
+              $"tokens\">avg {PriceList.Rate(Math.Round(row.AverageRate.Value, 4))}</span>";
+    }
+
+    static string From(int covered, int requests)
+    {
+        return covered == requests ? "" : $" (from {covered} of {requests} requests)";
+    }
+
+    static string Stat(string name, string value)
+    {
+        return $"<div class=\"stats\"><span>{name}</span><span>{value}</span></div>";
+    }
+
     static string Plural(int count, string noun)
     {
         return $"{count} {noun}{(count == 1 ? "" : "s")}";

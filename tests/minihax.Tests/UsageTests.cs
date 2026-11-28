@@ -72,25 +72,6 @@ public class UsageTests
             new RequestStats(new Usage(null, null, null, null, null), 1, 0) }));
     }
 
-    // For the usage bars: a request that reported a count but not its part is kept apart, and
-    // one that reported neither is not counted.
-    [Fact]
-    public void TokenSplit_KeepsUnknownPartsApart()
-    {
-        var requests = new List<RequestStats> {
-            new RequestStats(new Usage(1000, 200, 50, 10, 1050), 1.0, 0),
-            new RequestStats(new Usage(1500, null, 60, 0, 1560), 1.0, 0),
-            new RequestStats(new Usage(null, null, null, null, null), 1.0, 0),
-        };
-
-        TokenSplit input = TokenSplit.Of(requests, u => u.Input, u => u.Cached);
-
-        Assert.Equal(new TokenSplit(200, 800, 1500, 2), input);
-        Assert.Equal(2500, input.Total);
-        Assert.Equal(new TokenSplit(10, 100, 0, 2),
-                     TokenSplit.Of(requests, u => u.Output, u => u.Reasoning));
-    }
-
     // Through the loop: each request's usage is logged, then the turn's and the conversation's
     // totals. Clear starts the conversation's totals again.
     [Fact]

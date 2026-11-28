@@ -142,11 +142,20 @@ Some things to know when reading the counts:
   input of two requests in one turn to see how much it adds.
 - **The cache is why resending is affordable.** Each request starts with the same instructions,
   tools and earlier context as the one before. The server recognizes that prefix and serves it
-  from its cache, so later requests in a turn show many cached tokens.
+  from its cache, so later requests in a turn can show many cached tokens. To help it, every
+  request of a conversation carries the same `prompt_cache_key`. A short prefix (OpenAI
+  documents a minimum of 1,024 tokens) is not cached at all.
 - **Encrypted length is not a token count.** In the example above, 32 reasoning tokens came back
   as 2,892 characters of encrypted content. Don't estimate one from the other.
 - **Missing is not zero.** If the API leaves a count out, minihax shows `n/a`, and a total says
   how many requests it covers: `2,270 from 2 of 3 requests`.
+
+The **Usage and Cost** panel prices these tokens. Reasoning tokens are billed at the output rate,
+so the panel's **Reasoning output** row and **Reasoning share of output cost** show what thinking
+costs; higher effort usually raises both. Cached input is billed at a lower rate, and on newer
+models writing the cache costs more than ordinary input, so **Net prompt cache savings** can be
+negative in a short conversation. The figures are estimates, not a bill: see "Cost" in
+[architecture.md](architecture.md).
 
 Step 9 logs the totals for the turn and for the conversation. The status bar and the command
 line's prompt show their total tokens.

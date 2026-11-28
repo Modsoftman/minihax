@@ -141,7 +141,9 @@ public class SmokeTests
     public void Gui_SendsAPromptAndShowsTheAnswer()
     {
         using var t = new TestSetup();
-        t.Server.ReplyWith(new JsonObject { ["usage"] = Sse.Usage(900, 0, 40, 30) },
+        JsonObject usage = Sse.Usage(900, 0, 40, 30);
+        usage["input_tokens_details"]["cache_write_tokens"] = 0; // as the endpoint reports
+        t.Server.ReplyWith(new JsonObject { ["usage"] = usage },
                            Sse.Reasoning("SECRET", "Deciding how to greet."),
                            Sse.Message("Hello from the fake server."));
         using Process gui =
@@ -173,15 +175,16 @@ public class SmokeTests
             Assert.NotNull(PageText(window, "context", "Deciding how to greet."));
             Assert.NotNull(PageText(window, "context", "Encrypted reasoning:"));
             Assert.NotNull(LogEntry(window, "5. Usage: API: input 900"));
-            // The usage panel draws the same figures, and has a View menu item of its own.
-            WaitFor("the usage totals", () => PageText(window, "usage", "reasoning 30"));
-            ChooseMenuItem(window, "View", "Token Usage");
+            // The usage panel tabulates the same figures, and has a View menu item of its own.
+            WaitFor("the usage table", () => PageText(window, "usage", "Reasoning output"));
+            Assert.NotNull(PageText(window, "usage", "Equivalent API Cost"));
+            ChooseMenuItem(window, "View", "Usage and Cost");
             WaitFor("the usage panel to hide",
-                    () => PageText(window, "usage", "reasoning 30") == null ? window : null);
+                    () => PageText(window, "usage", "Reasoning output") == null ? window : null);
             Assert.NotNull(PageText(window, "context", "Say hello"));
-            ChooseMenuItem(window, "View", "Token Usage");
+            ChooseMenuItem(window, "View", "Usage and Cost");
             WaitFor("the usage panel to return",
-                    () => PageText(window, "usage", "reasoning 30"));
+                    () => PageText(window, "usage", "Reasoning output"));
 
             // /clear is a command, so minihax answers it without asking the model, and the
             // transcript starts again.

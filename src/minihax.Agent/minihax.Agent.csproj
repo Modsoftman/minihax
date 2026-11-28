@@ -11,4 +11,10 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
 
+  <!-- The price list is data, edited by hand. It is copied next to each program that uses
+       this library. -->
+  <ItemGroup>
+    <Content Include="pricing.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

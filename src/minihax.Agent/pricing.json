@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT
+//
+// API prices that minihax uses to estimate what a conversation costs. Edit this file by hand,
+// then choose Model > Reload Model Pricing. See "Cost" in docs/architecture.md.
+//
+// - Every rate is in US dollars per MILLION tokens, for the Standard processing tier.
+// - A model's "tiers" depend on the length of a request's input. The tier with the largest
+//   "aboveInputTokens" that the input is more than applies to the WHOLE request. A tier
+//   without it is the base tier.
+// - "cacheWrite30m" and "cacheWrite12h" are the rates for input written to the prompt cache,
+//   by how long it is kept. They replace the input rate for those tokens; they are not extra.
+// - Leave out a rate you do not know. minihax then calls the cost incomplete. Never put 0
+//   for an unknown rate.
+// - "effective" is when the price took effect: the model's release, or its latest price change,
+//   according to OpenAI's changelog. The pricing page itself gives no dates.
+{
+  "verified": "2026-11-27",
+  "sources": [
+    "https://developers.openai.com/api/docs/pricing",
+    "https://developers.openai.com/api/docs/guides/prompt-caching",
+    "https://developers.openai.com/api/docs/changelog"
+  ],
+  "models": {
+    "gpt-6.2-astra": {
+      "effective": "2026-11-17",
+      "tiers": [
+        { "input": 8.00, "cachedInput": 0.40, "cacheWrite30m": 10.00, "cacheWrite12h": 20.00, "output": 40.00 },
+        { "aboveInputTokens": 272000, "input": 16.00, "cachedInput": 0.80, "cacheWrite30m": 20.00, "cacheWrite12h": 40.00, "output": 60.00 }
+      ]
+    },
+    "gpt-6.2-sol": {
+      "effective": "2026-11-17",
+      "tiers": [
+        { "input": 2.00, "cachedInput": 0.10, "cacheWrite30m": 2.50, "cacheWrite12h": 5.00, "output": 10.00 },
+        { "aboveInputTokens": 272000, "input": 4.00, "cachedInput": 0.20, "cacheWrite30m": 5.00, "cacheWrite12h": 10.00, "output": 15.00 }
+      ]
+    },
+    "gpt-6.1-sol": {
+      "effective": "2026-09-29",
+      "tiers": [
+        { "input": 2.00, "cachedInput": 0.10, "cacheWrite30m": 2.50, "cacheWrite12h": 5.00, "output": 10.00 },
+        { "aboveInputTokens": 272000, "input": 4.00, "cachedInput": 0.20, "cacheWrite30m": 5.00, "cacheWrite12h": 10.00, "output": 15.00 }
+      ]
+    },
+    "gpt-6.1-terra": {
+      "effective": "2026-10-26",
+      "tiers": [
+        { "input": 1.00, "cachedInput": 0.05, "cacheWrite30m": 1.25, "cacheWrite12h": 2.50, "output": 5.00 },
+        { "aboveInputTokens": 272000, "input": 2.00, "cachedInput": 0.10, "cacheWrite30m": 2.50, "cacheWrite12h": 5.00, "output": 7.50 }
+      ]
+    },
+    "gpt-6-astra": {
+      "effective": "2026-09-03",
+      "tiers": [
+        { "input": 10.00, "cachedInput": 1.00, "cacheWrite30m": 12.50, "cacheWrite12h": 25.00, "output": 50.00 },
+        { "aboveInputTokens": 272000, "input": 20.00, "cachedInput": 2.00, "cacheWrite30m": 25.00, "cacheWrite12h": 50.00, "output": 75.00 }
+      ]
+    },
+    "gpt-6-sol": {
+      "effective": "2026-09-22",
+      "tiers": [
+        { "input": 2.00, "cachedInput": 0.20, "cacheWrite30m": 2.50, "cacheWrite12h": 5.00, "output": 10.00 },
+        { "aboveInputTokens": 272000, "input": 4.00, "cachedInput": 0.40, "cacheWrite30m": 5.00, "cacheWrite12h": 10.00, "output": 15.00 }
+      ]
+    },
+    "gpt-6-luna": {
+      "effective": "2026-09-22",
+      "tiers": [
+        { "input": 0.10, "cachedInput": 0.01, "cacheWrite30m": 0.125, "cacheWrite12h": 0.25, "output": 0.50 },
+        { "aboveInputTokens": 272000, "input": 0.20, "cachedInput": 0.02, "cacheWrite30m": 0.25, "cacheWrite12h": 0.50, "output": 0.75 }
+      ]
+    },
+    "gpt-5.6-sol": {
+      "effective": "2026-08-21",
+      "note": "Promotional price, which the pricing page says lasts until 2026-11-30. The price after that was not published when this was verified.",
+      "tiers": [
+        { "input": 4.00, "cachedInput": 0.40, "cacheWrite30m": 5.00, "cacheWrite12h": 10.00, "output": 20.00 },
+        { "aboveInputTokens": 272000, "input": 8.00, "cachedInput": 0.80, "cacheWrite30m": 10.00, "cacheWrite12h": 20.00, "output": 30.00 }
+      ]
+    },
+    "gpt-5.6-terra": {
+      "effective": "2026-07-30",
+      "tiers": [
+        { "input": 2.00, "cachedInput": 0.20, "cacheWrite30m": 2.50, "cacheWrite12h": 5.00, "output": 12.00 },
+        { "aboveInputTokens": 272000, "input": 4.00, "cachedInput": 0.40, "cacheWrite30m": 5.00, "cacheWrite12h": 10.00, "output": 18.00 }
+      ]
+    },
+    "gpt-5.6-luna": {
+      "effective": "2026-07-30",
+      "tiers": [
+        { "input": 0.20, "cachedInput": 0.02, "cacheWrite30m": 0.25, "cacheWrite12h": 0.50, "output": 1.20 },
+        { "aboveInputTokens": 272000, "input": 0.40, "cachedInput": 0.04, "cacheWrite30m": 0.50, "cacheWrite12h": 1.00, "output": 1.80 }
+      ]
+    },
+    "gpt-5.5": {
+      "effective": "2026-04-24",
+      "note": "No additional cache-write charge, so cache writes are at the input rate.",
+      "tiers": [
+        { "input": 5.00, "cachedInput": 0.50, "cacheWrite30m": 5.00, "output": 30.00 },
+        { "aboveInputTokens": 272000, "input": 10.00, "cachedInput": 1.00, "cacheWrite30m": 10.00, "output": 45.00 }
+      ]
+    },
+    "gpt-5.4": {
+      "effective": "2026-03-05",
+      "note": "No additional cache-write charge, so cache writes are at the input rate.",
+      "tiers": [
+        { "input": 2.50, "cachedInput": 0.25, "cacheWrite30m": 2.50, "output": 15.00 },
+        { "aboveInputTokens": 272000, "input": 5.00, "cachedInput": 0.50, "cacheWrite30m": 5.00, "output": 22.50 }
+      ]
+    },
+    "gpt-5.4-mini": {
+      "effective": "2026-03-17",
+      "note": "No additional cache-write charge, so cache writes are at the input rate. No long-context price is listed.",
+      "tiers": [
+        { "input": 0.75, "cachedInput": 0.075, "cacheWrite30m": 0.75, "output": 4.50 }
+      ]
+    }
+  }
+}

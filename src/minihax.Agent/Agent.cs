@@ -95,6 +95,12 @@ public class Agent
     string systemPrompt;
     JsonArray context = new JsonArray();
 
+    // A random name for this conversation. Every request sends it, so the server knows which
+    // requests share a prefix and can serve that prefix from its prompt cache. Without it the
+    // endpoint makes up a new key for each request, and nothing is ever found in the cache.
+    // Clear picks a new one.
+    string conversationId = Guid.NewGuid().ToString();
+
     // receivedIds[i] is the id context[i] had when the server sent it, or null for the items
     // minihax wrote (prompts and tool results). Step 7 removes the ids from the context
     // itself, so this list exists only to show them; it is never sent.
@@ -217,6 +223,7 @@ public class Agent
     {
         context = new JsonArray();
         receivedIds = new List<string>();
+        conversationId = Guid.NewGuid().ToString();
         Stats.Clear();
         log("Context cleared", null);
         ReportContext();
@@ -311,6 +318,7 @@ public class Agent
                 ["tool_choice"] = "auto",
                 ["store"] = false,
                 ["stream"] = true,
+                ["prompt_cache_key"] = conversationId,
             };
             // How hard the model thinks, and whether it writes a readable summary of that
             // thinking (ModelSettings.cs). With both left at the model's defaults, there is no
@@ -352,7 +360,7 @@ public class Agent
             var stats = new RequestStats(
                 Usage.FromResponse(response), seconds,
                 output.Count(item => (string)item["type"] == "function_call"));
-            Stats.Add(stats);
+            Stats.Add(stats, Settings.Model); // which also prices it (Cost.cs)
             log($"5. Usage: {RequestStats.Describe(new[] { stats })}",
                 response["usage"]?.ToJsonString(Readable));
 
@@ -429,6 +437,8 @@ public class Agent
     {
         var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
         AddHeaders(request);
+        // The same id as the body's prompt_cache_key, as hax and the codex CLI send it.
+        request.Headers.Add("session-id", conversationId);
         request.Content = new StringContent(body, Encoding.UTF8, "application/json");
         HttpResponseMessage response = http.Send(request); // throws on no connection or timeout
         status = (int)response.StatusCode;
