@@ -370,14 +370,16 @@ public class AgentLoopTests
     public void SystemPrompt_IsItsPartsJoined_AndEachPartIsLogged()
     {
         using var t = new TestSetup();
-        string agentsMd = t.WriteFile("AGENTS.md", "Always answer in French.");
+        t.WriteFile("AGENTS.md", "Always answer in French.");
         Environment.CurrentDirectory = t.Folder;
 
         Agent agent = t.CreateAgent();
 
         Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context", "Project Memory" },
                      agent.InstructionParts.Select(part => part.Name));
-        Assert.Equal(agentsMd, agent.InstructionParts[2].Source);
+        // Named relative to the working directory, which Environment gives in full.
+        Assert.Equal("./AGENTS.md", agent.InstructionParts[2].Source);
+        Assert.Contains("## ./AGENTS.md\n\n", agent.InstructionParts[2].Text);
         Assert.Equal(string.Join("\n\n", agent.InstructionParts.Select(part => part.Text)),
                      agent.Instructions);
         foreach(Agent.PromptPart part in agent.InstructionParts) {

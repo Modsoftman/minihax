@@ -77,6 +77,10 @@ public static class Memories
 
     static string IndexPath => Path.Combine(Folder, IndexName);
 
+    // The index as the prompt names it: relative to the working directory, which the
+    // Environment part gives in full, so that the prompt's lines stay short.
+    static string ShownIndexPath => "./" + Files.Display(IndexPath);
+
     // How and when the model should use memory. Step 1 puts it in the system prompt, followed
     // by the index. Each paragraph is wrapped to fit the source width; the model reads a line
     // break inside a paragraph as a space.
@@ -130,18 +134,18 @@ public static class Memories
         try {
             string index = ReadIndex();
             if(index == null) {
-                source = $"no index yet at {IndexPath}";
+                source = $"no index yet at {ShownIndexPath}";
                 text += "There are no memories yet.";
             } else {
-                source = IndexPath;
+                source = ShownIndexPath;
                 if(index.Length > MaxIndex) {
                     index = index.Substring(0, MaxIndex) + "\n\n[The index is longer than " +
                             $"{MaxIndex:N0} characters, so the rest was left out.]";
                 }
-                text += $"## Index ({IndexPath})\n\n" + index;
+                text += $"## Index ({ShownIndexPath})\n\n" + index;
             }
         } catch(Exception ex) when(ex is IOException || ex is UnauthorizedAccessException) {
-            source = $"{IndexPath}, which could not be read";
+            source = $"{ShownIndexPath}, which could not be read";
             text += $"The memory index could not be read: {ex.Message}";
         }
         return new Agent.PromptPart("Project Memory", source, text);

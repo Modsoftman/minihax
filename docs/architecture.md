@@ -78,6 +78,8 @@ The split between the agent and its front ends is the main design rule, and the 
 - a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It tells the model that this is the file's full text, because otherwise models tend to spend their first tool call reading AGENTS.md again;
 - a `# Project Memory` section, always: how and when to use the memory tools, then the memory index, `MEMORY.md`, if there is one (see "Project memory" below). `Memories.PromptPart` builds it; the agent only adds it.
 
+The prompt names the files it loads relative to the working directory, as `./AGENTS.md` and `./.minihax/memories/MEMORY.md`, and so does each part's source. The Environment section already gives the working directory in full, so repeating it in every heading would only make the lines long in the Context panel.
+
 The result is sent as the request's `instructions` field on every request. The agent exposes the parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs one entry per part, giving its name, source and size with its text as the detail, a note if there is no AGENTS.md, then the joined prompt. Step 1 is `BuildSystemPrompt()`. The constructor runs it, `SetModel` runs it again because the Environment part names the model, and `Clear` runs it again so that each new conversation reads the memory index as it is on disk then. All three happen only between conversations, so the system prompt never changes during one, and the prompt cache stays valid.
 
 **2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection (see "The tools" below), and asks it for their `Definitions()`: the tool list exactly as the model receives it, five read-only functions and three memory tools. The agent keeps that list to send with every request, and exposes it as `ToolDefinitions`. Step 2 logs the tools' names with the list as the detail.
@@ -375,6 +377,8 @@ The window has a menu bar and four columns, each a white card with a heading on 
 Below the columns, a status bar shows the model, effort and summary the next request will use, and the total tokens the API reported for the last turn and for the whole conversation. A setting at minihax's default says so, and an effort minihax had to leave out says why.
 
 **File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Context** (Ctrl+K), **View > Usage and Cost** (Ctrl+U) and **View > Request Timeline** (Ctrl+T) are check boxes that show and hide those parts; all start checked. With Usage and Cost and Request Timeline both off, their column goes. **View > Clear Internal Log** (Ctrl+Shift+L) empties the log and the Selected entry box. It clears only the window's copy: the agent, its context and the conversation are unchanged.
+
+Ctrl+mouse wheel over a panel makes its text bigger or smaller, which is useful for demos and screen recordings. Each panel zooms by itself. The four web pages do this on their own, because WebView2 zooms on Ctrl+wheel by default. The Internal log and the Selected entry box are WinForms controls, so `OnLogWheel` does it for them: it changes the control's font by a point for each notch, between 6 and 28 points, and wraps the log again. The zoom is not saved, and the log's minimum width is measured in its unzoomed font, so zooming never widens the window.
 
 The **Model** menu has six items:
 

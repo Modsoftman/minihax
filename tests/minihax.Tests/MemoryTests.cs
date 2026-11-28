@@ -290,13 +290,13 @@ public class MemoryTests
         t.Server.Reply(Sse.Message("ok"));
         agent.Ask("New conversation");
         string afterClear = (string)t.Server.Requests[^1].Body["instructions"];
-        Assert.Contains("## Index (" + IndexPath(t) + ")\n\n" + line, afterClear);
+        Assert.Contains("## Index (./.minihax/memories/MEMORY.md)\n\n" + line, afterClear);
         Assert.DoesNotContain("The secret body", afterClear);
 
         // A restart reads the same files.
         Agent restarted = t.CreateAgent();
         Assert.Equal(afterClear, restarted.Instructions);
-        Assert.Equal(IndexPath(t), restarted.InstructionParts[^1].Source);
+        Assert.Equal("./.minihax/memories/MEMORY.md", restarted.InstructionParts[^1].Source);
     }
 
     // An index with nothing in it counts as no memories, and one that is too long is cut.

@@ -162,12 +162,14 @@ public class Agent
             $"- Working directory: {Environment.CurrentDirectory}\n" +
             $"- Operating system: {RuntimeInformation.OSDescription}\n" +
             $"- Model: {Settings.Model}"));
-        string agentsMd = Path.GetFullPath("AGENTS.md");
+        // Files in the project are named relative to the working directory, which Environment
+        // gives in full, so that the prompt's lines stay short.
+        const string agentsMd = "./AGENTS.md";
         if(File.Exists(agentsMd)) {
             // Coding models tend to open AGENTS.md first, so say it is already here in full.
             parts.Add(new PromptPart("Project Context", agentsMd,
                 "# Project Context\n\n" +
-                "The full text of ./AGENTS.md is included below, so there is no need to read " +
+                $"The full text of {agentsMd} is included below, so there is no need to read " +
                 "it. Its guidance overrides the assistant defaults above.\n\n" +
                 $"## {agentsMd}\n\n" +
                 File.ReadAllText(agentsMd)));
