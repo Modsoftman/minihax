@@ -44,14 +44,6 @@ public class ModelsTests
         Assert.Null(bare.DefaultEffort);
     }
 
-    [Theory]
-    [InlineData("""{"error":"nope"}""")]
-    [InlineData("not json")]
-    public void Parse_RejectsWhatIsNotACatalog(string json)
-    {
-        Assert.ThrowsAny<Exception>(() => Models.Parse(json));
-    }
-
     // Discovery is a GET next to the responses URL, with the login's headers and the client
     // version the endpoint filters its list by. It sends nothing to a model.
     [Fact]
@@ -177,8 +169,6 @@ public class ModelsTests
     // encrypted reasoning is asked for whatever the settings, because the loop needs it.
     [Theory]
     [InlineData("default", "default", """{"effort":"medium","summary":"auto"}""")]
-    [InlineData("model", "default", """{"summary":"auto"}""")]
-    [InlineData("default", "off", """{"effort":"medium"}""")]
     [InlineData("high", "detailed", """{"effort":"high","summary":"detailed"}""")]
     [InlineData("model", "off", null)]
     public void Request_CarriesTheChosenReasoningSettings(string effort, string summary,

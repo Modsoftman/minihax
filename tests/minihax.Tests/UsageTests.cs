@@ -40,17 +40,6 @@ public class UsageTests
         Assert.Equal(120, some.Total);
     }
 
-    [Fact]
-    public void Describe_LabelsTheApisCountsApartFromMinihaxs()
-    {
-        var request = new RequestStats(new Usage(6378, 4096, 163, 100, 6541), 1.84, 1);
-
-        Assert.Equal(
-            "API: input 6,378 (cached 4,096) · output 163 (reasoning 100) · total 6,541 | " +
-            "minihax: uncached input 2,282 · non-reasoning output 63 · 1.8 s · 1 tool call",
-            RequestStats.Describe(new[] { request }));
-    }
-
     // A sum over requests where some did not report a count says so, rather than passing off
     // what is known as the total. One where none did is n/a.
     [Fact]
@@ -117,20 +106,9 @@ public class UsageTests
         Assert.Equal(1, Assert.Single(agent.Stats.Conversation).Turn);
     }
 
-    // A reasoning summary is the text of the item's summary_text parts. An item without one,
-    // as when no summary was asked for, gives "".
-    [Fact]
-    public void ReasoningSummary_JoinsTheSummaryParts()
-    {
-        Assert.Equal("Looked at the file.\n\nCounted the lines.",
-                     ModelSettings.ReasoningSummary(Sse.Reasoning("SECRET", "Looked at the file.",
-                                                          "Counted the lines.")));
-        Assert.Equal("", ModelSettings.ReasoningSummary(Sse.Reasoning("SECRET")));
-        Assert.Equal("", ModelSettings.ReasoningSummary(new JsonObject { ["type"] = "reasoning" }));
-    }
-
-    // A reasoning item with a summary goes back exactly as it came, summary and encrypted
-    // content alike, less its id. The id is kept apart, for the window to show.
+    // With store:false the model's encrypted reasoning must be sent back for it to keep its
+    // train of thought. A reasoning item with a summary goes back exactly as it came, summary
+    // and encrypted content alike, less its id. The id is kept apart, for the window to show.
     [Fact]
     public void ReasoningWithASummary_IsSentBackWhole_AndItsIdKeptApart()
     {

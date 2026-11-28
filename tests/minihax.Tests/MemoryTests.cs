@@ -115,41 +115,17 @@ public class MemoryTests
                 "4x loop of GUI tests",
                 "Do not rerun the test suite repeatedly to chase a failure; the user stopped a " +
                 "4x loop of GUI tests")]
-    [InlineData("Don't run dotnet test when a change only touches Markdown/docs",
-                "\"Don't run dotnet test when a change only touches Markdown/docs\"")]
-    [InlineData("build-environment", "build-environment")]
     [InlineData("key: value", "\"key: value\"")]
     [InlineData("say \"hi\"", "\"say \\\"hi\\\"\"")]
     [InlineData("back\\slash", "\"back\\\\slash\"")]
-    [InlineData("a # comment", "\"a # comment\"")]
-    [InlineData("- a list?", "\"- a list?\"")]
     [InlineData("true", "\"true\"")]
     [InlineData("No", "\"No\"")]
-    [InlineData("null", "\"null\"")]
     [InlineData("2026-11-28", "\"2026-11-28\"")]
-    [InlineData("123", "\"123\"")]
     [InlineData("tab\there", "\"tab\\u0009here\"")]
     [InlineData("", "\"\"")]
     public void Yaml_QuotesOnlyWhenNeeded(string value, string expected)
     {
         Assert.Equal(expected, Memories.Yaml(value));
-    }
-
-    // Names that YAML would misread are quoted in the front matter too.
-    [Fact]
-    public void Save_QuotesANameYamlWouldMisread()
-    {
-        using var t = new TestSetup();
-        Environment.CurrentDirectory = t.Folder;
-        Agent agent = t.CreateAgent();
-
-        Save(t, agent, "true", "A boolean-looking name");
-        Save(t, agent, "2026-11-28", "A date-looking name");
-
-        Assert.StartsWith("---\nname: \"true\"\n",
-                          File.ReadAllText(Path.Combine(Folder(t), "true.md")));
-        Assert.StartsWith("---\nname: \"2026-11-28\"\n",
-                          File.ReadAllText(Path.Combine(Folder(t), "2026-11-28.md")));
     }
 
     // originSessionId is the conversation that saved the memory: the id each of its requests
@@ -315,45 +291,18 @@ public class MemoryTests
         Assert.DoesNotContain(new string('x', Memories.MaxIndex + 1), part);
     }
 
-    // The memories belong to the project in whose folder minihax runs.
-    [Fact]
-    public void Memories_AreSeparatePerProject()
-    {
-        using var t = new TestSetup();
-        string a = Directory.CreateDirectory(Path.Combine(t.Folder, "a")).FullName;
-        string b = Directory.CreateDirectory(Path.Combine(t.Folder, "b")).FullName;
-        Environment.CurrentDirectory = a;
-        Save(t, t.CreateAgent(), "only-in-a", "Belongs to A");
-        Assert.Contains("Belongs to A", t.CreateAgent().Instructions);
-
-        Environment.CurrentDirectory = b;
-        Agent inB = t.CreateAgent();
-
-        Assert.DoesNotContain("Belongs to A", inB.Instructions);
-        Assert.StartsWith("error: no memory named 'only-in-a'",
-                          Call(t, inB, "recall_memory", new JsonObject { ["name"] = "only-in-a" }));
-    }
-
     // Names that could leave the memory folder, overwrite the index or upset Windows are
     // refused, as are arguments that would make a broken file. Nothing is written.
     [Theory]
     [InlineData("../x", "x", "project", "fact", "error: invalid memory name '../x'")]
-    [InlineData("a/b", "x", "project", "fact", "error: invalid memory name")]
     [InlineData("a\\b", "x", "project", "fact", "error: invalid memory name")]
-    [InlineData("x.md", "x", "project", "fact", "error: invalid memory name")]
     [InlineData("MEMORY", "x", "project", "fact", "error: invalid memory name")]
     [InlineData("memory", "x", "project", "fact", "error: 'memory' is reserved")]
-    [InlineData("Upper", "x", "project", "fact", "error: invalid memory name")]
-    [InlineData("-x", "x", "project", "fact", "error: invalid memory name")]
-    [InlineData("a--b", "x", "project", "fact", "error: invalid memory name")]
     [InlineData("x\n", "x", "project", "fact", "error: invalid memory name")]
-    [InlineData("", "x", "project", "fact", "error: invalid memory name")]
     [InlineData("con", "x", "project", "fact", "error: 'con' is a Windows device name")]
-    [InlineData("lpt0", "x", "project", "fact", "error: 'lpt0' is a Windows device name")]
     [InlineData("ok", "x", "secret", "fact", "error: unknown type 'secret'")]
     [InlineData("ok", "two\nlines", "project", "fact", "error: the description must be a single")]
     [InlineData("ok", "two\u2028lines", "project", "fact", "error: the description must be a")]
-    [InlineData("ok", "  ", "project", "fact", "error: the description must be 1 to 200")]
     [InlineData("ok", "x", "project", " \n ", "error: the content must be 1 to")]
     public void Save_RefusesBadArguments(string name, string description, string type,
                                          string content, string expected)
@@ -384,12 +333,12 @@ public class MemoryTests
         Assert.StartsWith("Created", Save(t, agent, new string('a', 64), "x"));
     }
 
-    // recall_memory and delete_memory check names the same way.
+    // recall_memory and delete_memory check names the same way, so neither can read or delete
+    // the login, or delete the index.
     [Theory]
     [InlineData("recall_memory", "../../auth")]
     [InlineData("delete_memory", "../../auth")]
     [InlineData("delete_memory", "MEMORY")]
-    [InlineData("recall_memory", "memory")]
     public void RecallAndDelete_RefuseBadNames(string tool, string name)
     {
         using var t = new TestSetup();

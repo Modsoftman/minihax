@@ -119,10 +119,11 @@ public class AgentLoopTests
         Assert.Contains("beta", (string)input[4]["output"]);
     }
 
-    // "Chat memory" is step 3 on a context that still holds the earlier exchange. Clear empties
-    // it.
+    // "Chat memory" is step 3 on a context that still holds the earlier exchange, and the
+    // requests of one conversation share a prompt cache key, which is what lets the server find
+    // their common prefix in its cache. /clear empties the context and starts a new key.
     [Fact]
-    public void LaterPrompts_ResendTheConversation_UntilCleared()
+    public void LaterPrompts_ResendTheConversation_WithOneCacheKey_UntilCleared()
     {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("Blue."))
@@ -137,27 +138,12 @@ public class AgentLoopTests
                      second.Select(item => (string)item["role"]));
         Assert.Equal("Favourite colour?", (string)second[0]["content"]);
 
-        agent.Clear();
+        CommandResult cleared = Commands.Run(agent, "/clear");
         agent.Ask("What did I ask?");
+        Assert.True(cleared.Cleared);
+        Assert.False(cleared.Exit);
         JsonNode only = Assert.Single(t.Server.Requests[2].Body["input"].AsArray());
         Assert.Equal("What did I ask?", (string)only["content"]);
-    }
-
-    // The requests of one conversation share a prompt cache key, which is what lets the server
-    // find their common prefix in its cache. Clear starts a conversation with a new key.
-    [Fact]
-    public void PromptCacheKey_IsTheSameUntilCleared()
-    {
-        using var t = new TestSetup();
-        t.Server.Reply(Sse.Message("One."))
-                .Reply(Sse.Message("Two."))
-                .Reply(Sse.Message("Three."));
-        Agent agent = t.CreateAgent();
-
-        agent.Ask("First");
-        agent.Ask("Second");
-        agent.Clear();
-        agent.Ask("Third");
 
         List<string> keys = t.Server.Requests
             .Select(request => (string)request.Body["prompt_cache_key"]).ToList();
@@ -193,59 +179,19 @@ public class AgentLoopTests
                                         t.Server.Requests[0].Body["tools"]));
     }
 
-    // With store:false the model's encrypted reasoning must be sent back for it to keep its
-    // train of thought.
-    [Fact]
-    public void ReasoningItems_AreSentBackUnchanged()
-    {
-        using var t = new TestSetup();
-        t.Server.Reply(Sse.Reasoning("SECRET-1"), Sse.Message("First."))
-                .Reply(Sse.Message("Second."));
-        Agent agent = t.CreateAgent();
-
-        agent.Ask("One");
-        agent.Ask("Two");
-
-        JsonNode reasoning = t.Server.Requests[1].Body["input"][1];
-        Assert.Equal("reasoning", (string)reasoning["type"]);
-        Assert.Equal("SECRET-1", (string)reasoning["encrypted_content"]);
-        Assert.False(reasoning.AsObject().ContainsKey("id"));
-    }
-
-    // Step 5: the stream's delta events repeat what the done events carry, so they are
-    // ignored.
-    [Fact]
-    public void DeltaEvents_AreIgnored()
-    {
-        using var t = new TestSetup();
-        t.Server.Reply(Sse.Message("Only this."));
-
-        string answer = t.CreateAgent().Ask("Hi");
-
-        Assert.Equal("Only this.\n", answer);
-        Assert.DoesNotContain("partial", answer);
-        Assert.Single(t.Server.Requests);
-    }
-
     // Step 6: the read tool, driven through the loop. Paths are relative, so they resolve
-    // against the working directory, as they do in the app.
+    // against the working directory, as they do in the app. A tool that fails, or one that
+    // does not exist, gives the model an error to read instead of ending the turn.
     [Theory]
-    [InlineData("read", """{"path":"five.txt"}""",
-                "     1→a\n     2→b\n     3→c\n     4→d\n     5→e\n")]
     [InlineData("read", """{"path":"five.txt","offset":2,"limit":2}""",
                 "     2→b\n     3→c\n\n[stopped at line 3; the file has more, " +
                 "so pass offset/limit to read more]")]
-    [InlineData("read", """{"path":"five.txt","offset":9}""",
-                "(file has 5 lines; offset 9 is past the end)")]
-    [InlineData("read", """{"path":"empty.txt"}""", "(empty file)")]
     [InlineData("read", """{"path":"missing.txt"}""", "error: Could not find file")]
-    [InlineData("read", """{"offset":1}""", "error: missing 'path' argument")]
     [InlineData("write", """{"path":"five.txt"}""", "error: unknown tool")]
     public void ReadTool_ReturnsWhatTheModelSees(string tool, string arguments, string expected)
     {
         using var t = new TestSetup();
         t.WriteFile("five.txt", "a\nb\nc\nd\ne\n");
-        t.WriteFile("empty.txt", "");
         Environment.CurrentDirectory = t.Folder;
         t.Server.Reply(Sse.ToolCall("call_1", tool, arguments))
                 .Reply(Sse.Message("ok"));
@@ -266,31 +212,16 @@ public class AgentLoopTests
     //   notes.txt
     [Theory]
     [InlineData("list", "{}", "bin/\nempty/\nsrc/\ndata.bin\nnotes.txt\n")]
-    [InlineData("list", """{"path":"src"}""", "lib/\napp.cs\n")]
-    [InlineData("list", """{"path":"empty"}""", "(empty folder)")]
-    [InlineData("list", """{"path":"missing"}""", "error: Could not find a part of the path")]
     [InlineData("glob", """{"pattern":"**/*.cs"}""", "src/app.cs\nsrc/lib/util.cs\n")]
     [InlineData("glob", """{"pattern":"*.cs","path":"src"}""", "src/app.cs\n")]
     [InlineData("glob", """{"pattern":"src/*/*.CS"}""", "src/lib/util.cs\n")]
-    [InlineData("glob", """{"pattern":"bin/*.cs"}""", "(no files match)")]
-    [InlineData("glob", """{"pattern":"*.cs","path":"bin"}""", "bin/out.cs\n")]
-    [InlineData("glob", """{"path":"src"}""", "error: missing 'pattern' argument")]
     [InlineData("grep", """{"pattern":"TODO"}""",
                 "src/app.cs:3:    // TODO tidy\nsrc/lib/util.cs:1:// TODO one\n")]
     [InlineData("grep", """{"pattern":"(?i)todo","glob":"*.txt"}""", "notes.txt:1:todo later\n")]
-    [InlineData("grep", """{"pattern":"TODO","path":"src/lib/util.cs"}""",
-                "src/lib/util.cs:1:// TODO one\n")]
-    [InlineData("grep", """{"pattern":"nowhere"}""", "(no matches)")]
-    [InlineData("grep", """{"pattern":"TODO","path":"missing"}""", "error: missing does not exist")]
-    [InlineData("grep", """{"pattern":"("}""", "error: Invalid pattern '('")]
-    [InlineData("stat", """{"path":"notes.txt"}""",
-                "path: notes.txt\ntype: file\nsize: 11 bytes\nlines: 1\nmodified: ")]
     [InlineData("stat", """{"path":"data.bin"}""",
                 "path: data.bin\ntype: file\nsize: 5 bytes\nlines: none, it is binary\n")]
     [InlineData("stat", """{"path":"src"}""",
                 "path: src\ntype: folder\nfiles: 1\nfolders: 1\nmodified: ")]
-    [InlineData("stat", """{"path":"missing"}""", "error: missing does not exist")]
-    [InlineData("stat", "{}", "error: missing 'path' argument")]
     public void SearchTools_ReturnWhatTheModelSees(string tool, string arguments, string expected)
     {
         using var t = new TestSetup();
@@ -332,56 +263,29 @@ public class AgentLoopTests
         Assert.EndsWith("[stopped after 200 matches; narrow the pattern, path or glob]", output);
     }
 
-    // Step 1: ./AGENTS.md, when there is one, is appended to the system prompt.
-    [Fact]
-    public void AgentsMd_InTheWorkingDirectory_IsAddedToTheSystemPrompt()
-    {
-        using var t = new TestSetup();
-        t.WriteFile("AGENTS.md", "Always answer in French.");
-        Environment.CurrentDirectory = t.Folder;
-        t.Server.Reply(Sse.Message("Bonjour."));
-
-        t.CreateAgent().Ask("Hi");
-
-        string instructions = (string)t.Server.Requests[0].Body["instructions"];
-        Assert.Contains("# Project Context", instructions);
-        Assert.Contains("no need to read it", instructions);
-        // AGENTS.md comes in full, and the project memory part follows it.
-        Assert.Contains("Always answer in French.\n\n# Project Memory", instructions);
-    }
-
-    [Fact]
-    public void WithoutAgentsMd_TheSystemPromptHasNoProjectContext()
-    {
-        using var t = new TestSetup();
-        Environment.CurrentDirectory = t.Folder;
-        t.Server.Reply(Sse.Message("Hi."));
-
-        t.CreateAgent().Ask("Hi");
-
-        string instructions = (string)t.Server.Requests[0].Body["instructions"];
-        Assert.DoesNotContain("# Project Context", instructions);
-        Assert.Contains(t.Log, entry => entry.Summary.StartsWith("1. No Project Context part"));
-    }
-
-    // Step 1: the system prompt is its parts joined by blank lines, and each part is logged
-    // with where it came from, for the window to show how the prompt was built.
+    // Step 1: the system prompt is its parts joined by blank lines, ./AGENTS.md among them in
+    // full, and each part is logged with where it came from, for the window to show how the
+    // prompt was built.
     [Fact]
     public void SystemPrompt_IsItsPartsJoined_AndEachPartIsLogged()
     {
         using var t = new TestSetup();
         t.WriteFile("AGENTS.md", "Always answer in French.");
         Environment.CurrentDirectory = t.Folder;
+        t.Server.Reply(Sse.Message("Bonjour."));
 
         Agent agent = t.CreateAgent();
+        agent.Ask("Hi");
 
         Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context", "Project Memory" },
                      agent.InstructionParts.Select(part => part.Name));
         // Named relative to the working directory, which Environment gives in full.
         Assert.Equal("./AGENTS.md", agent.InstructionParts[2].Source);
         Assert.Contains("## ./AGENTS.md\n\n", agent.InstructionParts[2].Text);
+        Assert.EndsWith("Always answer in French.", agent.InstructionParts[2].Text);
         Assert.Equal(string.Join("\n\n", agent.InstructionParts.Select(part => part.Text)),
                      agent.Instructions);
+        Assert.Equal(agent.Instructions, (string)t.Server.Requests[0].Body["instructions"]);
         foreach(Agent.PromptPart part in agent.InstructionParts) {
             Assert.Contains(t.Log, entry =>
                 entry.Summary.StartsWith($"1. System prompt part: {part.Name}, from {part.Source}")

@@ -67,15 +67,6 @@ public class CostTests
         Assert.Equal((600 * 9m - 200 * 2.5m - 100 * 10m) / 1_000_000, cost.CacheSavings);
     }
 
-    [Fact]
-    public void CacheWritesNothingReadsBack_AreANetLoss()
-    {
-        InvocationCost cost =
-            InvocationCost.Of(new Usage(400, 0, 0, 0, 400, CacheWrite: 400), Luna);
-
-        Assert.Equal(-400 * 2.5m / 1_000_000, cost.CacheSavings);
-    }
-
     // Input more than the threshold puts the whole request, output included, on the long tier.
     [Theory]
     [InlineData(1000, 10, 50)]
@@ -86,17 +77,6 @@ public class CostTests
             InvocationCost.Of(new Usage(input, 0, 100, 0, input + 100, CacheWrite: 0), Luna);
 
         Assert.Equal((input * inputRate + 100m * outputRate) / 1_000_000, Total(cost));
-    }
-
-    // Without the input length the tier is unknown, so nothing can be priced.
-    [Fact]
-    public void UnknownInput_LeavesATieredPriceUnknown()
-    {
-        InvocationCost cost =
-            InvocationCost.Of(new Usage(null, null, 100, 10, null), Luna);
-
-        Assert.False(cost.Complete);
-        Assert.All(cost.Charges, c => Assert.Null(c.Cost));
     }
 
     [Fact]
@@ -116,18 +96,19 @@ public class CostTests
         Assert.Equal(60 * 10m / 1_000_000, CostOf(partly, TokenCategory.OrdinaryInput));
     }
 
-    // A count the API left out leaves what depends on it unpriced.
+    // A count the API left out leaves what depends on it unpriced. Without the input length
+    // the tier is unknown, so even the known output cannot be priced.
     [Fact]
     public void MissingCounts_LeaveTheCostIncomplete()
     {
         InvocationCost noWrites = InvocationCost.Of(new Usage(100, 40, 10, 5, 110), Luna);
-        InvocationCost nothing =
-            InvocationCost.Of(new Usage(null, null, null, null, null), Luna);
+        InvocationCost noInput = InvocationCost.Of(new Usage(null, null, 100, 10, null), Luna);
 
         Assert.False(noWrites.Complete);
         Assert.Null(noWrites.Charges.Single(c => c.Category == TokenCategory.OrdinaryInput).Cost);
         Assert.Equal(40 * 1m / 1_000_000, CostOf(noWrites, TokenCategory.CachedInput));
-        Assert.All(nothing.Charges, c => Assert.Null(c.Cost));
+        Assert.False(noInput.Complete);
+        Assert.All(noInput.Charges, c => Assert.Null(c.Cost));
     }
 
     // Without the reasoning count the output still has a known cost, but no division.

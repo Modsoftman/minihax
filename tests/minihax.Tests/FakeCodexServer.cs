@@ -281,18 +281,10 @@ static class Sse
         };
     }
 
-    // A call to the read tool for one file, with optional offset and limit.
-    public static JsonObject Read(string callId, string path, int? offset = null,
-                                  int? limit = null)
+    // A call to the read tool for one whole file.
+    public static JsonObject Read(string callId, string path)
     {
-        var args = new JsonObject { ["path"] = path };
-        if(offset != null) {
-            args["offset"] = offset;
-        }
-        if(limit != null) {
-            args["limit"] = limit;
-        }
-        return ToolCall(callId, "read", args.ToJsonString());
+        return ToolCall(callId, "read", new JsonObject { ["path"] = path }.ToJsonString());
     }
 
     static string Event(JsonObject data)

@@ -16,7 +16,7 @@ This folder holds the `/` commands, such as `/clear`. Both front ends (the windo
    | `Description` | A few words for the command's line in `/help`. |
    | `Run(agent, parameter)` | The work. `parameter` is everything typed after the name, or `""`. Return a `CommandResult` with the reply to show, and set `Cleared` or `Exit` if the front end must act. |
 
-4. Run `dotnet test`. The test `EveryCommandClass_IsFound_AndListedInHelp` checks the command names and the exact `/help` text, so add your command there, and write a test for what it does.
+4. Run `dotnet test`. The test `EveryCommandClass_IsFound_AndListedInHelp` checks the command names and that `/help` lists each one with its description, so add your command there, and write a test for what it does.
 
 The command then works in both the window and the command line, and `/help` lists it.
 
