@@ -124,7 +124,7 @@ class MainForm : Form
         pre.body { max-height: 240px; overflow: auto; margin-bottom: 2px; }
         .fold > .label { display: list-item; list-style: disclosure-closed inside; }
         .fold.open > .label { list-style-type: disclosure-open; }
-        .fold.result:not(.open) > .body { display: none; }
+        .fold.tool:not(.open) > .body { display: none; }
         .fold.message:not(.open) > .body { max-height: 4.5em; overflow: hidden; }
         .more { display: none; color: #656d76; font-style: italic; font-size: 11px; }
         .fold.message:not(.open) > .more { display: block; }
@@ -1326,11 +1326,12 @@ class MainForm : Form
     }
 
     // The context page scrolls to the newest item, and reports clicks on input items: a click
-    // anywhere on an item selects it, open or closed. Tool results and the model's messages
+    // anywhere on an item selects it, open or closed. Tool calls, tool results and messages
     // fold, with the same triangle as the system prompt's: a click anywhere on one also opens
-    // or closes it, unless the click ended a drag that selected text. Tool results always
-    // fold. A message, the user's or the model's, folds only if it is longer than its preview
-    // (measure, again when the panel is resized); a closed one ends with "(click for more)".
+    // or closes it, unless the click ended a drag that selected text. Tool calls and results
+    // always fold. A message, the user's or the model's, folds only if it is longer than its
+    // preview (measured, again when the panel is resized); a closed one ends with "(click for
+    // more)".
     // The page remembers which are open when it replaces the items.
     Task LoadContextPage()
     {
@@ -1681,8 +1682,8 @@ class MainForm : Form
 
     // One context item as HTML: who wrote it and what type it is, then its text. Ids are left
     // out, as they mean nothing to a reader; a tool result is labelled with the call it
-    // answers instead. Selected entry shows an item with its ids. Tool results fold:
-    // a result shows only its label until opened, then its text in a scrolling box. A message
+    // answers instead. Selected entry shows an item with its ids. Tool calls and results fold:
+    // one shows only its label until opened, then its text in a scrolling box. A message
     // too long for its preview folds the same way, showing its first lines until opened.
     static string ContextItem(JsonArray context, int index)
     {
@@ -1700,18 +1701,24 @@ class MainForm : Form
             (who, label, text) = ("model", "Model · reasoning", "");
             bodyHtml = ReasoningBody(item);
         } else if(type == "function_call") {
-            (who, label, text) = ("model", "Model · tool call",
-                                  $"{(string)item["name"]} {(string)item["arguments"]}");
+            // The label shows the call with long values shortened; opening the item shows its
+            // arguments in full, as the model wrote them. A save_memory call holds a whole
+            // memory, so showing all of it at once would crowd out the rest of the context.
+            string name = (string)item["name"];
+            string arguments = (string)item["arguments"];
+            (who, label, text) = ("model",
+                                  "Model · tool call · " + Toolbox.Summarize(name, arguments),
+                                  arguments);
         } else if(type == "function_call_output") {
             (who, label, text) = ("scaffold", ToolResultLabel(context, item),
                                   (string)item["output"]);
         } else {
             (who, label, text) = ("scaffold", type, item.ToJsonString());
         }
-        string tag = type == "function_call_output" ? "pre" : "div";
+        bool toolItem = type == "function_call" || type == "function_call_output";
+        string tag = toolItem ? "pre" : "div";
         // A message gets "fold" from the page, only if it is longer than its preview.
-        string fold = type == "function_call_output" ? " fold result"
-                    : type == "message" ? " message" : "";
+        string fold = toolItem ? " fold tool" : type == "message" ? " message" : "";
         bodyHtml ??= $"<{tag} class=\"body\">{WebUtility.HtmlEncode(text)}</{tag}>";
         if(type == "message") {
             bodyHtml += "<div class=\"more\">(click for more)</div>";

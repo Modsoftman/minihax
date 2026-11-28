@@ -295,7 +295,7 @@ Each tool's limits are constants in its own class, such as `ReadTool.MaxLines`. 
 
 `Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by reflection" below). Nothing else in the code lists the tools, so adding a tool means only writing its class. They come out sorted by name: `delete_memory`, `glob`, `grep`, `list`, `read`, `recall_memory`, `save_memory`, `stat`. Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls `Execute(name, arguments)`. The agent knows the tools only through the toolbox.
 
-`Toolbox.Summarize(name, arguments)` describes a call for people, such as `read(path: Program.cs, offset: 10)`, cutting each value to 40 characters from the middle. The context panel labels tool results with it. It is never sent to the model.
+`Toolbox.Summarize(name, arguments)` describes a call for people, such as `read(path: Program.cs, offset: 10)`, cutting each value to 40 characters from the middle. The context panel labels tool calls and tool results with it. It is never sent to the model.
 
 The static class `Files` holds what several file tools share:
 
@@ -421,13 +421,13 @@ The context panel shows everything the model is sent, colored by who wrote it: b
 |---|---|---|
 | `message`, role `user` | User | the prompt |
 | `reasoning` | Model | in a dashed box labelled **Summary:**, its readable summary (or "None"); then **Encrypted reasoning:** the length of its encrypted content |
-| `function_call` | Model | the tool name and its JSON arguments |
+| `function_call` | Model | labelled with a summary of the call, such as `read(path: Program.cs)`, then its JSON arguments in full |
 | `function_call_output` | Scaffold | labelled with a summary of the call it answers, then the tool's result, exactly as the model reads it |
 | `message`, role `assistant` | Model | its text, as raw Markdown, since that is what the model sees |
 
 A reasoning item's two parts are shown apart because they are different things. The summary is text the server wrote about the reasoning, for people. The encrypted content is the reasoning itself. Its length is in characters of ciphertext, which is not a token count.
 
-Long items fold, with the same triangle as the system prompt: clicking anywhere on one opens or closes it, unless the click ends a drag that selected text. Tool results always fold. A closed one shows only its label; an open one shows its text in a box that scrolls past 240 pixels. A message, the user's or the model's, folds only if it is longer than its three-line preview; the page measures that, and measures again when the panel is resized. A closed message shows the preview and then "(click for more)" on a line of its own, in small grey italics; an open one shows all of it. A message that fits in its preview has no triangle and does not fold. The page remembers which items are open when it replaces them after a context change.
+Long items fold, with the same triangle as the system prompt: clicking anywhere on one opens or closes it, unless the click ends a drag that selected text. Tool calls and tool results always fold, since a call's arguments can be as long as a result: a `save_memory` call holds a whole memory. A closed one shows only its label, where a call's long values are shortened by `Toolbox.Summarize`; an open one shows its text in a box that scrolls past 240 pixels. A message, the user's or the model's, folds only if it is longer than its three-line preview; the page measures that, and measures again when the panel is resized. A closed message shows the preview and then "(click for more)" on a line of its own, in small grey italics; an open one shows all of it. A message that fits in its preview has no triangle and does not fold. The page remembers which items are open when it replaces them after a context change.
 
 The panel shows no ids, which mean nothing to a reader. It shows what minihax keeps and sends; the server may add context of its own, which minihax never sees. Clicking anywhere on an input item, open or closed, shows its JSON, `call_id` included, in **Selected entry**: the page posts the item's index with `chrome.webview.postMessage`, and `OnContextItemClicked` shows that item from the last copy the panel was given, with its received id.
 
