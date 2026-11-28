@@ -83,7 +83,8 @@ public class UsageTests
                            Sse.Read("call_1", path))
                 .ReplyWith(new JsonObject { ["usage"] = Sse.Usage(1200, 1000, 20, 0) },
                            Sse.Message("Done."))
-                .Reply(Sse.Message("No usage here."));
+                .Reply(Sse.Message("No usage here."))
+                .Reply(Sse.Message("After clearing."));
         Agent agent = t.CreateAgent();
 
         agent.Ask("Read it");
@@ -106,9 +107,13 @@ public class UsageTests
         Assert.Equal(3, agent.Stats.Conversation.Count);
         Assert.Equal("2,270 from 2 of 3 requests",
                      RequestStats.TotalTokens(agent.Stats.Conversation));
+        // Each request knows its turn, which the window's timeline groups them by.
+        Assert.Equal(new[] { 1, 1, 2 }, agent.Stats.Conversation.Select(r => r.Turn));
 
         agent.Clear();
         Assert.Empty(agent.Stats.Conversation);
+        agent.Ask("After clearing");
+        Assert.Equal(1, Assert.Single(agent.Stats.Conversation).Turn);
     }
 
     // A reasoning summary is the text of the item's summary_text parts. An item without one,

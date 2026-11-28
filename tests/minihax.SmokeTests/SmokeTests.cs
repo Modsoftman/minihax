@@ -185,6 +185,14 @@ public class SmokeTests
             ChooseMenuItem(window, "View", "Usage and Cost");
             WaitFor("the usage panel to return",
                     () => PageText(window, "usage", "Reasoning output"));
+            // The timeline groups the requests by turn, and hides and returns the same way.
+            WaitFor("the timeline", () => PageText(window, "timeline", "Turn 1"));
+            ChooseMenuItem(window, "View", "Request Timeline");
+            WaitFor("the timeline to hide",
+                    () => PageText(window, "timeline", "Turn 1") == null ? window : null);
+            Assert.NotNull(PageText(window, "usage", "Reasoning output"));
+            ChooseMenuItem(window, "View", "Request Timeline");
+            WaitFor("the timeline to return", () => PageText(window, "timeline", "Turn 1"));
 
             // /clear is a command, so minihax answers it without asking the model, and the
             // transcript starts again.
@@ -196,6 +204,8 @@ public class SmokeTests
                 "The context is empty. A prompt adds the first item."));
             Assert.Null(PageText(window, "context", "Say hello"));
             WaitFor("the empty usage", () => PageText(window, "usage", "No requests yet."));
+            WaitFor("the empty timeline",
+                    () => PageText(window, "timeline", "No requests yet."));
             Assert.Single(t.Server.Requests);
 
             // View > Clear Internal Log empties the log, and later entries still arrive.
@@ -298,7 +308,7 @@ public class SmokeTests
         return PageText(window, "transcript", text);
     }
 
-    // The piece of one of the window's pages, "transcript" or "context", whose whole text is
+    // The piece of one of the window's pages, such as "transcript" or "context", whose whole text is
     // this, or null if there is none. WebView2 exposes a page's text to UI Automation, and the
     // window names each page's control so that its automation id tells them apart.
     static AutomationElement PageText(AutomationElement window, string page, string text)

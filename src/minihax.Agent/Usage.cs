@@ -56,8 +56,10 @@ public record Usage(long? Input, long? Cached, long? Output, long? Reasoning, lo
 
 // One request: the API's token counts, and what minihax measured itself, which is how long
 // the request took from sending to the last byte and how many tool calls the reply asked for.
-// Cost is filled in by UsageTotals.Add.
-public record RequestStats(Usage Usage, double Seconds, int ToolCalls, InvocationCost Cost = null)
+// Cost and Turn (which turn of the conversation it belongs to, from 1) are filled in by
+// UsageTotals.Add.
+public record RequestStats(Usage Usage, double Seconds, int ToolCalls, InvocationCost Cost = null,
+                           int Turn = 0)
 {
     // A one-line description of one request, or of several summed. For example:
     //   API: input 6,378 (cached 4,096) · output 163 (reasoning 100) · total 6,541 |
@@ -112,6 +114,7 @@ public class UsageTotals
 {
     List<RequestStats> requests = new List<RequestStats>();
     int turnStart;
+    int turns; // how many turns have started, so the current turn's number
 
     public PriceList Prices { get; } = new PriceList();
 
@@ -122,17 +125,19 @@ public class UsageTotals
     public void StartTurn()
     {
         turnStart = requests.Count;
+        turns++;
     }
 
     public void Add(RequestStats request, string model)
     {
         InvocationCost cost = InvocationCost.Of(request.Usage, Prices.Find(model));
-        requests.Add(request with { Cost = cost });
+        requests.Add(request with { Cost = cost, Turn = turns });
     }
 
     public void Clear()
     {
         requests = new List<RequestStats>();
         turnStart = 0;
+        turns = 0;
     }
 }

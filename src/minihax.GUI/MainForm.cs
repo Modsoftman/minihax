@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 //
-// The minihax window. It has three columns, each a white card on a grey background:
+// The minihax window. It has four columns, each a white card on a grey background:
 //
 // - Conversation: each prompt in a box, then the answer rendered from Markdown. Below it is
 //   the prompt box, which also takes the / commands in Commands.cs.
 // - Internal log: the agent's log, each entry wrapped to the column's width. Click an entry to
 //   see its full detail below it, such as the exact request JSON or the raw server-sent events
 //   of a response.
-// - Usage and Cost above Context. Usage and Cost tabulates the conversation's tokens and what
-//   they would cost at API prices. Context is everything the model receives, item by item, colored by who wrote it: the user,
+// - Context: everything the model receives, item by item, colored by who wrote it: the user,
 //   the scaffold (minihax itself) or the model.
+// - Usage and Cost above Request timeline. Usage and Cost tabulates the conversation's tokens
+//   and what they would cost at API prices. The timeline tabulates each request's tokens and
+//   cost, with a total for each turn, so you can watch the resent context grow and the prompt
+//   cache take over.
 //
-// The View menu shows and hides the log, usage and context, and clears the log. The Model menu
+// The View menu shows and hides the log, context, usage and timeline, and clears the log. The Model menu
 // chooses the model, its reasoning effort and its reasoning summary, and shows and reloads the
 // price list. The status bar at the bottom shows the settings with the token totals. None of the agent's logic is here; see Agent.cs.
 
@@ -157,6 +160,17 @@ class MainForm : Form
         .unsplit { background: #c3c2b7; }
         """;
 
+    // The timeline page: the usage page's table style (UsageStyle is included before it),
+    // with a heading that stays put while the rows scroll, and a total row heading each turn.
+    const string TimelineStyle = """
+        table { margin: 0; }
+        th { position: sticky; top: 0; background: #fff; }
+        tr.request { cursor: pointer; }
+        tr.request:hover td { background: #f3f5f8; }
+        tr.request td:first-child { color: #656d76; }
+        tr.turn td { font-weight: 600; background: #f6f8fa; border-top: 2px solid #d9dde3; }
+        """;
+
     // The monetary figures' name. minihax's only login is a ChatGPT subscription, which is
     // not billed by the token, so the figures are what the same tokens would cost through the
     // API, not charges.
@@ -177,6 +191,11 @@ class MainForm : Form
         CheckOnClick = true,
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.K,
+    };
+    readonly ToolStripMenuItem timelineMenuItem = new ToolStripMenuItem("Request &Timeline") {
+        CheckOnClick = true,
+        Checked = true,
+        ShortcutKeys = Keys.Control | Keys.T,
     };
     readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
         ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
@@ -201,6 +220,7 @@ class MainForm : Form
     readonly WebView2 transcript = new WebView2 { Dock = DockStyle.Fill, Name = "transcript" };
     readonly WebView2 usageView = new WebView2 { Dock = DockStyle.Fill, Name = "usage" };
     readonly WebView2 contextView = new WebView2 { Dock = DockStyle.Fill, Name = "context" };
+    readonly WebView2 timelineView = new WebView2 { Dock = DockStyle.Fill, Name = "timeline" };
     readonly TextBox promptBox = new TextBox {
         Dock = DockStyle.Fill,
         Multiline = true,
@@ -242,11 +262,13 @@ class MainForm : Form
         Font = new Font("Consolas", 9.5f),
     };
 
-    // Three columns from two splits: sideSplit puts the side column (usageSplit: usage above
-    // context) on the right of conversationSplit, which puts the log (logSplit, with its
-    // detail) on the right of the conversation. Hiding a column or a panel collapses its side
-    // of a split.
+    // Four columns from three splits: sideSplit puts conversationSplit on the left and
+    // rightSplit on the right. conversationSplit puts the log (logSplit, with its detail) on
+    // the right of the conversation. rightSplit puts the context on the left of the usage
+    // column (usageSplit: usage above the timeline). Hiding a column or a panel collapses its
+    // side of a split.
     readonly SplitContainer sideSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
+    readonly SplitContainer rightSplit = new PreviewSplitContainer { Dock = DockStyle.Fill };
     readonly SplitContainer usageSplit = new PreviewSplitContainer {
         Dock = DockStyle.Fill,
         Orientation = Orientation.Horizontal,
@@ -269,6 +291,9 @@ class MainForm : Form
     // The context as the panel last showed it, so a click on an item can show its JSON.
     JsonArray shownContext = new JsonArray();
     IReadOnlyList<string> shownIds = new string[0];
+
+    // The requests as the timeline last showed them, so a click on one can describe it.
+    IReadOnlyList<RequestStats> shownRequests = new RequestStats[0];
 
     // Builds the window's controls and wires up their events. The agent is created later, in
     // OnLoad, so that an error creating it can be shown in the window.
@@ -308,11 +333,13 @@ class MainForm : Form
         logSplit.Panel2.Controls.Add(Card("Selected entry", logDetail));
         conversationSplit.Panel2.Controls.Add(logSplit);
         usageSplit.Panel1.Controls.Add(Card("Usage and Cost", usageView));
-        usageSplit.Panel2.Controls.Add(Card("Context", contextView));
+        usageSplit.Panel2.Controls.Add(Card("Request timeline", timelineView));
+        rightSplit.Panel1.Controls.Add(Card("Context", contextView));
+        rightSplit.Panel2.Controls.Add(usageSplit);
         sideSplit.Panel1.Controls.Add(conversationSplit);
-        sideSplit.Panel2.Controls.Add(usageSplit);
+        sideSplit.Panel2.Controls.Add(rightSplit);
         foreach(SplitContainer split in
-                new[] { sideSplit, usageSplit, conversationSplit, logSplit }) {
+                new[] { sideSplit, rightSplit, usageSplit, conversationSplit, logSplit }) {
             split.SplitterWidth = 8;
         }
 
@@ -322,7 +349,8 @@ class MainForm : Form
         exitItem.Click += (sender, e) => Close();
         menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
         menu.Items.Add(new ToolStripMenuItem("&View", null,
-            logMenuItem, usageMenuItem, contextMenuItem, new ToolStripSeparator(),
+            logMenuItem, contextMenuItem, usageMenuItem, timelineMenuItem,
+            new ToolStripSeparator(),
             clearLogItem));
         clearLogItem.Click += (sender, e) => ClearLog();
         // A placeholder in each list, so it shows its arrow before it is first opened.
@@ -366,23 +394,33 @@ class MainForm : Form
             conversationSplit.Panel2Collapsed = !logMenuItem.Checked;
         usageMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         contextMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
+        timelineMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         Load += OnLoad;
     }
 
-    // Shows usage and context as the View menu says. With both off, the whole side column
-    // goes, because a SplitContainer cannot collapse both of its panels.
+    // Shows context, usage and the timeline as the View menu says. A SplitContainer cannot
+    // collapse both of its panels, so when both sides of a split are off, the split itself
+    // goes, from the split that holds it.
     void ShowSidePanels()
     {
-        bool usage = usageMenuItem.Checked;
         bool context = contextMenuItem.Checked;
-        sideSplit.Panel2Collapsed = !usage && !context;
-        if(usage && context) {
-            usageSplit.Panel1Collapsed = false;
-            usageSplit.Panel2Collapsed = false;
-        } else if(usage) {
-            usageSplit.Panel2Collapsed = true; // which shows panel 1 if it was collapsed
-        } else if(context) {
-            usageSplit.Panel1Collapsed = true;
+        bool usageColumn = usageMenuItem.Checked || timelineMenuItem.Checked;
+        sideSplit.Panel2Collapsed = !context && !usageColumn;
+        ShowBoth(rightSplit, context, usageColumn);
+        ShowBoth(usageSplit, usageMenuItem.Checked, timelineMenuItem.Checked);
+    }
+
+    // Shows the panels of a split that are wanted. With neither wanted it changes nothing,
+    // because the split holding this one hides it.
+    static void ShowBoth(SplitContainer split, bool first, bool second)
+    {
+        if(first && second) {
+            split.Panel1Collapsed = false;
+            split.Panel2Collapsed = false;
+        } else if(first) {
+            split.Panel2Collapsed = true; // which shows panel 1 if it was collapsed
+        } else if(second) {
+            split.Panel1Collapsed = true;
         }
     }
 
@@ -423,16 +461,17 @@ class MainForm : Form
     // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)
     {
-        // About 45% conversation, 25% log and 30% usage and context.
-        sideSplit.SplitterDistance = sideSplit.Width * 7 / 10;
+        // About 36% conversation, 20% log, 24% context and 20% usage and timeline.
+        sideSplit.SplitterDistance = sideSplit.Width * 14 / 25;
         conversationSplit.SplitterDistance = conversationSplit.Width * 9 / 14;
+        rightSplit.SplitterDistance = rightSplit.Width * 6 / 11;
         logSplit.SplitterDistance = logSplit.Height / 2;
         // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
         // of padding above and below, 33 CSS pixels. It is set here, before the window first
         // appears, so that nothing jumps when the page loads. WebView2 scales a page by the
         // display's scale and also by the Windows "Text size" setting, which WinForms leaves
         // out, so both are applied. It keeps its height when the window is resized, so the
-        // context gets the rest.
+        // timeline gets the rest.
         int textSize = Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", null)
             as int? ?? 100; // a percentage, absent until the setting is first changed
@@ -451,14 +490,19 @@ class MainForm : Form
         await transcript.EnsureCoreWebView2Async(webViewEnvironment);
         await usageView.EnsureCoreWebView2Async(webViewEnvironment);
         await contextView.EnsureCoreWebView2Async(webViewEnvironment);
+        await timelineView.EnsureCoreWebView2Async(webViewEnvironment);
         transcript.CoreWebView2.NavigationStarting += OnNavigationStarting;
         usageView.CoreWebView2.NavigationStarting += OnNavigationStarting;
         contextView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+        timelineView.CoreWebView2.NavigationStarting += OnNavigationStarting;
         usageView.CoreWebView2.WebMessageReceived += FitUsagePanel;
         contextView.CoreWebView2.WebMessageReceived += OnContextItemClicked;
+        timelineView.CoreWebView2.WebMessageReceived += OnTimelineRequestClicked;
         await LoadUsagePage();
         await LoadContextPage();
+        await LoadTimelinePage();
         ShowUsage(new RequestStats[0]);
+        ShowTimeline(new RequestStats[0]);
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
             agent.ContextChanged = OnContextChanged;
@@ -947,7 +991,7 @@ class MainForm : Form
             "<script>window.scrollTo(0, document.body.scrollHeight);</script></body></html>");
     }
 
-    // The usage and context pages are each loaded once. Later updates replace their contents
+    // The usage, context and timeline pages are each loaded once. Later updates replace their contents
     // with a web message instead of reloading them, because NavigateToString refuses pages
     // over 2 MB and a long context, full of file contents, can be bigger than that.
     static Task LoadPage(WebView2 view, string style, string body)
@@ -1018,6 +1062,7 @@ class MainForm : Form
         IReadOnlyList<RequestStats> conversation = agent.Stats.Conversation;
         BeginInvoke(new Action(() => {
             ShowUsage(conversation);
+            ShowTimeline(conversation);
             ShowContext(context, receivedIds);
         }));
     }
@@ -1181,6 +1226,125 @@ class MainForm : Form
             $" The server sent it with the id {id}, which step 7 removed.");
         logDetail.Text = $"{about}\n\n{shownContext[i].ToJsonString(Readable)}"
             .ReplaceLineEndings("\r\n");
+    }
+
+    // The timeline page replaces its table with what it is sent. It scrolls to the newest
+    // request, and reports clicks on a request by its index in the conversation.
+    Task LoadTimelinePage()
+    {
+        return LoadPage(timelineView, UsageStyle + TimelineStyle,
+            "<div id=\"rows\"></div><script>" +
+            "window.chrome.webview.addEventListener('message', e => {" +
+            " document.getElementById('rows').innerHTML = e.data;" +
+            " window.scrollTo(0, document.body.scrollHeight); });" +
+            "document.addEventListener('click', e => {" +
+            " const row = e.target.closest('[data-index]');" +
+            " if(row) { window.chrome.webview.postMessage(row.dataset.index); } });" +
+            "</script>");
+    }
+
+    // Shows each request of the conversation, grouped by turn.
+    void ShowTimeline(IReadOnlyList<RequestStats> conversation)
+    {
+        shownRequests = conversation;
+        string html = conversation.Count == 0
+            ? "<div class=\"note\">No requests yet.</div>"
+            : TimelineHtml(conversation);
+        timelineView.CoreWebView2.PostWebMessageAsString(html);
+    }
+
+    // The token columns of the timeline, in the usage table's order: each one's heading, its
+    // full name for the heading's tooltip, and how to read its count from a request's usage.
+    // Ordinary input and non-reasoning output are worked out by subtraction, so they are
+    // null, "n/a", if a count they come from was not reported.
+    static readonly (string Heading, string Name, Func<Usage, long?> Count)[] TimelineColumns = {
+        ("Input", "Ordinary input", u => u.Input - u.Cached - u.CacheWrite),
+        ("Cached", "Cached input", u => u.Cached),
+        ("Written", "Cache writes", u => u.CacheWrite),
+        ("Output", "Non-reasoning output", u => u.NonReasoning),
+        ("Reasoning", "Reasoning output", u => u.Reasoning),
+    };
+
+    // One table, in a section for each turn: first a row that adds up the turn's requests so
+    // far, then a row per request, giving its tokens by category, its tool calls and its cost.
+    // The page is sent again after each request, so a running turn's total grows as its
+    // requests come in. Requests are numbered through the whole conversation. Every request is
+    // sent the whole context again, so the input grows from row to row; from the second
+    // request on, most of it should be cached.
+    static string TimelineHtml(IReadOnlyList<RequestStats> requests)
+    {
+        var html = new StringBuilder("<table><tr><th>#</th>");
+        foreach((string heading, string name, _) in TimelineColumns) {
+            html.Append($"<th title=\"{name}\">{heading}</th>");
+        }
+        html.Append("<th title=\"Tool calls the response asked for\">Tools</th>" +
+                    "<th>Cost (USD)</th></tr>");
+        int i = 0;
+        foreach(IGrouping<int, RequestStats> turn in requests.GroupBy(r => r.Turn)) {
+            html.Append(TurnRow(turn.Key, turn.ToList()));
+            foreach(RequestStats request in turn) {
+                string title = WebUtility.HtmlEncode(RequestStats.Describe(new[] { request }));
+                html.Append($"<tr class=\"request\" data-index=\"{i}\" title=\"{title}\">" +
+                            $"<td>{i + 1}</td>");
+                foreach((_, _, Func<Usage, long?> count) in TimelineColumns) {
+                    long? tokens = count(request.Usage);
+                    html.Append($"<td>{(tokens == null ? "n/a" : $"{tokens:N0}")}</td>");
+                }
+                html.Append($"<td>{request.ToolCalls}</td>" +
+                            $"<td>{CostCell(new[] { request })}</td></tr>");
+                i++;
+            }
+        }
+        return html.Append("</table>").ToString();
+    }
+
+    // The row that adds up one turn's requests. A sum that leaves out a count the API did not
+    // report ends in *, as in the usage table.
+    static string TurnRow(int turn, IReadOnlyList<RequestStats> requests)
+    {
+        var html = new StringBuilder($"<tr class=\"turn\"><td>Turn {turn}</td>");
+        foreach((_, _, Func<Usage, long?> count) in TimelineColumns) {
+            List<long> known = requests.Select(r => count(r.Usage)).Where(c => c != null)
+                                       .Select(c => c.Value).ToList();
+            html.Append($"<td>{Partial($"{known.Sum():N0}", known.Count == requests.Count,
+                                       known.Count > 0)}</td>");
+        }
+        return html.Append($"<td>{requests.Sum(r => r.ToolCalls)}</td>" +
+                           $"<td>{CostCell(requests)}</td></tr>").ToString();
+    }
+
+    // What these requests cost, marked as the usage panel marks a partial figure.
+    static string CostCell(IReadOnlyList<RequestStats> requests)
+    {
+        List<Charge> charges = requests.SelectMany(r => r.Cost?.Charges ?? new Charge[0])
+                                       .ToList();
+        List<decimal> known = charges.Where(c => c.Cost != null).Select(c => c.Cost.Value)
+                                     .ToList();
+        bool complete = requests.All(r => r.Cost != null && r.Cost.Complete);
+        return Partial(Money(known.Sum()), complete, known.Count > 0);
+    }
+
+    // A click on a request in the timeline shows its figures, and each charge of its cost, in
+    // the Selected entry box.
+    void OnTimelineRequestClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if(!int.TryParse(e.TryGetWebMessageAsString(), out int i) || i < 0 ||
+           i >= shownRequests.Count) {
+            return;
+        }
+        logList.ClearSelected();
+        RequestStats request = shownRequests[i];
+        var text = new StringBuilder(
+            $"Request {i + 1} of the conversation, in turn {request.Turn}.\n\n" +
+            $"{RequestStats.Describe(new[] { request })}\n\n" +
+            $"{CostName}: {CostCell(new[] { request })}\n");
+        foreach(Charge charge in request.Cost?.Charges ?? new Charge[0]) {
+            string tokens = charge.Tokens == null ? "n/a" : $"{charge.Tokens:N0}";
+            string rate = charge.Rate == null ? "unknown" : PriceList.Rate(charge.Rate.Value);
+            string cost = charge.Cost == null ? "unknown" : Money(charge.Cost.Value);
+            text.Append($"  {charge.Category}: {tokens} tokens at {rate} per 1M = {cost}\n");
+        }
+        logDetail.Text = text.ToString().ReplaceLineEndings("\r\n");
     }
 
     // Shows what the model receives on each request: the system prompt and tools, which the

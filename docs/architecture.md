@@ -29,7 +29,7 @@ what reasoning models do inside the loop, and how to experiment with them.
 | `Tools/` | The tools the model can call: the `Tool` base class, one class per tool, the `Toolbox` that holds them and the `Files` helpers. No UI code. |
 | `Commands/` | The `/` commands that both front ends share: the `Command` base class, one class per command, and `Commands`, which finds and runs them. No UI code. |
 | `Discovery.cs` | Finds the tool and command classes by reflection. |
-| `MainForm.cs` | The window: menu, transcript, prompt box, internal log, usage and cost panel, context panel. No agent logic. |
+| `MainForm.cs` | The window: menu, transcript, prompt box, internal log, context panel, usage and cost panel, request timeline. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
 
@@ -70,8 +70,8 @@ other Windows-only API. `Agent` reports everything it does through a single call
 2. The `MainForm` constructor builds every control in code (there are no designer files) and
    wires up the events.
 3. `MainForm.OnLoad` creates the WebView2 environment, with its user data folder at
-   `%LOCALAPPDATA%\minihax\WebView2`, and starts its three pages in it: the transcript, the
-   usage panel and the context panel. The default location sits next to the host executable,
+   `%LOCALAPPDATA%\minihax\WebView2`, and starts its four pages in it: the transcript, the
+   usage panel, the context panel and the request timeline. The default location sits next to the host executable,
    which is `C:\Program Files\dotnet` when the app runs as `dotnet minihax.dll` under the VS
    Code debugger, and that folder is not writable.
 4. `OnLoad` then constructs the `Agent`. The constructor does the two one-time steps of the
@@ -289,7 +289,8 @@ too. Missing counts are never treated as 0.
 `RequestStats` adds what minihax measured itself: the seconds from sending the request to the
 last byte, and the number of tool calls the response asked for. The agent keeps one per
 request in `agent.Stats`, a `UsageTotals`: `Ask` calls `StartTurn` and then `Add` for each
-request, and `Clear` empties it. `Stats.Turn` and `Stats.Conversation` give the requests of the
+request, and `Clear` empties it. `Add` also gives each request its `Turn`, the number of the
+turn it belongs to, counting from 1, which the window's request timeline groups by. `Stats.Turn` and `Stats.Conversation` give the requests of the
 current turn and of the whole conversation. `RequestStats.Describe` writes one line, with the
 API's figures and minihax's apart:
 
@@ -438,22 +439,24 @@ Selecting an entry shows that string.
 
 ## The window
 
-The window has a menu bar and three columns, each a white card with a heading on a grey
+The window has a menu bar and four columns, each a white card with a heading on a grey
 background. From left to right:
 
 - **Conversation**: the transcript (below) and the prompt box.
 - **Internal log** above **Selected entry**: one entry per log call, and the full detail of
   the entry you click.
-- **Usage and Cost** above **Context**: the conversation's tokens and estimated cost, and what
-  the model receives on every request.
+- **Context**, the full height of the window: what the model receives on every request.
+- **Usage and Cost** above **Request timeline**: the conversation's tokens and estimated cost,
+  and each request's tokens and cost, with a total for each turn.
 
 Below the columns, a status bar shows the model, effort and summary the next request will use,
 and the total tokens the API reported for the last turn and for the whole conversation. A
 setting at minihax's default says so, and an effort minihax had to leave out says why.
 
-**File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Usage and Cost**
-(Ctrl+U) and **View > Context** (Ctrl+K) are check boxes that show and hide those parts; all
-start checked. With Usage and Cost and Context both off, their column goes. **View > Clear
+**File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Context**
+(Ctrl+K), **View > Usage and Cost** (Ctrl+U) and **View > Request Timeline** (Ctrl+T) are
+check boxes that show and hide those parts; all start checked. With Usage and Cost and Request
+Timeline both off, their column goes. **View > Clear
 Internal Log** (Ctrl+Shift+L) empties the log and the Selected entry box. It clears only the
 window's copy: the agent, its context and the conversation are unchanged.
 
@@ -475,11 +478,13 @@ others), so they are never out of date. WinForms menus have no radio buttons, so
 checks one item. If you choose another model when there is a conversation, the window asks
 whether to clear it first. With no conversation yet, it just switches. While a turn runs, or
 the catalog is being fetched, `SetBusy` disables **Send** and the whole **Model** menu. The log and its
-detail are one column and are hidden together. The columns come from two `SplitContainer`s
-(`sideSplit` holds `conversationSplit` and `usageSplit`; `conversationSplit` holds the
-conversation and the log), so hiding a column collapses one side of a split. `usageSplit` puts
-usage and cost above the context, and `ShowSidePanels` collapses its panels, or the whole side column,
-to match the View menu.
+detail are one column and are hidden together. The columns come from three `SplitContainer`s
+(`sideSplit` holds `conversationSplit` and `rightSplit`; `conversationSplit` holds the
+conversation and the log; `rightSplit` holds the context and the usage column), so hiding a
+column collapses one side of a split. `usageSplit` puts usage and cost above the timeline. A
+split cannot collapse both its panels, so `ShowSidePanels` collapses the panels that are off
+and, when both sides of a split are off, that split's side of the split holding it, to match
+the View menu.
 
 The splits are `PreviewSplitContainer`s. While you drag a splitter, a half-transparent bar
 (`PreviewBar`) shows where it will go, and the columns are resized once, when you let go. A
@@ -512,7 +517,7 @@ non-reasoning output, reasoning output and the total, giving tokens, the rate in
 and the cost to six decimal places. Where different rates applied to a row, it shows their
 average weighted by tokens, marked `avg`. Below the table are the net prompt cache savings,
 reasoning's share of the output cost and the number of API invocations, with the seconds and
-tool calls. There are no per-request or per-turn costs.
+tool calls. Each request's figures are in the request timeline below it.
 
 A figure that leaves something out is never shown as complete: the total reads `at least $…` or
 `unknown`, a warning says how many requests are not fully priced, partial cells end in `*`, and
@@ -521,10 +526,31 @@ the savings and share say how many requests they cover.
 The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page
 before the window appears, so nothing jumps. After that the page reports its height whenever
 that changes, and `FitUsagePanel` moves the splitter to match, up to two thirds of the column. It keeps
-that height when the window is resized, so the context gets the rest.
+that height when the window is resized, so the request timeline gets the rest.
 
 The panel updates whenever the context does, so a request appears at step 7.
 `OnContextChanged` copies the figures on the loop's thread, before the loop can add to them.
+
+### The request timeline
+
+The timeline is a table of the same requests as the usage panel, one row each, numbered
+through the whole conversation: if turn 1 made requests 1 to 3, turn 2 starts at 4. Its columns
+are the usage table's token categories (ordinary input, cached input, cache writes,
+non-reasoning output, reasoning output; pointing at a heading gives its full name), then
+**Tools**, the tool calls the response asked for, then the request's cost. Each turn
+(`RequestStats.Turn`) begins with a **Turn n** row that adds up its requests. The table is
+sent again after each request, at step 7, so a running turn's total grows as its requests
+come in.
+
+Each request sends the whole context again, so the input grows from row to row, and from the
+second request on most of it should be cached: the table shows the loop and the prompt cache at
+work. A count the API did not report shows `n/a`, and a turn's sum or a cost that leaves
+something out ends in `*`, as in the usage panel.
+
+Pointing at a row gives its `RequestStats.Describe` line, with its seconds.
+Clicking a row shows that line and each charge of its cost in **Selected entry**, as clicking a
+context item does. The timeline is updated with the usage panel, in `OnContextChanged`, and
+empties with it on `/clear`.
 
 ### The context panel
 
@@ -560,7 +586,7 @@ steps 3 and 7 and in `Clear()`. It does so on the loop's thread, so the window h
 while the window reads its copy. The CLI and the tests that don't need it leave
 `ContextChanged` unset.
 
-The usage and context pages are each loaded once, and each update replaces its items with
+The usage, context and timeline pages are each loaded once, and each update replaces its items with
 `PostWebMessageAsString`, because `NavigateToString` refuses pages over 2 MB and a context
 full of file contents can be bigger than that.
 
@@ -809,10 +835,11 @@ so together they show the pieces still fit.
   transcript and the steps in the internal log. It then sends `/clear` and checks that the
   transcript starts again without a request to the model. It also checks that the context
   panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`; and
-  that the usage panel shows the table, hides and returns with **View > Usage and Cost**, and empties.
-  Last, it chooses **View > Clear Internal Log** and checks that the log empties and then
-  takes the next entry. Each page's WebView2 control
-  has a `Name` (`transcript` or `context`), which UI Automation reports as its automation id,
+  that the usage panel shows the table, hides and returns with **View > Usage and Cost**, and empties;
+  and that the request timeline shows **Turn 1**, hides and returns with **View > Request
+  Timeline**, and empties. Last, it chooses **View > Clear Internal Log** and checks that the
+  log empties and then takes the next entry. Each page's WebView2 control
+  has a `Name` (`transcript`, `usage`, `context` or `timeline`), which UI Automation reports as its automation id,
   so the test looks for text in one page at a time. A window opens briefly, so it needs
   a desktop session. At the end, whether the test passed or failed, it saves a picture of the window to
   `smoke-test-gui.png` in the top folder, which `.gitignore` lists. `PrintWindow` draws it, so
