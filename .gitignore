@@ -2,5 +2,5 @@ bin/
 obj/
 .env
 minihax.log
-# Written by the GUI smoke test.
-/smoke-test-gui.png
+# Written by the GUI system test.
+/system-test-gui.png

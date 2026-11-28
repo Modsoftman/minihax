@@ -10,6 +10,8 @@
 // - The command line and window tests run the built minihax-cli.exe and minihax.exe as
 //   separate processes. MINIHAX_API_URL points them at a fake server on localhost, and
 //   CODEX_HOME at a fake login, so they need no network and no account.
+// - The system test runs minihax.exe against the real endpoint, in this repository, for two
+//   turns at Extra High effort, and saves a picture of the window to system-test-gui.png.
 
 using System;
 using System.Diagnostics;
@@ -134,9 +136,7 @@ public class SmokeTests
     }
 
     // minihax.exe: type a prompt, press Send, and see the answer in the transcript and the
-    // steps in the internal log. UI Automation drives the window as a screen reader would. At
-    // the end, pass or fail, a picture of the window is saved to smoke-test-gui.png in the top
-    // folder (.gitignore lists it), so you can see what the test saw.
+    // steps in the internal log. UI Automation drives the window as a screen reader would.
     [Fact]
     public void Gui_SendsAPromptAndShowsTheAnswer()
     {
@@ -216,9 +216,65 @@ public class SmokeTests
             WaitFor("the next entry", () => LogEntry(window, "Context cleared"));
             Assert.Null(LogEntry(window, "2. Tools defined"));
         } finally {
+            // Close the window as a person would, so WebView2 shuts down cleanly.
+            gui.CloseMainWindow();
+            if(!gui.WaitForExit(10_000)) {
+                gui.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    // minihax.exe against the real endpoint, in the repository's own folder, as a person
+    // would use it: Extra High reasoning and two turns about this code. It checks only that
+    // each turn ends with an answer, since a real model's words cannot be predicted. At the
+    // end, pass or fail, a picture of the window is saved to system-test-gui.png in the top
+    // folder (.gitignore lists it), so you can see how the columns hold a real conversation.
+    // Like the live test it needs a current codex login and the network, and it uses more of
+    // your ChatGPT plan. To run the other tests without it: --filter "Category!=System".
+    [Fact]
+    [Trait("Category", "System")]
+    public void System_Gui_TwoTurnsAboutThisAppAtExtraHighEffort()
+    {
+        var start = new ProcessStartInfo(
+            BuiltApp("minihax.GUI", "net10.0-windows", "minihax.exe")) {
+            WorkingDirectory = RepoRoot(),
+            UseShellExecute = false,
+        };
+        // The real endpoint, whatever the shell running the tests has set.
+        start.Environment.Remove("MINIHAX_API_URL");
+        using Process gui = Process.Start(start);
+        try {
+            AutomationElement window = WaitFor("the window", () => {
+                gui.Refresh();
+                return gui.MainWindowHandle == IntPtr.Zero
+                    ? null
+                    : AutomationElement.FromHandle(gui.MainWindowHandle);
+            });
+            WaitFor("the agent", () => LogEntry(window, "2. Tools defined"));
+            WaitFor("the model list", () => LogEntry(window, "in the catalog"));
+            WaitFor("Send", () => SendButton(window).Current.IsEnabled ? window : null);
+
+            ChooseMenuItem(window, "Model", "Reasoning Effort", "Extra High (xhigh)");
+            WaitFor("the effort in the status bar", () => StatusText(window, "Effort: xhigh"));
+
+            // A turn at Extra High can read many files and think for minutes.
+            TimeSpan turn = TimeSpan.FromMinutes(15);
+            Send(window, "Tell me about this app.");
+            WaitFor("the first answer",
+                    () => LogEntries(window, "8-9. No tool calls") == 1 ? window : null, turn);
+            WaitFor("Send after the first turn",
+                    () => SendButton(window).Current.IsEnabled ? window : null);
+            Send(window, "What are the implications of adding an edit tool?");
+            WaitFor("the second answer",
+                    () => LogEntries(window, "8-9. No tool calls") == 2 ? window : null, turn);
+            WaitFor("Send after the second turn",
+                    () => SendButton(window).Current.IsEnabled ? window : null);
+            WaitFor("the second turn in the timeline",
+                    () => PageText(window, "timeline", "Turn 2"));
+        } finally {
             gui.Refresh();
             if(!gui.HasExited && gui.MainWindowHandle != IntPtr.Zero) {
-                string picture = Path.Combine(RepoRoot(), "smoke-test-gui.png");
+                string picture = Path.Combine(RepoRoot(), "system-test-gui.png");
                 try {
                     SaveScreenshot(gui.MainWindowHandle, picture);
                     output.WriteLine($"Window saved to {picture}");
@@ -280,18 +336,37 @@ public class SmokeTests
         ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
     }
 
-    // Opens one of the window's menus and chooses an item from it, as clicks would.
-    static void ChooseMenuItem(AutomationElement window, string menuName, string itemName)
+    // Opens one of the window's menus, and any submenus on the way, and chooses the last item
+    // named, as clicks would: ChooseMenuItem(window, "View", "Usage and Cost").
+    static void ChooseMenuItem(AutomationElement window, params string[] path)
     {
-        AutomationElement menu = window.FindFirst(TreeScope.Descendants, new AndCondition(
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
-            new PropertyCondition(AutomationElement.NameProperty, menuName)));
-        ((ExpandCollapsePattern)menu.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
-        AutomationElement item = WaitFor(itemName, () => menu.FindFirst(TreeScope.Descendants,
-            new AndCondition(
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
-                new PropertyCondition(AutomationElement.NameProperty, itemName))));
-        ((InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        AutomationElement parent = window;
+        for(int i = 0; i < path.Length; i++) {
+            string name = path[i];
+            AutomationElement within = parent;
+            AutomationElement item = WaitFor(name, () => within.FindFirst(TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty,
+                                          ControlType.MenuItem),
+                    new PropertyCondition(AutomationElement.NameProperty, name))));
+            if(i < path.Length - 1) {
+                ((ExpandCollapsePattern)item.GetCurrentPattern(ExpandCollapsePattern.Pattern))
+                    .Expand();
+            } else {
+                ((InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            }
+            parent = item;
+        }
+    }
+
+    // The status bar's text, if it contains this, or null.
+    static AutomationElement StatusText(AutomationElement window, string text)
+    {
+        return window
+            .FindAll(TreeScope.Descendants, new PropertyCondition(
+                AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>()
+            .FirstOrDefault(label => label.Current.Name.Contains(text));
     }
 
     // The Send button. It is disabled while a turn runs or the model list is being fetched.
@@ -425,11 +500,23 @@ public class SmokeTests
             .FirstOrDefault(entry => entry.Current.Name.Contains(text));
     }
 
-    // Polls until find returns something, for up to a minute.
-    static T WaitFor<T>(string what, Func<T> find) where T : class
+    // How many of the window's internal log entries contain this.
+    static int LogEntries(AutomationElement window, string text)
+    {
+        AutomationElement logList = window.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List),
+            new PropertyCondition(AutomationElement.FrameworkIdProperty, "WinForm")));
+        return logList == null ? 0 : logList
+            .FindAll(TreeScope.Children, Condition.TrueCondition)
+            .Cast<AutomationElement>()
+            .Count(entry => entry.Current.Name.Contains(text));
+    }
+
+    // Polls until find returns something, for up to a minute unless a limit is given.
+    static T WaitFor<T>(string what, Func<T> find, TimeSpan? limit = null) where T : class
     {
         var clock = Stopwatch.StartNew();
-        while(clock.Elapsed < TimeSpan.FromMinutes(1)) {
+        while(clock.Elapsed < (limit ?? TimeSpan.FromMinutes(1))) {
             T found = find();
             if(found != null) {
                 return found;

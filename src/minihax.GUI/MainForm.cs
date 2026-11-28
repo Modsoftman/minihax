@@ -174,6 +174,7 @@ class MainForm : Form
         tr.request { cursor: pointer; }
         tr.request:hover td { background: #f3f5f8; }
         tr.request td:first-child { color: #656d76; }
+        td:first-child { white-space: nowrap; }
         tr.turn td { font-weight: 600; background: #f6f8fa; border-top: 2px solid #d9dde3; }
         """;
 
@@ -181,6 +182,17 @@ class MainForm : Form
     // not billed by the token, so the figures are what the same tokens would cost through the
     // API, not charges.
     const string CostName = "Equivalent API Cost";
+
+    // The narrowest each column may be, chosen so that a real conversation's figures fit with
+    // little wrapping and no sideways scrolling. The pages' widths are in CSS pixels, which
+    // WebView2 enlarges (see PageScale); the usage column's is the timeline's, the wider of
+    // its two tables. The log's is in characters: most of its summaries fit on one line. The
+    // conversation takes any width left over.
+    const int ConversationMinWidth = 380;
+    const int ContextMinWidth = 300;
+    const int UsageMinWidth = 400;
+    const int LogMinChars = 52;
+    const int BodyMargin = 10; // the backdrop showing left and right of the columns
 
     readonly MenuStrip menu = new MenuStrip { Padding = new Padding(6, 3, 0, 3) };
     readonly ToolStripMenuItem logMenuItem = new ToolStripMenuItem("&Internal Log") {
@@ -306,9 +318,6 @@ class MainForm : Form
     public MainForm()
     {
         Text = $"minihax - {Environment.CurrentDirectory}";
-        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
-        Size = new Size(Math.Min(1600, screen.Width * 9 / 10),
-                        Math.Min(950, screen.Height * 9 / 10));
         Font = new Font("Segoe UI", 9.75f);
         BackColor = Backdrop;
         ForeColor = Ink;
@@ -380,7 +389,10 @@ class MainForm : Form
         menu.Renderer = new ToolStripProfessionalRenderer(new MenuColors());
         menu.BackColor = Backdrop;
 
-        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 4, 10, 10) };
+        var body = new Panel {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(BodyMargin, 4, BodyMargin, 10),
+        };
         body.Controls.Add(sideSplit);
         Controls.Add(body);
         Controls.Add(statusStrip);
@@ -396,12 +408,83 @@ class MainForm : Form
         logList.DrawItem += OnDrawLogEntry;
         logList.Resize += (sender, e) => RewrapLog();
         logList.SelectedIndexChanged += OnLogSelected;
-        logMenuItem.CheckedChanged += (sender, e) =>
+        logMenuItem.CheckedChanged += (sender, e) => {
             conversationSplit.Panel2Collapsed = !logMenuItem.Checked;
+            SetColumnMinimums();
+        };
         usageMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         contextMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         timelineMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
+        DpiChanged += (sender, e) => SetColumnMinimums();
         Load += OnLoad;
+
+        // Wide enough for every column at its narrowest, and at least 1600 pixels at 100%
+        // scale, but no more than nine tenths of the screen.
+        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        int needed = ColumnMinimums().Sum() + 3 * sideSplit.SplitterWidth + Chrome;
+        Size = new Size(Math.Min(screen.Width * 9 / 10, Math.Max(needed, 1600 * DeviceDpi / 96)),
+                        Math.Min(screen.Height * 9 / 10, 950 * DeviceDpi / 96));
+    }
+
+    // How much WebView2 enlarges a page: by the display's scale, and also by the Windows
+    // "Text size" setting, which WinForms leaves out.
+    double PageScale
+    {
+        get {
+            int textSize = Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", null)
+                as int? ?? 100; // a percentage, absent until the setting is first changed
+            return DeviceDpi / 96.0 * textSize / 100;
+        }
+    }
+
+    // The window's width that is not columns or splitters: its frame and the margins.
+    int Chrome => Width - ClientSize.Width + 2 * BodyMargin;
+
+    // The narrowest each column may be on this display, in pixels: conversation, log, context
+    // and usage, each with its card's border. If nine tenths of the screen cannot hold them
+    // all, they shrink in proportion.
+    int[] ColumnMinimums()
+    {
+        const int border = 2;
+        double page = PageScale;
+        int[] widths = {
+            (int)(ConversationMinWidth * page) + border,
+            MeasureLogText(new string('0', LogMinChars)) + LogIndent + 8 +
+                SystemInformation.VerticalScrollBarWidth + border, // see LogLineWidth
+            (int)(ContextMinWidth * page) + border,
+            (int)(UsageMinWidth * page) + border,
+        };
+        int room = Screen.FromControl(this).WorkingArea.Width * 9 / 10
+                   - 3 * sideSplit.SplitterWidth - Chrome;
+        int total = widths.Sum();
+        if(total > room) {
+            widths = widths.Select(width => width * room / total).ToArray();
+        }
+        return widths;
+    }
+
+    // Gives each split the minimum widths of the columns it holds, and the window the sum of
+    // the columns shown. Hidden columns need no room, so this runs again whenever one is shown
+    // or hidden. The window grows first, so the splits have room for their new minimums.
+    void SetColumnMinimums()
+    {
+        int[] min = ColumnMinimums();
+        int gap = sideSplit.SplitterWidth;
+        bool usageColumn = usageMenuItem.Checked || timelineMenuItem.Checked;
+        int left = logMenuItem.Checked ? min[0] + gap + min[1] : min[0];
+        int right = contextMenuItem.Checked && usageColumn ? min[2] + gap + min[3]
+                  : contextMenuItem.Checked ? min[2]
+                  : usageColumn ? min[3]
+                  : 0;
+        int columns = right > 0 ? left + gap + right : left;
+        MinimumSize = new Size(columns + Chrome, 0);
+        sideSplit.Panel1MinSize = left;
+        sideSplit.Panel2MinSize = right;
+        conversationSplit.Panel1MinSize = min[0];
+        conversationSplit.Panel2MinSize = logMenuItem.Checked ? min[1] : 0;
+        rightSplit.Panel1MinSize = contextMenuItem.Checked ? min[2] : 0;
+        rightSplit.Panel2MinSize = usageColumn ? min[3] : 0;
     }
 
     // Shows context, usage and the timeline as the View menu says. A SplitContainer cannot
@@ -414,6 +497,7 @@ class MainForm : Form
         sideSplit.Panel2Collapsed = !context && !usageColumn;
         ShowBoth(rightSplit, context, usageColumn);
         ShowBoth(usageSplit, usageMenuItem.Checked, timelineMenuItem.Checked);
+        SetColumnMinimums();
     }
 
     // Shows the panels of a split that are wanted. With neither wanted it changes nothing,
@@ -509,10 +593,14 @@ class MainForm : Form
     // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)
     {
-        // About 36% conversation, 20% log, 24% context and 20% usage and timeline.
-        sideSplit.SplitterDistance = sideSplit.Width * 14 / 25;
-        conversationSplit.SplitterDistance = conversationSplit.Width * 9 / 14;
-        rightSplit.SplitterDistance = rightSplit.Width * 6 / 11;
+        // The log, context and usage columns start at their narrowest, and the conversation
+        // has the rest.
+        SetColumnMinimums();
+        int gap = sideSplit.SplitterWidth;
+        sideSplit.SplitterDistance = sideSplit.Width - gap - sideSplit.Panel2MinSize;
+        conversationSplit.SplitterDistance =
+            conversationSplit.Width - gap - conversationSplit.Panel2MinSize;
+        rightSplit.SplitterDistance = rightSplit.Panel1MinSize;
         logSplit.SplitterDistance = logSplit.Height / 2;
         // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
         // of padding above and below, 33 CSS pixels. It is set here, before the window first
@@ -520,10 +608,7 @@ class MainForm : Form
         // display's scale and also by the Windows "Text size" setting, which WinForms leaves
         // out, so both are applied. It keeps its height when the window is resized, so the
         // timeline gets the rest.
-        int textSize = Registry.GetValue(
-            @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", null)
-            as int? ?? 100; // a percentage, absent until the setting is first changed
-        SetUsageHeight((int)Math.Ceiling(33.0 * DeviceDpi / 96 * textSize / 100));
+        SetUsageHeight((int)Math.Ceiling(33.0 * PageScale));
         usageSplit.FixedPanel = FixedPanel.Panel1;
         promptBox.Focus();
 

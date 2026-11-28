@@ -520,6 +520,20 @@ split cannot collapse both its panels, so `ShowSidePanels` collapses the panels 
 and, when both sides of a split are off, that split's side of the split holding it, to match
 the View menu.
 
+Each column has a minimum width, chosen so that a real conversation's figures fit with little
+wrapping and no sideways scrolling: 380 CSS pixels for the conversation, 300 for the context
+and 400 for the usage column (the timeline's eight columns need that much), and 52 characters
+of the log's font for the log, which holds most of its summaries on one line. WebView2
+enlarges a page by the display's scale and also by the Windows "Text size" setting, so
+`PageScale` multiplies the pages' widths by both. `ColumnMinimums` works the widths out in
+pixels for the display the window is on, and shrinks them in proportion if nine tenths of
+the screen cannot hold them all. `SetColumnMinimums` gives each split the minimums of the
+columns it holds and the window the sum of the columns shown, as `MinimumSize`. It runs again
+whenever a column is shown or hidden, and when the window moves to a display of another
+scale. The window starts wide enough for every column, at least 1600 pixels at 100% scale,
+but no more than nine tenths of the screen. The log, context and usage columns start at their
+minimums, and the conversation has the rest.
+
 Dragging the window's right edge widens the last column shown, and dragging its left edge
 widens the conversation. Any other resize, such as maximizing, scales all the columns. While
 an edge drag runs, `WndProc` sees `WM_SIZING`, which says which edge moves, and `FixColumns`
@@ -869,7 +883,7 @@ part of requests (`ModelsTests.cs`), token usage and reasoning summaries
   `log` callback. They need no hooks of their own in `Agent.cs`.
 - Some tests change the working directory, so the tests run one at a time.
 
-`tests/minihax.SmokeTests` holds five smoke tests. Each runs minihax the way a person would,
+`tests/minihax.SmokeTests` holds six smoke tests. Each runs minihax the way a person would,
 so together they show the pieces still fit.
 
 - **Live** creates an `Agent` with no test arguments, so it sends real requests to the Codex
@@ -895,9 +909,19 @@ so together they show the pieces still fit.
   log empties and then takes the next entry. Each page's WebView2 control
   has a `Name` (`transcript`, `usage`, `context` or `timeline`), which UI Automation reports as its automation id,
   so the test looks for text in one page at a time. A window opens briefly, so it needs
-  a desktop session. At the end, whether the test passed or failed, it saves a picture of the window to
-  `smoke-test-gui.png` in the top folder, which `.gitignore` lists. `PrintWindow` draws it, so
-  the picture is right even when another window covers minihax.
+  a desktop session.
+- **System GUI** runs the built `minihax.exe` against the real endpoint, like **Live**, with
+  the repository's top folder as its working directory. It chooses **Model > Reasoning
+  Effort > Extra High (xhigh)**, asks "Tell me about this app.", waits for the answer, then
+  asks "What are the implications of adding an edit tool?". A real model's words cannot be
+  predicted, so it checks only that each turn ends with a final answer and that the timeline
+  shows **Turn 2**. At the end, whether the test passed or failed, it saves a picture of the
+  window to `system-test-gui.png` in the top folder, which `.gitignore` lists, so you can see
+  how the columns hold a real conversation. `PrintWindow` draws it, so the picture is right
+  even when another window covers minihax. A turn at Extra High can read many files and
+  think for minutes, so each turn may take up to 15. It uses more of your ChatGPT plan than
+  **Live**; its trait is `Category=System`, so `dotnet test --filter "Category!=System"` runs
+  the rest without it.
 - **GUI exit** starts `minihax.exe` the same way, sends `/exit`, and checks that the window
   closes without sending anything to the model.
 - The CLI and GUI tests use the same `FakeCodexServer` as the agent loop tests. A separate
