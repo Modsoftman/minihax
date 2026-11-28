@@ -844,4 +844,5 @@ so together they show the pieces still fit.
 - Every source file starts with `// SPDX-License-Identifier: MIT`.
 - When behavior changes, add or update a test, and update this document. Update the README only
   if setup changes.
+- Lines end with LF, in the repository and on disk. `.gitattributes` makes Git keep them so.
 - Files are committed as mode 644, and `bin/` and `obj/` are not committed.

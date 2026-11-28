@@ -1,0 +1,4 @@
+# LF line endings on every machine, whatever its core.autocrlf says. C# raw string literals,
+# such as the system prompt, take their line breaks from the source file, so this also makes
+# every build send the same text. text=auto leaves binary files alone.
+* text=auto eol=lf
