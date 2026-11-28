@@ -34,7 +34,7 @@ public class CodexClient
     public const string CodexClientVersion = "0.171.0";
 
     // What to tell the user when the endpoint answers 401.
-    public const string LoginExpired = "The ChatGPT login has expired. Run `codex` to refresh it.";
+    public const string LoginExpired = "The ChatGPT login has expired. Open the ChatGPT app to refresh it.";
 
     readonly HttpClient http;
     readonly string accessToken;
@@ -61,8 +61,8 @@ public class CodexClient
             Timeout = TimeSpan.FromMinutes(10),
         };
 
-        // Credentials: the codex CLI's saved login. minihax never refreshes it; running
-        // `codex` does. Like codex, look in $CODEX_HOME if it is set, else ~/.codex.
+        // Credentials: the codex CLI's saved login. minihax never refreshes it; the ChatGPT
+        // app does. Like codex, look in $CODEX_HOME if it is set, else ~/.codex.
         string codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                          ".codex");
@@ -74,7 +74,7 @@ public class CodexClient
         accountId = (string)tokens?["account_id"];
         if(accessToken == null || accountId == null) {
             throw new InvalidOperationException(
-                $"No ChatGPT login in {AuthPath}. Run `codex login` first.");
+                $"No ChatGPT login in {AuthPath}. Sign in to the ChatGPT app first.");
         }
     }
 

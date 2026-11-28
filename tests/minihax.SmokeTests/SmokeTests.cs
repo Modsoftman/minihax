@@ -6,7 +6,7 @@
 //
 // - The live test sends one real request to the Codex endpoint, using the codex login of
 //   whoever runs it ($CODEX_HOME or ~/.codex/auth.json). It fails if there is no login or it
-//   has expired: run `codex login`, or `codex` to refresh it.
+//   has expired: sign in to the ChatGPT app, or open it to refresh the login.
 // - The command line and window tests run the built minihax-cli.exe and minihax.exe as
 //   separate processes. MINIHAX_API_URL points them at a fake server on localhost, and
 //   CODEX_HOME at a fake login, so they need no network and no account.

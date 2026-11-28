@@ -437,7 +437,7 @@ public class AgentLoopTests
 
         var error = Assert.Throws<InvalidOperationException>(() => t.CreateAgent());
 
-        Assert.Contains("codex login", error.Message);
+        Assert.Contains("ChatGPT app", error.Message);
     }
 
     [Fact]

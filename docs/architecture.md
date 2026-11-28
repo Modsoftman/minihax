@@ -1,9 +1,6 @@
 # How minihax works
 
-minihax is a Windows desktop app, with a minimal command-line twin, that runs one agent loop
-against one model endpoint, with five read-only tools. This document explains how the pieces fit together, how they map to hax,
-and how to work on the code. The README covers setup. [reasoning.md](reasoning.md) explains
-what reasoning models do inside the loop, and how to experiment with them.
+minihax is a Windows desktop app, with a minimal command-line twin, that runs one agent loop against one model endpoint, with five read-only tools. This document explains how the pieces fit together, how they map to hax, and how to work on the code. The README covers setup. [reasoning.md](reasoning.md) explains what reasoning models do inside the loop, and how to experiment with them.
 
 ## Projects and files
 
@@ -34,15 +31,7 @@ what reasoning models do inside the loop, and how to experiment with them.
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
 
-The split between the agent and its front ends is the main design rule, and the projects
-enforce it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any
-other Windows-only API. `Agent` reports everything it does through a single callback,
-`Action<string, string> log`, which takes a one-line summary and the full detail (or null).
-`MainForm` passes its own `Log` method as that callback, the CLI passes one that appends to
-`minihax.log`, and the tests pass one of their own. The window also sets the agent's
-`ContextChanged` property to see the context itself (see "The window" below), and its
-`StreamEvent` property to see the model's reply while it is still being written (see "The
-transcript").
+The split between the agent and its front ends is the main design rule, and the projects enforce it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any other Windows-only API. `Agent` reports everything it does through a single callback, `Action<string, string> log`, which takes a one-line summary and the full detail (or null). `MainForm` passes its own `Log` method as that callback, the CLI passes one that appends to `minihax.log`, and the tests pass one of their own. The window also sets the agent's `ContextChanged` property to see the context itself (see "The window" below), and its `StreamEvent` property to see the model's reply while it is still being written (see "The transcript").
 
 ```
  ┌─────────────────────────── MainForm (UI thread) ───────────────────────────┐
@@ -70,20 +59,10 @@ transcript").
 ## Startup
 
 1. `Program.Main` enables per-monitor DPI and visual styles, then runs `MainForm`.
-2. The `MainForm` constructor builds every control in code (there are no designer files) and
-   wires up the events.
-3. `MainForm.OnLoad` creates the WebView2 environment, with its user data folder at
-   `%LOCALAPPDATA%\minihax\WebView2`, and starts its four pages in it: the transcript, the
-   usage panel, the context panel and the request timeline. The default location sits next to the host executable,
-   which is `C:\Program Files\dotnet` when the app runs as `dotnet minihax.dll` under the VS
-   Code debugger, and that folder is not writable.
-4. `OnLoad` then constructs the `Agent`. The constructor does the two one-time steps of the
-   loop (below) and reads credentials. If it throws, for example because there is no login,
-   the error appears in the transcript and **Send** is disabled.
-5. Finally `OnLoad` fetches the model catalog in the background (see "Models and reasoning
-   settings" below). **Send** starts disabled, so nothing can be sent before the agent exists, and it
-   and the **Model** menu wait for the catalog. If it fails, the log says
-   why, the status bar says there is no model list, and minihax works on with its defaults.
+2. The `MainForm` constructor builds every control in code (there are no designer files) and wires up the events.
+3. `MainForm.OnLoad` creates the WebView2 environment, with its user data folder at `%LOCALAPPDATA%\minihax\WebView2`, and starts its four pages in it: the transcript, the usage panel, the context panel and the request timeline. The default location sits next to the host executable, which is `C:\Program Files\dotnet` when the app runs as `dotnet minihax.dll` under the VS Code debugger, and that folder is not writable.
+4. `OnLoad` then constructs the `Agent`. The constructor does the two one-time steps of the loop (below) and reads credentials. If it throws, for example because there is no login, the error appears in the transcript and **Send** is disabled.
+5. Finally `OnLoad` fetches the model catalog in the background (see "Models and reasoning settings" below). **Send** starts disabled, so nothing can be sent before the agent exists, and it and the **Model** menu wait for the catalog. If it fails, the log says why, the status bar says there is no model list, and minihax works on with its defaults.
 
 ## The agent loop
 
@@ -91,36 +70,23 @@ transcript").
 
 ### Once, in the constructor
 
-**1. System prompt.** Up to three parts, each a `PromptPart` with a name, the source of its
-text and the text, joined by blank lines:
+**1. System prompt.** Up to three parts, each a `PromptPart` with a name, the source of its text and the text, joined by blank lines:
 
 - the fixed `SystemPrompt` constant, adapted from hax for a read-only agent;
 - an `# Environment` section: working directory, OS description and model name;
-- a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It
-  tells the model that this is the file's full text, because otherwise models tend to spend
-  their first tool call reading AGENTS.md again.
+- a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It tells the model that this is the file's full text, because otherwise models tend to spend their first tool call reading AGENTS.md again.
 
-The result is sent as the request's `instructions` field on every request. The agent exposes
-the parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs four
-entries: one per part, giving its name, source and size with its text as the detail (or a
-note that there is no AGENTS.md), then the joined prompt. Step 1 is `BuildSystemPrompt()`.
-`SetModel` runs it again, because the Environment part names the model.
+The result is sent as the request's `instructions` field on every request. The agent exposes the parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs four entries: one per part, giving its name, source and size with its text as the detail (or a note that there is no AGENTS.md), then the joined prompt. Step 1 is `BuildSystemPrompt()`. `SetModel` runs it again, because the Environment part names the model.
 
-**2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection
-(see "The tools" below), and asks it for their `Definitions()`: the tool list exactly as the
-model receives it, five read-only functions. The agent keeps that list to send with every request,
-and exposes it as `ToolDefinitions`. Step 2 logs the tools' names with the list as the detail.
+**2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection (see "The tools" below), and asks it for their `Definitions()`: the tool list exactly as the model receives it, five read-only functions. The agent keeps that list to send with every request, and exposes it as `ToolDefinitions`. Step 2 logs the tools' names with the list as the detail.
 
 ### Every prompt, in `Ask()`
 
-One prompt is one **turn**. A turn makes one **request** to the model, then another after
-each response that asks for tools, so a turn may be several requests. The log numbers them:
-`4. Request 2: ...`.
+One prompt is one **turn**. A turn makes one **request** to the model, then another after each response that asks for tools, so a turn may be several requests. The log numbers them: `4. Request 2: ...`.
 
 **3. Append the user prompt** to `context` as a `message` item with role `user`.
 
-**4. Submit.** Build a Responses API request holding the model, the system prompt, a copy of
-the whole `context`, the tools, and these settings:
+**4. Submit.** Build a Responses API request holding the model, the system prompt, a copy of the whole `context`, the tools, and these settings:
 
 | Field | Value | Why |
 |---|---|---|
@@ -132,58 +98,30 @@ the whole `context`, the tools, and these settings:
 | `include` | `reasoning.encrypted_content` | With `store:false`, the model's reasoning comes back encrypted and must be resent so the model keeps its train of thought across tool calls. Always sent, whatever the settings. |
 | `text.verbosity` | `low` | |
 
-The log entry gives the effort and summary asked for, and its detail is the request body
-exactly as sent. `CodexClient.Post()` sends it with a synchronous `HttpClient.Send` that
-returns as soon as the headers arrive (`HttpCompletionOption.ResponseHeadersRead`), then reads
-the body a line at a time. Each event of a successful reply goes to the agent's `StreamEvent`
-callback, if one is set, the moment its line arrives; the agent itself does nothing with them.
-`Post` still returns the entire body, after the last event, and a `Stopwatch` times it. With
-`ResponseHeadersRead`, `HttpClient.Timeout` covers only the wait for the headers, so `Post`
-keeps its ten-minute limit on the whole reply with a `CancellationTokenSource` of its own.
+The log entry gives the effort and summary asked for, and its detail is the request body exactly as sent. `CodexClient.Post()` sends it with a synchronous `HttpClient.Send` that returns as soon as the headers arrive (`HttpCompletionOption.ResponseHeadersRead`), then reads the body a line at a time. Each event of a successful reply goes to the agent's `StreamEvent` callback, if one is set, the moment its line arrives; the agent itself does nothing with them. `Post` still returns the entire body, after the last event, and a `Stopwatch` times it. With `ResponseHeadersRead`, `HttpClient.Timeout` covers only the wait for the headers, so `Post` keeps its ten-minute limit on the whole reply with a `CancellationTokenSource` of its own.
 
-**5. Receive.** `CodexClient.SseToResponse()` turns the buffered server-sent events back into one response
-object. It keeps each `response.output_item.done` item and takes the status from the final
-`response.completed`, `response.failed` or `response.incomplete` event. It ignores the
-incremental delta events, because a done event repeats their content in full. Anything other
-than HTTP 200 with status `completed` throws. A 401 gets a message telling you to refresh the
-login.
+**5. Receive.** `CodexClient.SseToResponse()` turns the buffered server-sent events back into one response object. It keeps each `response.output_item.done` item and takes the status from the final `response.completed`, `response.failed` or `response.incomplete` event. It ignores the incremental delta events, because a done event repeats their content in full. Anything other than HTTP 200 with status `completed` throws. A 401 gets a message telling you to refresh the login.
 
-The `output` array holds items of three types: `reasoning`, `message` (text) and
-`function_call` (a tool request).
+The `output` array holds items of three types: `reasoning`, `message` (text) and `function_call` (a tool request).
 
 Step 5 logs, in order:
 
 - the HTTP status, the size, the time taken, and the raw stream as the detail;
 - the response pieced back together, as indented JSON;
-- the reasoning settings asked for, and apart from them the ones the API reports in the
-  response's `reasoning` object. They can differ: asked for `summary: auto`, the endpoint
-  reports `detailed`, and with effort left out it reports the effort it chose;
+- the reasoning settings asked for, and apart from them the ones the API reports in the response's `reasoning` object. They can differ: asked for `summary: auto`, the endpoint reports `detailed`, and with effort left out it reports the effort it chose;
 - the request's token usage (see "Token usage" below);
-- if this request read back cache writes the previous one reported as 0, how many it inferred
-  (see "Inferred cache writes");
-- each output item. A reasoning item's entry gives the length of its summary and of its
-  encrypted content.
+- if this request read back cache writes the previous one reported as 0, how many it inferred (see "Inferred cache writes");
+- each output item. A reasoning item's entry gives the length of its summary and of its encrypted content.
 
-**6. Execute tools.** Each `function_call` goes to `toolbox.Execute(name, arguments)`, which
-runs the tool of that name on the model's JSON arguments and returns the text the model sees.
-Errors come back as text rather than exceptions, so the model can read them and try something
-else. A name the toolbox doesn't have gets `error: unknown tool`.
+**6. Execute tools.** Each `function_call` goes to `toolbox.Execute(name, arguments)`, which runs the tool of that name on the model's JSON arguments and returns the text the model sees. Errors come back as text rather than exceptions, so the model can read them and try something else. A name the toolbox doesn't have gets `error: unknown tool`.
 
-**7. Append.** Every output item goes into `context` unchanged except that its `id` is removed,
-because ids refer to server-side storage, which `store:false` turned off. A reasoning item
-keeps its summary and its encrypted content exactly as they came. After all of them, each
-tool result goes in as a `function_call_output` item, linked to its call by `call_id`.
+**7. Append.** Every output item goes into `context` unchanged except that its `id` is removed, because ids refer to server-side storage, which `store:false` turned off. A reasoning item keeps its summary and its encrypted content exactly as they came. After all of them, each tool result goes in as a `function_call_output` item, linked to its call by `call_id`.
 
-The removed ids go into `receivedIds`, a list kept beside `context` (null for the items
-minihax wrote), so a context item clicked in the window can show its id. It is never sent.
+The removed ids go into `receivedIds`, a list kept beside `context` (null for the items minihax wrote), so a context item clicked in the window can show its id. It is never sent.
 
-**8. Repeat.** If the response had any tool calls, go back to step 4 so the model can see the
-results. `MaxRequests` (20) stops a model that never stops calling tools.
+**8. Repeat.** If the response had any tool calls, go back to step 4 so the model can see the results. `MaxRequests` (20) stops a model that never stops calling tools.
 
-**9. Return.** A response with no tool calls is the final answer. `Ask()` joins the
-`output_text` parts of its `message` items and returns them as Markdown. It logs the token
-totals for this turn and for the whole conversation (`9. Usage: this turn` and `9. Usage: this
-conversation`, with the figures in the entry's detail).
+**9. Return.** A response with no tool calls is the final answer. `Ask()` joins the `output_text` parts of its `message` items and returns them as Markdown. It logs the token totals for this turn and for the whole conversation (`9. Usage: this turn` and `9. Usage: this conversation`, with the figures in the entry's detail).
 
 ### What the context looks like
 
@@ -198,23 +136,15 @@ After one question that needed one file read, `context` holds something like:
   {type: message,              role: assistant, content: [{type: output_text, text: "..."}]} ]
 ```
 
-A follow-up question is appended after the last item, and the whole array is sent again. That
-is all chat memory is. `/clear` replaces `context` with an empty array, picks a new
-`prompt_cache_key` and forgets the conversation's statistics. The system prompt, tools and
-settings stay as they were.
+A follow-up question is appended after the last item, and the whole array is sent again. That is all chat memory is. `/clear` replaces `context` with an empty array, picks a new `prompt_cache_key` and forgets the conversation's statistics. The system prompt, tools and settings stay as they were.
 
 ## Models and reasoning settings
 
 ### Finding the models
 
-The public OpenAI Models API (`GET https://api.openai.com/v1/models`) needs an API key, which
-minihax does not have, and it lists ids without saying what each model can do. So minihax asks
-where the codex CLI asks: `Agent.DiscoverModels()` sends
-`GET https://chatgpt.com/backend-api/codex/models?client_version=0.171.0`, next to the responses
-URL and with the same headers. It is not part of the loop and sends nothing to a model.
+The public OpenAI Models API (`GET https://api.openai.com/v1/models`) needs an API key, which minihax does not have, and it lists ids without saying what each model can do. So minihax asks where the codex CLI asks: `Agent.DiscoverModels()` sends `GET https://chatgpt.com/backend-api/codex/models?client_version=0.171.0`, next to the responses URL and with the same headers. It is not part of the loop and sends nothing to a model.
 
-The catalog is not publicly documented. Each entry has many fields for the codex CLI's own
-features; `Models.Parse` reads only these:
+The catalog is not publicly documented. Each entry has many fields for the codex CLI's own features; `Models.Parse` reads only these:
 
 | Field | `ModelInfo` | Meaning |
 |---|---|---|
@@ -224,29 +154,17 @@ features; `Models.Parse` reads only these:
 | `supported_reasoning_levels[].effort` | `Efforts` | The reasoning efforts the model accepts. |
 | `default_reasoning_level` | `DefaultEffort` | The effort it uses when a request leaves effort out. |
 
-`client_version` is required, and the endpoint lists only the models a client of that version
-can use. With 0.144.1 it listed three models; with 0.171.0, twelve. So the version is one
-constant, `CodexClientVersion` in `CodexClient.cs`, used in the `User-Agent` header too. Raise it if
-the catalog seems to be missing newer models.
+`client_version` is required, and the endpoint lists only the models a client of that version can use. With 0.144.1 it listed three models; with 0.171.0, twelve. So the version is one constant, `CodexClientVersion` in `CodexClient.cs`, used in the `User-Agent` header too. Raise it if the catalog seems to be missing newer models.
 
-minihax keeps no table of model capabilities of its own: the catalog describes this endpoint's
-models better than any table could, and a table would go out of date. The catalog says nothing
-about reasoning summaries, so every summary setting is offered for every model, and the API
-refuses one it cannot use. Nothing ever sends a test request to find out.
+minihax keeps no table of model capabilities of its own: the catalog describes this endpoint's models better than any table could, and a table would go out of date. The catalog says nothing about reasoning summaries, so every summary setting is offered for every model, and the API refuses one it cannot use. Nothing ever sends a test request to find out.
 
-`DiscoverModels` is on `Agent`, which logs the fetch and hands the catalog to its settings;
-`CodexClient.GetModels` does the GET, with the same login and headers. It hands
-the body to `Settings.UseCatalog`, which parses it with `Models.Parse`, logs what it found and
-keeps it in `Settings.AvailableModels`.
+`DiscoverModels` is on `Agent`, which logs the fetch and hands the catalog to its settings; `CodexClient.GetModels` does the GET, with the same login and headers. It hands the body to `Settings.UseCatalog`, which parses it with `Models.Parse`, logs what it found and keeps it in `Settings.AvailableModels`.
 
-Both front ends fetch the catalog at startup. The window's **Model > Refresh Available Models**
-and `/models refresh` fetch it again. If it fails, the agent keeps any earlier catalog and works
-on without one.
+Both front ends fetch the catalog at startup. The window's **Model > Refresh Available Models** and `/models refresh` fetch it again. If it fails, the agent keeps any earlier catalog and works on without one.
 
 ### Choosing
 
-The settings live in `ModelSettings` (`ModelSettings.cs`), which the agent holds as
-`agent.Settings`:
+The settings live in `ModelSettings` (`ModelSettings.cs`), which the agent holds as `agent.Settings`:
 
 | Setting | Starts as | Values | Set with |
 |---|---|---|---|
@@ -254,29 +172,13 @@ The settings live in `ModelSettings` (`ModelSettings.cs`), which the agent holds
 | `Effort` | `DefaultEffort`, `medium` | null (left out), or one of `EffortValues`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | `Settings.SetEffort` |
 | `Summary` | `DefaultSummary`, `auto` | null (left out), or one of `SummaryValues`: `auto`, `concise`, `detailed` | `Settings.SetSummary` |
 
-`IsEffortAllowed(effort)` decides which efforts are offered. Leaving effort out always is. For
-a model in the catalog, so are the efforts it lists. For a model the catalog does not
-describe, because discovery failed or the id was typed in, only minihax's default is.
-`SetEffort` refuses anything else with an `ArgumentException`: minihax never sends a different
-effort from the one chosen.
+`IsEffortAllowed(effort)` decides which efforts are offered. Leaving effort out always is. For a model in the catalog, so are the efforts it lists. For a model the catalog does not describe, because discovery failed or the id was typed in, only minihax's default is. `SetEffort` refuses anything else with an `ArgumentException`: minihax never sends a different effort from the one chosen.
 
-When the model or the catalog changes and the chosen effort is no longer allowed,
-`CheckEffort` sets it to null (left out), logs why, and keeps the reason in `EffortNote` for the
-status bar.
+When the model or the catalog changes and the chosen effort is no longer allowed, `CheckEffort` sets it to null (left out), logs why, and keeps the reason in `EffortNote` for the status bar.
 
-Changing the model needs a new conversation, so `agent.SetModel` throws while there is one.
-It is on `Agent` rather than `ModelSettings` because it needs the conversation, and because it
-builds the system prompt again (step 1) after `Settings.SetModel` has changed the model. The
-conversation's reasoning items were written by its model, and another model cannot read them;
-and an experiment is only fair if each conversation has one model throughout. Choosing the
-model already in use is allowed and changes nothing. A new effort or summary applies from the
-next request. The front ends only change settings between turns.
+Changing the model needs a new conversation, so `agent.SetModel` throws while there is one. It is on `Agent` rather than `ModelSettings` because it needs the conversation, and because it builds the system prompt again (step 1) after `Settings.SetModel` has changed the model. The conversation's reasoning items were written by its model, and another model cannot read them; and an experiment is only fair if each conversation has one model throughout. Choosing the model already in use is allowed and changes nothing. A new effort or summary applies from the next request. The front ends only change settings between turns.
 
-The loop asks `Settings` for three things. In step 4, `Reasoning()` gives the request's
-`reasoning` object, or null when both settings are left out, and `Requested` gives the settings
-for the log. In step 5, `Compare(response)` gives the settings asked for beside those the
-response reports. `ModelSettings.ReasoningSummary(item)` and `DescribeItem(item)` read reasoning
-items, for step 5's log and for the context panel.
+The loop asks `Settings` for three things. In step 4, `Reasoning()` gives the request's `reasoning` object, or null when both settings are left out, and `Requested` gives the settings for the log. In step 5, `Compare(response)` gives the settings asked for beside those the response reports. `ModelSettings.ReasoningSummary(item)` and `DescribeItem(item)` read reasoning items, for step 5's log and for the context panel.
 
 ## Token usage
 
@@ -292,88 +194,50 @@ Each completed response carries a `usage` object. `Usage.FromResponse` reads it:
 | `output_tokens_details.reasoning_tokens` | the part of the output spent on reasoning | `NonReasoning` = output − reasoning |
 | `total_tokens` | input + output | |
 
-Cached, cache-write and reasoning tokens are parts of input and output, so they are never added
-to them. The log's "uncached input" is everything not read from the cache, cache writes included. A
-count the API did not report is null, shown as `n/a`, and anything calculated from it is null
-too. Missing counts are never treated as 0.
+Cached, cache-write and reasoning tokens are parts of input and output, so they are never added to them. The log's "uncached input" is everything not read from the cache, cache writes included. A count the API did not report is null, shown as `n/a`, and anything calculated from it is null too. Missing counts are never treated as 0.
 
 ### Inferred cache writes
 
-The Codex endpoint reports `cache_write_tokens` as 0 even when it has cached a prefix: in a
-real three-request conversation, request 3 read 19,072 cached tokens while every request
-reported writing none. So `UsageTotals.Add` infers the writes from the reads. Whatever a request
-reads from the cache beyond what the request before it read, the earlier request wrote:
+The Codex endpoint reports `cache_write_tokens` as 0 even when it has cached a prefix: in a real three-request conversation, request 3 read 19,072 cached tokens while every request reported writing none. So `UsageTotals.Add` infers the writes from the reads. Whatever a request reads from the cache beyond what the request before it read, the earlier request wrote:
 
 ```
 written(N) = cached(N+1) − cached(N), at most uncached(N)
 ```
 
-It replaces only a reported 0, never a reported count or a missing one, and marks the
-`Usage` with `CacheWriteInferred`. The earlier request is then priced again, at the rates it was
-first priced at, and `Add` returns the count so step 5 can log it:
+It replaces only a reported 0, never a reported count or a missing one, and marks the `Usage` with `CacheWriteInferred`. The earlier request is then priced again, at the rates it was first priced at, and `Add` returns the count so step 5 can log it:
 
 ```
 5. Cache writes inferred: request 2 wrote at least 19,072 tokens, which this request read back; the API reported 0
 ```
 
-The figure is a lower bound: a write that nothing reads back, because it expired or the next
-request went to another server, is not seen. It is also one request late, so the latest
-request keeps the API's 0 until the next one arrives. `Describe` adds `inferred cache writes
-19,072` to minihax's half of the line when any request has one.
+The figure is a lower bound: a write that nothing reads back, because it expired or the next request went to another server, is not seen. It is also one request late, so the latest request keeps the API's 0 until the next one arrives. `Describe` adds `inferred cache writes 19,072` to minihax's half of the line when any request has one.
 
-`RequestStats` adds what minihax measured itself: the seconds from sending the request to the
-last byte, and the number of tool calls the response asked for. The agent keeps one per
-request in `agent.Stats`, a `UsageTotals`: `Ask` calls `StartTurn` and then `Add` for each
-request, and `Clear` empties it. `Add` also gives each request its `Turn`, the number of the
-turn it belongs to, counting from 1, which the window's request timeline groups by. `Stats.Turn` and `Stats.Conversation` give the requests of the
-current turn and of the whole conversation. `RequestStats.Describe` writes one line, with the
-API's figures and minihax's apart:
+`RequestStats` adds what minihax measured itself: the seconds from sending the request to the last byte, and the number of tool calls the response asked for. The agent keeps one per request in `agent.Stats`, a `UsageTotals`: `Ask` calls `StartTurn` and then `Add` for each request, and `Clear` empties it. `Add` also gives each request its `Turn`, the number of the turn it belongs to, counting from 1, which the window's request timeline groups by. `Stats.Turn` and `Stats.Conversation` give the requests of the current turn and of the whole conversation. `RequestStats.Describe` writes one line, with the API's figures and minihax's apart:
 
 ```
 API: input 6,378 (cached 4,096) · output 163 (reasoning 100) · total 6,541 |
 minihax: uncached input 2,282 · non-reasoning output 63 · 1.8 s · 1 tool call
 ```
 
-The request timeline uses that line. The log uses `RequestStats.DescribeLines`, the same
-figures one to a line, as the detail of a short entry that says only what they are for:
-`5. Usage: this request`, `9. Usage: this turn` and `9. Usage: this conversation`. Step 5's
-entry adds the `usage` object as the API sent it.
+The request timeline uses that line. The log uses `RequestStats.DescribeLines`, the same figures one to a line, as the detail of a short entry that says only what they are for: `5. Usage: this request`, `9. Usage: this turn` and `9. Usage: this conversation`. Step 5's entry adds the `usage` object as the API sent it.
 
-A sum over several requests counts only the requests that reported a figure, and when that is
-not all of them it says so: `2,270 from 2 of 3 requests`.
+A sum over several requests counts only the requests that reported a figure, and when that is not all of them it says so: `2,270 from 2 of 3 requests`.
 
 ## Cost
 
-minihax estimates what each conversation's tokens would cost at OpenAI's API prices. The
-figures are estimates, not a bill (see "Estimates and bills" below).
+minihax estimates what each conversation's tokens would cost at OpenAI's API prices. The figures are estimates, not a bill (see "Estimates and bills" below).
 
 ### The price list
 
-`src/minihax.Agent/pricing.json` holds the prices, in US dollars per million tokens, with the
-date they were verified, the pages they came from, and each model's effective date (its release
-or latest price change, from OpenAI's changelog, since the pricing page gives no dates). A model
-has one or more tiers: input, cached input, cache write (30 minutes and 12 hours) and output
-rates. A tier with `aboveInputTokens` applies to the whole of a request whose input is more
-than that, as OpenAI's long-context rates do above 272,000 tokens.
+`src/minihax.Agent/pricing.json` holds the prices, in US dollars per million tokens, with the date they were verified, the pages they came from, and each model's effective date (its release or latest price change, from OpenAI's changelog, since the pricing page gives no dates). A model has one or more tiers: input, cached input, cache write (30 minutes and 12 hours) and output rates. A tier with `aboveInputTokens` applies to the whole of a request whose input is more than that, as OpenAI's long-context rates do above 272,000 tokens.
 
-Nothing fetches prices: someone reads the official pages, edits the file and updates
-`verified`. The build copies it next to each program, and the copy is the file the program
-reads; **Model > View Model Pricing** shows its path, along with every loaded price. To try a
-change, edit that copy and choose **Model > Reload Model Pricing**. To keep it, edit the file in
-the source folder, because a build replaces the copy once the source file is newer.
+Nothing fetches prices: someone reads the official pages, edits the file and updates `verified`. The build copies it next to each program, and the copy is the file the program reads; **Model > View Model Pricing** shows its path, along with every loaded price. To try a change, edit that copy and choose **Model > Reload Model Pricing**. To keep it, edit the file in the source folder, because a build replaces the copy once the source file is newer.
 
-A model is looked up by its exact id. A model that is not listed, or a rate left out, makes the
-cost unknown, never 0. A file that cannot be read, or that has a misspelled name or a negative
-rate, is refused: a reload keeps the earlier prices, and at startup every cost is unknown, which
-the log explains.
+A model is looked up by its exact id. A model that is not listed, or a rate left out, makes the cost unknown, never 0. A file that cannot be read, or that has a misspelled name or a negative rate, is refused: a reload keeps the earlier prices, and at startup every cost is unknown, which the log explains.
 
 ### How a request is priced
 
-`agent.Stats.Add` calls `InvocationCost.Of` as each request completes, with the usage the API
-reported and the price of the model that was asked for. The result is kept with the request.
-Reloading prices therefore changes only later requests, and `/clear` forgets all of it. The one
-exception is an inferred cache write (see "Inferred cache writes"), which prices the earlier
-request again at its own rates.
+`agent.Stats.Add` calls `InvocationCost.Of` as each request completes, with the usage the API reported and the price of the model that was asked for. The result is kept with the request. Reloading prices therefore changes only later requests, and `/clear` forgets all of it. The one exception is an inferred cache write (see "Inferred cache writes"), which prices the earlier request again at its own rates.
 
 | Charge | Tokens | Rate |
 |---|---|---|
@@ -383,42 +247,24 @@ request again at its own rates.
 | Non-reasoning output | output − reasoning | `output` |
 | Reasoning output | reasoning | `output` |
 
-Each charge is tokens × rate ÷ 1,000,000, and each token is in exactly one charge. The tier is
-chosen from that request's own input length, which is why requests are priced one at a time and
-their costs then added: a rate applied to the summed tokens could be wrong.
+Each charge is tokens × rate ÷ 1,000,000, and each token is in exactly one charge. The tier is chosen from that request's own input length, which is why requests are priced one at a time and their costs then added: a rate applied to the summed tokens could be wrong.
 
-- **Reasoning** is billed as output. It is split off the output so that its cost shows, not
-  charged on top.
-- **Caching** replaces the input rate: cached tokens are cheaper, and from GPT-5.6 on, cache
-  writes are dearer (1.25 times input for 30 minutes, 2.5 times for 12 hours). The **net
-  savings** are what the cached and written tokens would have cost at the input rate, less what
-  they did cost. They are negative when the writes cost more than the reads saved. Models listed
-  with no extra write charge have a write rate equal to their input rate. A write whose lifetime
-  is not reported is priced at 30 minutes, the API's default, which minihax never changes.
-- **Missing counts** leave what depends on them unpriced. Without the cache-write count, for
-  example, ordinary input is unknown. Without the reasoning count the output cost is known but
-  not its split, so it is shown as "Output, split not reported".
+- **Reasoning** is billed as output. It is split off the output so that its cost shows, not charged on top.
+- **Caching** replaces the input rate: cached tokens are cheaper, and from GPT-5.6 on, cache writes are dearer (1.25 times input for 30 minutes, 2.5 times for 12 hours). The **net savings** are what the cached and written tokens would have cost at the input rate, less what they did cost. They are negative when the writes cost more than the reads saved. Models listed with no extra write charge have a write rate equal to their input rate. A write whose lifetime is not reported is priced at 30 minutes, the API's default, which minihax never changes.
+- **Missing counts** leave what depends on them unpriced. Without the cache-write count, for example, ordinary input is unknown. Without the reasoning count the output cost is known but not its split, so it is shown as "Output, split not reported".
 
-`CostSummary.Of` adds up the requests for the panel: per category the tokens, the cost, the
-rates that applied and their token-weighted average; then the total, the cache savings and
-reasoning's share of the output cost. It also says what each sum leaves out.
+`CostSummary.Of` adds up the requests for the panel: per category the tokens, the cost, the rates that applied and their token-weighted average; then the total, the cache savings and reasoning's share of the output cost. It also says what each sum leaves out.
 
 ### Estimates and bills
 
-- minihax signs in with a ChatGPT subscription, which is not billed by the token. The panel
-  therefore calls the figure **Equivalent API Cost**: what the same tokens would cost through
-  the API. The Codex endpoint is not the public API, and its token counting need not match.
-- Only requests that complete are counted. A request that fails, or ends incomplete, may still
-  be billed by an API.
-- Standard-tier rates are assumed. Batch, Flex, Fast mode, regional processing uplifts, taxes,
-  discounts and any charges besides tokens are not modelled.
+- minihax signs in with a ChatGPT subscription, which is not billed by the token. The panel therefore calls the figure **Equivalent API Cost**: what the same tokens would cost through the API. The Codex endpoint is not the public API, and its token counting need not match.
+- Only requests that complete are counted. A request that fails, or ends incomplete, may still be billed by an API.
+- Standard-tier rates are assumed. Batch, Flex, Fast mode, regional processing uplifts, taxes, discounts and any charges besides tokens are not modelled.
 - Prices change. An estimate is only as good as the file's date.
 
 ## The tools
 
-Every tool is a subclass of the abstract class `Tool` in `src/minihax.Agent/Tools/`. A
-subclass says what the tool is and does the work. The base class does everything that is the
-same for every tool:
+Every tool is a subclass of the abstract class `Tool` in `src/minihax.Agent/Tools/`. A subclass says what the tool is and does the work. The base class does everything that is the same for every tool:
 
 | Member | Who writes it | What it is |
 |---|---|---|
@@ -440,193 +286,78 @@ The five tools:
 | `GrepTool` | `grep` | `pattern`, optional `path` and `glob` | Each line that matches a .NET regular expression, as `path:line:text`. At most 200 lines, each cut to 300 characters. The optional `glob` is matched against file names only, such as `*.cs`. |
 | `StatTool` | `stat` | `path` | One `name: value` per line: for a file its size, line count and last change; for a folder how many files and folders it holds. A file's line count tells the model whether `read` will need `offset` and `limit`. |
 
-Each tool's limits are constants in its own class, such as `ReadTool.MaxLines`.
-`GrepTool` gives each match a two-second time limit, because the loop cannot cancel a tool and
-some patterns take practically forever.
+Each tool's limits are constants in its own class, such as `ReadTool.MaxLines`. `GrepTool` gives each match a two-second time limit, because the loop cannot cancel a tool and some patterns take practically forever.
 
-`Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by
-reflection" below). Nothing else in the code lists the tools, so adding a tool means only
-writing its class. They come out sorted by name: `glob`, `grep`, `list`, `read`, `stat`.
-Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls
-`Execute(name, arguments)`. The agent knows the tools only through the toolbox.
+`Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by reflection" below). Nothing else in the code lists the tools, so adding a tool means only writing its class. They come out sorted by name: `glob`, `grep`, `list`, `read`, `stat`. Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls `Execute(name, arguments)`. The agent knows the tools only through the toolbox.
 
-`Toolbox.Summarize(name, arguments)` describes a call for people, such as
-`read(path: Program.cs, offset: 10)`, cutting each value to 40 characters from the middle. The
-context panel labels tool results with it. It is never sent to the model.
+`Toolbox.Summarize(name, arguments)` describes a call for people, such as `read(path: Program.cs, offset: 10)`, cutting each value to 40 characters from the middle. The context panel labels tool results with it. It is never sent to the model.
 
 The static class `Files` holds what several file tools share:
 
-- `Under(folder)` walks a folder tree for `glob` and `grep`, depth first and in name order. It
-  skips the `SkippedFolders`, `.git`, `bin`, `obj` and `node_modules`, because they hold
-  version-control data and build output, which are large and seldom what the model wants. A
-  `path` inside one of them is still searched, and `list` still shows them.
-- `GlobToRegex(pattern)` turns a glob into a regular expression. `*` and `?` stay within one
-  name, `**/` spans any number of folders, including none, and case is ignored, as it is in
-  Windows file names.
-- `IsBinary(file)` is true if the file's first 8 KB hold a zero byte. `grep` skips such files,
-  and `stat` reports them instead of counting lines.
-- `Display(path)` shows a path relative to the working directory, with `/` between folders,
-  so the model can pass it straight back.
+- `Under(folder)` walks a folder tree for `glob` and `grep`, depth first and in name order. It skips the `SkippedFolders`, `.git`, `bin`, `obj` and `node_modules`, because they hold version-control data and build output, which are large and seldom what the model wants. A `path` inside one of them is still searched, and `list` still shows them.
+- `GlobToRegex(pattern)` turns a glob into a regular expression. `*` and `?` stay within one name, `**/` spans any number of folders, including none, and case is ignored, as it is in Windows file names.
+- `IsBinary(file)` is true if the file's first 8 KB hold a zero byte. `grep` skips such files, and `stat` reports them instead of counting lines.
+- `Display(path)` shows a path relative to the working directory, with `/` between folders, so the model can pass it straight back.
 
 ## Threading
 
-`Ask()` blocks for as long as the model takes, so `MainForm.OnSend` runs it with `Task.Run`
-and awaits the result. While it runs, **Send** is disabled and the transcript shows what the
-model is doing (see "The transcript").
+`Ask()` blocks for as long as the model takes, so `MainForm.OnSend` runs it with `Task.Run` and awaits the result. While it runs, **Send** is disabled and the transcript shows what the model is doing (see "The transcript").
 
-`Log` is called from the background thread. WinForms controls may only be touched on the UI
-thread, so `Log` checks `InvokeRequired` and re-posts itself with `BeginInvoke`. Each log entry
-keeps its detail string in `logDetails`, at the same index as the entry in the list box.
-Selecting an entry shows that string.
+`Log` is called from the background thread. WinForms controls may only be touched on the UI thread, so `Log` checks `InvokeRequired` and re-posts itself with `BeginInvoke`. Each log entry keeps its detail string in `logDetails`, at the same index as the entry in the list box. Selecting an entry shows that string.
 
 ## The window
 
-The window has a menu bar and four columns, each a white card with a heading on a grey
-background. From left to right:
+The window has a menu bar and four columns, each a white card with a heading on a grey background. From left to right:
 
 - **Conversation**: the transcript (below) and the prompt box.
-- **Internal log** above **Selected entry**: one entry per log call, and the full detail of
-  the entry you click.
+- **Internal log** above **Selected entry**: one entry per log call, and the full detail of the entry you click.
 - **Context**, the full height of the window: what the model receives on every request.
-- **Usage and Cost** above **Request timeline**: the conversation's tokens and estimated cost,
-  and each request's tokens and cost, with a total for each turn.
+- **Usage and Cost** above **Request timeline**: the conversation's tokens and estimated cost, and each request's tokens and cost, with a total for each turn.
 
-Below the columns, a status bar shows the model, effort and summary the next request will use,
-and the total tokens the API reported for the last turn and for the whole conversation. A
-setting at minihax's default says so, and an effort minihax had to leave out says why.
+Below the columns, a status bar shows the model, effort and summary the next request will use, and the total tokens the API reported for the last turn and for the whole conversation. A setting at minihax's default says so, and an effort minihax had to leave out says why.
 
-**File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Context**
-(Ctrl+K), **View > Usage and Cost** (Ctrl+U) and **View > Request Timeline** (Ctrl+T) are
-check boxes that show and hide those parts; all start checked. With Usage and Cost and Request
-Timeline both off, their column goes. **View > Clear
-Internal Log** (Ctrl+Shift+L) empties the log and the Selected entry box. It clears only the
-window's copy: the agent, its context and the conversation are unchanged.
+**File > Exit** closes the window. **View > Internal Log** (Ctrl+L), **View > Context** (Ctrl+K), **View > Usage and Cost** (Ctrl+U) and **View > Request Timeline** (Ctrl+T) are check boxes that show and hide those parts; all start checked. With Usage and Cost and Request Timeline both off, their column goes. **View > Clear Internal Log** (Ctrl+Shift+L) empties the log and the Selected entry box. It clears only the window's copy: the agent, its context and the conversation are unchanged.
 
 The **Model** menu has six items:
 
-- **Select Model**: minihax's default model, then each model the catalog lists, then **Other
-  model...**, which asks for any id. The current model is checked.
-- **Reasoning Effort**: minihax's default (Medium), **Model default** (left out of requests),
-  then None to Ultra. Efforts the current model does not accept are greyed out.
-- **Reasoning Summary**: **Disabled** (left out), Automatic (minihax's default), Concise and
-  Detailed.
+- **Select Model**: minihax's default model, then each model the catalog lists, then **Other model...**, which asks for any id. The current model is checked.
+- **Reasoning Effort**: minihax's default (Medium), **Model default** (left out of requests), then None to Ultra. Efforts the current model does not accept are greyed out.
+- **Reasoning Summary**: **Disabled** (left out), Automatic (minihax's default), Concise and Detailed.
 - **Refresh Available Models** fetches the catalog again.
-- **View Model Pricing** opens a window with the loaded prices, their dates, sources and file
-  path.
+- **View Model Pricing** opens a window with the loaded prices, their dates, sources and file path.
 - **Reload Model Pricing** reads the price file again (see "Cost" above).
 
-The three lists are filled in from the agent each time they open (`FillModelList` and the
-others), so they are never out of date. WinForms menus have no radio buttons, so each list
-checks one item. If you choose another model when there is a conversation, the window asks
-whether to clear it first. With no conversation yet, it just switches. While a turn runs, or
-the catalog is being fetched, `SetBusy` disables **Send** and the whole **Model** menu. The log and its
-detail are one column and are hidden together. The columns come from three `SplitContainer`s
-(`sideSplit` holds `conversationSplit` and `rightSplit`; `conversationSplit` holds the
-conversation and the log; `rightSplit` holds the context and the usage column), so hiding a
-column collapses one side of a split. `usageSplit` puts usage and cost above the timeline. A
-split cannot collapse both its panels, so `ShowSidePanels` collapses the panels that are off
-and, when both sides of a split are off, that split's side of the split holding it, to match
-the View menu.
+The three lists are filled in from the agent each time they open (`FillModelList` and the others), so they are never out of date. WinForms menus have no radio buttons, so each list checks one item. If you choose another model when there is a conversation, the window asks whether to clear it first. With no conversation yet, it just switches. While a turn runs, or the catalog is being fetched, `SetBusy` disables **Send** and the whole **Model** menu. The log and its detail are one column and are hidden together. The columns come from three `SplitContainer`s (`sideSplit` holds `conversationSplit` and `rightSplit`; `conversationSplit` holds the conversation and the log; `rightSplit` holds the context and the usage column), so hiding a column collapses one side of a split. `usageSplit` puts usage and cost above the timeline. A split cannot collapse both its panels, so `ShowSidePanels` collapses the panels that are off and, when both sides of a split are off, that split's side of the split holding it, to match the View menu.
 
-Each column has a minimum width, chosen so that a real conversation's figures fit with little
-wrapping and no sideways scrolling: 380 CSS pixels for the conversation, 300 for the context
-and 400 for the usage column (the timeline's eight columns need that much), and 52 characters
-of the log's font for the log, which holds most of its summaries on one line. WebView2
-enlarges a page by the display's scale and also by the Windows "Text size" setting, so
-`PageScale` multiplies the pages' widths by both. `ColumnMinimums` works the widths out in
-pixels for the display the window is on, and shrinks them in proportion if nine tenths of
-the screen cannot hold them all. `SetColumnMinimums` gives each split the minimums of the
-columns it holds and the window the sum of the columns shown, as `MinimumSize`. It runs again
-whenever a column is shown or hidden, and when the window moves to a display of another
-scale. The window starts wide enough for every column, at least 1600 pixels at 100% scale,
-but no more than nine tenths of the screen. The log, context and usage columns start at their
-minimums, and the conversation has the rest.
+Each column has a minimum width, chosen so that a real conversation's figures fit with little wrapping and no sideways scrolling: 380 CSS pixels for the conversation, 300 for the context and 400 for the usage column (the timeline's eight columns need that much), and 52 characters of the log's font for the log, which holds most of its summaries on one line. WebView2 enlarges a page by the display's scale and also by the Windows "Text size" setting, so `PageScale` multiplies the pages' widths by both. `ColumnMinimums` works the widths out in pixels for the display the window is on, and shrinks them in proportion if nine tenths of the screen cannot hold them all. `SetColumnMinimums` gives each split the minimums of the columns it holds and the window the sum of the columns shown, as `MinimumSize`. It runs again whenever a column is shown or hidden, and when the window moves to a display of another scale. The window starts wide enough for every column, at least 1600 pixels at 100% scale, but no more than nine tenths of the screen. The log, context and usage columns start at their minimums, and the conversation has the rest.
 
-Dragging the window's right edge widens the last column shown, and dragging its left edge
-widens the conversation. Any other resize, such as maximizing, scales all the columns. While
-an edge drag runs, `WndProc` sees `WM_SIZING`, which says which edge moves, and `FixColumns`
-sets `FixedPanel` on the three column splits: `Panel1` for the right edge and `Panel2` for the
-left. Because the splits are nested, the change goes to the outermost column shown. On
-`WM_EXITSIZEMOVE` it goes back to `FixedPanel.None`. With no fixed panel, a split keeps the
-ratio from when its splitter last moved, and setting the same `SplitterDistance` again is
-ignored, so `FixColumns` moves each splitter a pixel and back to take the new ratio.
+Dragging the window's right edge widens the last column shown, and dragging its left edge widens the conversation. Any other resize, such as maximizing, scales all the columns. While an edge drag runs, `WndProc` sees `WM_SIZING`, which says which edge moves, and `FixColumns` sets `FixedPanel` on the three column splits: `Panel1` for the right edge and `Panel2` for the left. Because the splits are nested, the change goes to the outermost column shown. On `WM_EXITSIZEMOVE` it goes back to `FixedPanel.None`. With no fixed panel, a split keeps the ratio from when its splitter last moved, and setting the same `SplitterDistance` again is ignored, so `FixColumns` moves each splitter a pixel and back to take the new ratio.
 
-The splits are `PreviewSplitContainer`s. While you drag a splitter, a half-transparent bar
-(`PreviewBar`) shows where it will go, and the columns are resized once, when you let go. A
-plain `SplitContainer` works the same way, but it draws its bar on itself, underneath its
-panels, so the WebView2 pages hide most of it. Resizing at every mouse move is no better: the
-WebView2 pages are drawn by a separate browser process and cannot keep up, so the window smears
-and flickers. `PreviewBar` is a small borderless window of its own, owned by the main window, so
-it floats above everything. It never takes the focus or the mouse. A drag that loses the mouse
-capture, such as to Alt+Tab, leaves the splitter where it was. A plain `SplitContainer` also
-takes the focus when clicked and then draws its splitter hatched, so `PreviewSplitContainer`
-cannot be selected.
+The splits are `PreviewSplitContainer`s. While you drag a splitter, a half-transparent bar (`PreviewBar`) shows where it will go, and the columns are resized once, when you let go. A plain `SplitContainer` works the same way, but it draws its bar on itself, underneath its panels, so the WebView2 pages hide most of it. Resizing at every mouse move is no better: the WebView2 pages are drawn by a separate browser process and cannot keep up, so the window smears and flickers. `PreviewBar` is a small borderless window of its own, owned by the main window, so it floats above everything. It never takes the focus or the mouse. A drag that loses the mouse capture, such as to Alt+Tab, leaves the splitter where it was. A plain `SplitContainer` also takes the focus when clicked and then draws its splitter hatched, so `PreviewSplitContainer` cannot be selected.
 
-The log list draws its own entries (`OnDrawLogEntry`), so the time is grey and the summary
-black. A summary too long for the column wraps onto more lines, breaking only between words.
-The time is not repeated: the extra lines are indented to start under the summary's first
-word. Entries therefore differ in height, so the list is `OwnerDrawVariable` and
-`OnMeasureLogEntry` gives each its height when it is added (at most 255 pixels, the list
-box's limit; anything below that is cut off). A list box measures an entry only once, so
-when the column's width changes `RewrapLog` takes the entries out and adds them again. A
-single word wider than the column, such as a long path, is kept whole, and
-`OnMeasureLogEntry` sets `HorizontalExtent` so the sideways scroll bar reaches it.
+The log list draws its own entries (`OnDrawLogEntry`), so the time is grey and the summary black. A summary too long for the column wraps onto more lines, breaking only between words. The time is not repeated: the extra lines are indented to start under the summary's first word. Entries therefore differ in height, so the list is `OwnerDrawVariable` and `OnMeasureLogEntry` gives each its height when it is added (at most 255 pixels, the list box's limit; anything below that is cut off). A list box measures an entry only once, so when the column's width changes `RewrapLog` takes the entries out and adds them again. A single word wider than the column, such as a long path, is kept whole, and `OnMeasureLogEntry` sets `HorizontalExtent` so the sideways scroll bar reaches it.
 
 ### The usage and cost panel
 
-The panel shows the whole conversation, from `agent.Stats`. At the top is the **Equivalent API
-Cost**. Below it a stacked bar divides that cost by kind of token; pointing at a segment gives
-its amount and percentage, and the colored squares in the table are its legend. If some cost is
-unknown, the bar divides only what is known. The table has a row each for ordinary input, cached input, cache writes,
-non-reasoning output, reasoning output and the total, giving tokens, the rate in USD per million
-and the cost to six decimal places. Where different rates applied to a row, it shows their
-average weighted by tokens, marked `avg`. Below the table are the net prompt cache savings,
-reasoning's share of the output cost and the number of API invocations, with the seconds and
-tool calls. Each request's figures are in the request timeline below it.
+The panel shows the whole conversation, from `agent.Stats`. At the top is the **Equivalent API Cost**. Below it a stacked bar divides that cost by kind of token; pointing at a segment gives its amount and percentage, and the colored squares in the table are its legend. If some cost is unknown, the bar divides only what is known. The table has a row each for ordinary input, cached input, cache writes, non-reasoning output, reasoning output and the total, giving tokens, the rate in USD per million and the cost to six decimal places. Where different rates applied to a row, it shows their average weighted by tokens, marked `avg`. Below the table are the net prompt cache savings, reasoning's share of the output cost and the number of API invocations, with the seconds and tool calls. Each request's figures are in the request timeline below it.
 
-A figure that leaves something out is never shown as complete: the total reads `at least $…` or
-`unknown`, a warning says how many requests are not fully priced, partial cells end in `*`, and
-the savings and share say how many requests they cover. The cache writes row is labeled
-**Cache writes (est.)**, since its counts are inferred (see "Inferred cache writes").
+A figure that leaves something out is never shown as complete: the total reads `at least $…` or `unknown`, a warning says how many requests are not fully priced, partial cells end in `*`, and the savings and share say how many requests they cover. The cache writes row is labeled **Cache writes (est.)**, since its counts are inferred (see "Inferred cache writes").
 
-The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page
-before the window appears, so nothing jumps. After that the page reports its height whenever
-that changes, and `FitUsagePanel` moves the splitter to match, up to two thirds of the column. It keeps
-that height when the window is resized, so the request timeline gets the rest.
+The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page before the window appears, so nothing jumps. After that the page reports its height whenever that changes, and `FitUsagePanel` moves the splitter to match, up to two thirds of the column. It keeps that height when the window is resized, so the request timeline gets the rest.
 
-The panel updates whenever the context does, so a request appears at step 7.
-`OnContextChanged` copies the figures on the loop's thread, before the loop can add to them.
+The panel updates whenever the context does, so a request appears at step 7. `OnContextChanged` copies the figures on the loop's thread, before the loop can add to them.
 
 ### The request timeline
 
-The timeline is a table of the same requests as the usage panel, one row each, numbered
-through the whole conversation: if turn 1 made requests 1 to 3, turn 2 starts at 4. Its columns
-are the usage table's token categories (ordinary input, cached input, cache writes,
-non-reasoning output, reasoning output; pointing at a heading gives its full name), then
-**Tools**, the tool calls the response asked for, then the request's cost. Each turn
-(`RequestStats.Turn`) begins with a **Turn n** row that adds up its requests. The table is
-sent again after each request, at step 7, so a running turn's total grows as its requests
-come in.
+The timeline is a table of the same requests as the usage panel, one row each, numbered through the whole conversation: if turn 1 made requests 1 to 3, turn 2 starts at 4. Its columns are the usage table's token categories (ordinary input, cached input, cache writes, non-reasoning output, reasoning output; pointing at a heading gives its full name), then **Tools**, the tool calls the response asked for, then the request's cost. Each turn (`RequestStats.Turn`) begins with a **Turn n** row that adds up its requests. The table is sent again after each request, at step 7, so a running turn's total grows as its requests come in.
 
-Each request sends the whole context again, so the input grows from row to row, and from the
-second request on most of it should be cached: the table shows the loop and the prompt cache at
-work. A count the API did not report shows `n/a`, and a turn's sum or a cost that leaves
-something out ends in `*`, as in the usage panel.
+Each request sends the whole context again, so the input grows from row to row, and from the second request on most of it should be cached: the table shows the loop and the prompt cache at work. A count the API did not report shows `n/a`, and a turn's sum or a cost that leaves something out ends in `*`, as in the usage panel.
 
-Pointing at a row gives its `RequestStats.Describe` line, with its seconds.
-Clicking a row shows that line and each charge of its cost in **Selected entry**, as clicking a
-context item does. The timeline is updated with the usage panel, in `OnContextChanged`, and
-empties with it on `/clear`.
+Pointing at a row gives its `RequestStats.Describe` line, with its seconds. Clicking a row shows that line and each charge of its cost in **Selected entry**, as clicking a context item does. The timeline is updated with the usage panel, in `OnContextChanged`, and empties with it on `/clear`.
 
 ### The context panel
 
-The context panel shows everything the model is sent, colored by who wrote it: blue for the
-user, amber for the scaffold (minihax itself), green for the model. At the top are the system
-prompt and the tool definitions, collapsed, because the scaffold sends them with every
-request; the agent exposes them as `Instructions` and `ToolDefinitions`. The system prompt
-opens onto the parts it was built from (`InstructionParts`), each collapsed and labelled with
-where its text came from, then the joined text exactly as sent. Below them is each
-item of `context`, numbered as it is in the request's `input` array:
+The context panel shows everything the model is sent, colored by who wrote it: blue for the user, amber for the scaffold (minihax itself), green for the model. At the top are the system prompt and the tool definitions, collapsed, because the scaffold sends them with every request; the agent exposes them as `Instructions` and `ToolDefinitions`. The system prompt opens onto the parts it was built from (`InstructionParts`), each collapsed and labelled with where its text came from, then the joined text exactly as sent. Below them is each item of `context`, numbered as it is in the request's `input` array:
 
 | Item | Who | Shown as |
 |---|---|---|
@@ -636,93 +367,38 @@ item of `context`, numbered as it is in the request's `input` array:
 | `function_call_output` | Scaffold | labelled with a summary of the call it answers, then the tool's result, exactly as the model reads it |
 | `message`, role `assistant` | Model | its text, as raw Markdown, since that is what the model sees |
 
-A reasoning item's two parts are shown apart because they are different things. The summary
-is text the server wrote about the reasoning, for people. The encrypted content is the
-reasoning itself. Its length is in characters of ciphertext, which is not a token count.
+A reasoning item's two parts are shown apart because they are different things. The summary is text the server wrote about the reasoning, for people. The encrypted content is the reasoning itself. Its length is in characters of ciphertext, which is not a token count.
 
-Long items fold, with the same triangle as the system prompt: clicking anywhere on one opens
-or closes it, unless the click ends a drag that selected text. Tool results always fold. A
-closed one shows only its label; an open one shows its text in a box that scrolls past 240
-pixels. A message, the user's or the model's, folds only if it is longer than its three-line
-preview; the page measures that, and measures again when the panel is resized. A closed
-message shows the preview and then "(click for more)" on a line of its own, in small grey
-italics; an open one shows all of it. A message that fits in its preview has no triangle and
-does not fold. The page remembers which items are open when it replaces them after a context
-change.
+Long items fold, with the same triangle as the system prompt: clicking anywhere on one opens or closes it, unless the click ends a drag that selected text. Tool results always fold. A closed one shows only its label; an open one shows its text in a box that scrolls past 240 pixels. A message, the user's or the model's, folds only if it is longer than its three-line preview; the page measures that, and measures again when the panel is resized. A closed message shows the preview and then "(click for more)" on a line of its own, in small grey italics; an open one shows all of it. A message that fits in its preview has no triangle and does not fold. The page remembers which items are open when it replaces them after a context change.
 
-The panel shows no ids, which mean nothing to a reader. It shows what minihax keeps and
-sends; the server may add context of its own, which minihax never sees. Clicking anywhere on an input item,
-open or closed, shows its JSON, `call_id` included, in **Selected entry**: the
-page posts the item's index with `chrome.webview.postMessage`, and `OnContextItemClicked`
-shows that item from the last copy the panel was given, with its received id.
+The panel shows no ids, which mean nothing to a reader. It shows what minihax keeps and sends; the server may add context of its own, which minihax never sees. Clicking anywhere on an input item, open or closed, shows its JSON, `call_id` included, in **Selected entry**: the page posts the item's index with `chrome.webview.postMessage`, and `OnContextItemClicked` shows that item from the last copy the panel was given, with its received id.
 
-The agent calls `ContextChanged` with a deep copy of `context`, and of `receivedIds`, after
-steps 3 and 7 and in `Clear()`. It does so on the loop's thread, so the window hops to the UI thread with
-`BeginInvoke`, as `Log` does. The copy matters: the loop goes on adding to the real `context`
-while the window reads its copy. The CLI and the tests that don't need it leave
-`ContextChanged` unset.
+The agent calls `ContextChanged` with a deep copy of `context`, and of `receivedIds`, after steps 3 and 7 and in `Clear()`. It does so on the loop's thread, so the window hops to the UI thread with `BeginInvoke`, as `Log` does. The copy matters: the loop goes on adding to the real `context` while the window reads its copy. The CLI and the tests that don't need it leave `ContextChanged` unset.
 
-The usage, context and timeline pages are each loaded once, and each update replaces its items with
-`PostWebMessageAsString`, because `NavigateToString` refuses pages over 2 MB and a context
-full of file contents can be bigger than that.
+The usage, context and timeline pages are each loaded once, and each update replaces its items with `PostWebMessageAsString`, because `NavigateToString` refuses pages over 2 MB and a context full of file contents can be bigger than that.
 
 ## The transcript
 
-The transcript is a single HTML page. What is finished, the prompts, answers, command replies
-and errors, is kept in a `StringBuilder`, `transcriptHtml`. Like the other pages, the page is
-loaded once (`LoadTranscriptPage`) and then changed with web messages, so that a message can grow
-a few words at a time without the page reloading, flickering and losing its place. It has three
-parts: `#done`, a copy of `transcriptHtml`; `#draft`, the message the model is writing; and
-`#live`, the transient area. Each message names an op: `set` replaces `#done` (`ShowTranscript`
-sends it after each change to `transcriptHtml`), `append` adds to it, and `draft` and `live`
-replace those parts. The page keeps to the bottom if the reader was there.
+The transcript is a single HTML page. What is finished, the prompts, answers, command replies and errors, is kept in a `StringBuilder`, `transcriptHtml`. Like the other pages, the page is loaded once (`LoadTranscriptPage`) and then changed with web messages, so that a message can grow a few words at a time without the page reloading, flickering and losing its place. It has three parts: `#done`, a copy of `transcriptHtml`; `#draft`, the message the model is writing; and `#live`, the transient area. Each message names an op: `set` replaces `#done` (`ShowTranscript` sends it after each change to `transcriptHtml`), `append` adds to it, and `draft` and `live` replace those parts. The page keeps to the bottom if the reader was there.
 
-While a turn runs, the agent's `StreamEvent` hands `OnStreamEvent` each event of the model's
-reply as it arrives, and `ShowStreamEvent` looks at three kinds and ignores the rest:
+While a turn runs, the agent's `StreamEvent` hands `OnStreamEvent` each event of the model's reply as it arrives, and `ShowStreamEvent` looks at three kinds and ignores the rest:
 
-- A finished `reasoning` item with a summary, or a finished `function_call`, adds a line to the
-  **transient area** at the bottom: the summary's first paragraph, or the call as
-  `Toolbox.Summarize` describes it, such as `read(path: Program.cs)`. The lines are dimmed
-  italics, one line each, above a spinner and "minihaxing…". A tool call finishes before its
-  response does, and the tool runs straight after, so its line is there while it runs.
-- A `response.output_text.delta` adds to the message being written. The transient area goes,
-  and `#draft` shows the text so far through Markdig. Markdown has to be converted again from
-  the start each time, so a 50 ms timer (`draftTimer`) draws it, rather than every delta.
-- A finished `message` item joins the transcript as an answer. Its text is taken from the done
-  item, which holds all of it, rather than from the deltas. The draft goes. A message can come
-  before tool calls, so the turn may go on, and the transient area comes back below it, empty
-  but for the spinner. It waits half a second first (`liveTimer`), and comes back at once only
-  if a line arrives sooner. Usually the turn ends a moment after its last message, and a
-  spinner that flashed up and went again would only distract.
+- A finished `reasoning` item with a summary, or a finished `function_call`, adds a line to the **transient area** at the bottom: the summary's first paragraph, or the call as `Toolbox.Summarize` describes it, such as `read(path: Program.cs)`. The lines are dimmed italics, one line each, above a spinner and "minihaxing…". A tool call finishes before its response does, and the tool runs straight after, so its line is there while it runs.
+- A `response.output_text.delta` adds to the message being written. The transient area goes, and `#draft` shows the text so far through Markdig. Markdown has to be converted again from the start each time, so a 50 ms timer (`draftTimer`) draws it, rather than every delta.
+- A finished `message` item joins the transcript as an answer. Its text is taken from the done item, which holds all of it, rather than from the deltas. The draft goes. A message can come before tool calls, so the turn may go on, and the transient area comes back below it, empty but for the spinner. It waits half a second first (`liveTimer`), and comes back at once only if a line arrives sooner. Usually the turn ends a moment after its last message, and a spinner that flashed up and went again would only distract.
 
-When `Ask` returns, every message is already in the transcript, so `OnSend` adds nothing: the
-loop's `BeginInvoke` calls are all queued before the continuation of its `await`. The transient
-area and any half-written message go. An error goes into the transcript as before. Only prompts,
-messages, command replies and errors stay; the summaries and tool calls are in the context panel
-and the log.
+When `Ask` returns, every message is already in the transcript, so `OnSend` adds nothing: the loop's `BeginInvoke` calls are all queued before the continuation of its `await`. The transient area and any half-written message go. An error goes into the transcript as before. Only prompts, messages, command replies and errors stay; the summaries and tool calls are in the context panel and the log.
 
-- Prompts are HTML-encoded into a `.prompt` box, in the same blue as user items in the
-  context panel.
-- Answers go through Markdig with `UseAdvancedExtensions()` (tables and so on) and
-  `DisableHtml()`. The second means raw HTML in the model's answer is shown as text and never
-  runs in the page.
+- Prompts are HTML-encoded into a `.prompt` box, in the same blue as user items in the context panel.
+- Answers go through Markdig with `UseAdvancedExtensions()` (tables and so on) and `DisableHtml()`. The second means raw HTML in the model's answer is shown as text and never runs in the page.
 - Errors are HTML-encoded into an `.error` box.
-- `OnNavigationStarting` cancels navigation to `http://` and `https://` links and opens them in
-  the default browser, so a clicked link doesn't replace the transcript. The context panel
-  uses it too.
+- `OnNavigationStarting` cancels navigation to `http://` and `https://` links and opens them in the default browser, so a clicked link doesn't replace the transcript. The context panel uses it too.
 
 ## Commands
 
-Text that starts with `/` is an instruction to minihax itself, not a prompt, and never
-reaches the model. Both front ends trim what was typed and pass it to
-`Commands.Run(agent, text)` before anything else. It returns null for text that does not start
-with `/`, which the front end then sends to `agent.Ask()`. The `/` must be the first character:
-a `/` later on, even at the start of a later line in the window's prompt box, leaves the text a
-prompt. Otherwise `Run` runs the command and returns a `CommandResult`: the `Reply` to show,
-plus `Cleared` and `Exit` flags for the front end to act on.
+Text that starts with `/` is an instruction to minihax itself, not a prompt, and never reaches the model. Both front ends trim what was typed and pass it to `Commands.Run(agent, text)` before anything else. It returns null for text that does not start with `/`, which the front end then sends to `agent.Ask()`. The `/` must be the first character: a `/` later on, even at the start of a later line in the window's prompt box, leaves the text a prompt. Otherwise `Run` runs the command and returns a `CommandResult`: the `Reply` to show, plus `Cleared` and `Exit` flags for the front end to act on.
 
-The commands follow the same pattern as the tools. Each one is a subclass of the abstract class
-`Command` in `src/minihax.Agent/Commands/`, which declares three members:
+The commands follow the same pattern as the tools. Each one is a subclass of the abstract class `Command` in `src/minihax.Agent/Commands/`, which declares three members:
 
 | Member | What it is |
 |---|---|
@@ -730,24 +406,14 @@ The commands follow the same pattern as the tools. Each one is a subclass of the
 | `Description` | A few words for the command's line in `/help`. |
 | `Run(agent, parameter)` | Does the work and returns a `CommandResult`. |
 
-The static class `Commands` finds every command class with `Discovery.CreateAll<Command>()`
-(see "Finding classes by reflection" below) and keeps them, sorted by name, in `Commands.All`.
-`HelpText` is built from that list, one line per command with the descriptions lined up, so
-`/help` can never leave a command out. Adding a command means only writing its class.
+The static class `Commands` finds every command class with `Discovery.CreateAll<Command>()` (see "Finding classes by reflection" below) and keeps them, sorted by name, in `Commands.All`. `HelpText` is built from that list, one line per command with the descriptions lined up, so `/help` can never leave a command out. Adding a command means only writing its class.
 
 `Run` does its work in two parts:
 
-- `Commands.Split(text, out name, out parameter)` takes the first word, up to the first space,
-  tab or line break, as the name. It skips the white space after it, and everything that
-  follows, line breaks included, becomes one parameter string (`""` if there is none).
-- `Commands.Invoke(agent, name, parameter)` is the one entry point for every command. It finds
-  the command with that name in `All` and calls its `Run`.
+- `Commands.Split(text, out name, out parameter)` takes the first word, up to the first space, tab or line break, as the name. It skips the white space after it, and everything that follows, line breaks included, becomes one parameter string (`""` if there is none).
+- `Commands.Invoke(agent, name, parameter)` is the one entry point for every command. It finds the command with that name in `All` and calls its `Run`.
 
-Every command receives its parameter string. `/clear`, `/exit` and `/help` ignore it:
-`/clear please` clears, and so does `/clear` followed by more lines. The setting commands use
-it, and refuse a value they cannot use with a reply that says why. Their `Parse` methods turn
-the words `default`, `model` and `off` into setting values, and the command line uses them
-too.
+Every command receives its parameter string. `/clear`, `/exit` and `/help` ignore it: `/clear please` clears, and so does `/clear` followed by more lines. The setting commands use it, and refuse a value they cannot use with a reply that says why. Their `Parse` methods turn the words `default`, `model` and `off` into setting values, and the command line uses them too.
 
 | Class | Command | Effect |
 |---|---|---|
@@ -759,43 +425,24 @@ too.
 | `ModelsCommand` | `/models` | Lists the catalog, fetching it if there is none yet, and marks the current model. `/models refresh` fetches it again. |
 | `SummaryCommand` | `/summary` | Shows the summary setting. `/summary concise` sets one, `/summary off` leaves it out, and `/summary default` goes back to auto. |
 
-A name that no command has, such as `/quit`, gets the reply "Unknown command. Type /help."
-The commands are not part of the loop, so they are not in `Agent.cs`. They are in the library because both front ends use it,
-so the two cannot drift apart. Quitting is left to the front end, because only it knows how.
+A name that no command has, such as `/quit`, gets the reply "Unknown command. Type /help." The commands are not part of the loop, so they are not in `Agent.cs`. They are in the library because both front ends use it, so the two cannot drift apart. Quitting is left to the front end, because only it knows how.
 
-In the window, a command runs at once on the UI thread. The command as typed and its reply are
-added to the transcript, with the reply in a fixed-width `.command` box. `/clear` empties the
-transcript first (the internal log is kept; the context panel empties because the context
-did), and `/exit` closes the window, as **File > Exit** does. The window has no buttons for
-these: **Send** is its only button.
+In the window, a command runs at once on the UI thread. The command as typed and its reply are added to the transcript, with the reply in a fixed-width `.command` box. `/clear` empties the transcript first (the internal log is kept; the context panel empties because the context did), and `/exit` closes the window, as **File > Exit** does. The window has no buttons for these: **Send** is its only button.
 
 ## Finding classes by reflection
 
-Nothing in the code lists the tools or the commands. `Discovery.CreateAll<T>(nameOf)`, in
-`src/minihax.Agent/Discovery.cs`, finds them instead: it looks through the `minihax.Agent`
-library for every class that derives from `T` and is not abstract, creates one of each with
-`Activator.CreateInstance`, and returns them sorted by the name `nameOf` gives. `Toolbox`
-calls it with `T` = `Tool`, and `Commands` with `T` = `Command`. Some consequences:
+Nothing in the code lists the tools or the commands. `Discovery.CreateAll<T>(nameOf)`, in `src/minihax.Agent/Discovery.cs`, finds them instead: it looks through the `minihax.Agent` library for every class that derives from `T` and is not abstract, creates one of each with `Activator.CreateInstance`, and returns them sorted by the name `nameOf` gives. `Toolbox` calls it with `T` = `Tool`, and `Commands` with `T` = `Command`. Some consequences:
 
-- Each class needs a public constructor that takes no parameters. If one is missing,
-  `CreateAll` throws when the agent or `Commands` is first used, not later, when the model or
-  the user first asks for it.
-- Only classes in the library are found. A subclass in another project, such as a test
-  project, is not.
-- The results are sorted by name because reflection does not promise any order, and every
-  request and every `/help` should list them the same way.
-- Two classes with the same name make `CreateAll` throw, since nobody could tell them apart.
-  That is an easy mistake when one class is copied from another.
+- Each class needs a public constructor that takes no parameters. If one is missing, `CreateAll` throws when the agent or `Commands` is first used, not later, when the model or the user first asks for it.
+- Only classes in the library are found. A subclass in another project, such as a test project, is not.
+- The results are sorted by name because reflection does not promise any order, and every request and every `/help` should list them the same way.
+- Two classes with the same name make `CreateAll` throw, since nobody could tell them apart. That is an easy mistake when one class is copied from another.
 
-Each folder has a README that says the same for its own kind of class, with the steps for
-adding one: `src/minihax.Agent/Tools/README.md` and `src/minihax.Agent/Commands/README.md`.
+Each folder has a README that says the same for its own kind of class, with the steps for adding one: `src/minihax.Agent/Tools/README.md` and `src/minihax.Agent/Commands/README.md`.
 
 ## The command line
 
-`minihax.CLI` is the same agent with the window taken away. `Main` creates the `Agent` (steps
-1 and 2; if that throws, it prints the error and exits with code 1), and fetches the model
-catalog; if that fails, it says so and goes on. Then it applies its options, which take the same
-words as the commands of the same name:
+`minihax.CLI` is the same agent with the window taken away. `Main` creates the `Agent` (steps 1 and 2; if that throws, it prints the error and exits with code 1), and fetches the model catalog; if that fails, it says so and goes on. Then it applies its options, which take the same words as the commands of the same name:
 
 | Option | Like | Effect |
 |---|---|---|
@@ -804,31 +451,13 @@ words as the commands of the same name:
 | `--summary <setting>` | `/summary` | `auto`, `concise`, `detailed`, `off` or `default`. |
 | `--list-models` | `/models` | Prints the catalog and quits. |
 
-An option it cannot use is refused with the reason and exit code 2: nothing is put in its place.
-It prints the settings, then reads one line at a time. A command's reply is printed, and `/exit` returns from `Main`. Any other line goes to
-`agent.Ask()`, and the answer is printed as raw Markdown, then the total tokens of the turn
-and of the conversation. There is no window to keep responsive, so `Ask()` simply runs on the
-main thread. End of input (Ctrl+Z then Enter) also
-quits. The log callback appends each entry to
-`minihax.log` in the working directory: an `HH:mm:ss` time and the summary on one line, the
-detail (if any) indented four spaces below it, then a blank line. The file is never truncated,
-and each run starts with a dated `--- minihax CLI started ... ---` line. `.gitignore` lists it.
+An option it cannot use is refused with the reason and exit code 2: nothing is put in its place. It prints the settings, then reads one line at a time. A command's reply is printed, and `/exit` returns from `Main`. Any other line goes to `agent.Ask()`, and the answer is printed as raw Markdown, then the total tokens of the turn and of the conversation. There is no window to keep responsive, so `Ask()` simply runs on the main thread. End of input (Ctrl+Z then Enter) also quits. The log callback appends each entry to `minihax.log` in the working directory: an `HH:mm:ss` time and the summary on one line, the detail (if any) indented four spaces below it, then a blank line. The file is never truncated, and each run starts with a dated `--- minihax CLI started ... ---` line. `.gitignore` lists it.
 
 ## Credentials and the endpoint
 
-minihax has no API key. `CodexClient` (`CodexClient.cs`) reads `access_token` and
-`account_id` from `auth.json` in the codex CLI's home folder, which `codex login` writes. Like codex, it takes that folder from the
-`CODEX_HOME` environment variable if it is set, and otherwise uses `%USERPROFILE%\.codex`. It
-sends them as the
-`Authorization` and `chatgpt-account-id` headers. It also sends the `originator` and
-`User-Agent` headers that the codex CLI sends; the version in `User-Agent` is
-`CodexClientVersion`. `CodexClient.AddHeaders` adds them to both kinds of request, and they are never
-logged, so the login never appears in the log or the window. It never refreshes the token.
-Running `codex` does that.
+minihax has no API key. `CodexClient` (`CodexClient.cs`) reads `access_token` and `account_id` from `auth.json` in the codex CLI's home folder, which the ChatGPT app for Windows writes when you sign in to it. Like codex, it takes that folder from the `CODEX_HOME` environment variable if it is set, and otherwise uses `%USERPROFILE%\.codex`. It sends them as the `Authorization` and `chatgpt-account-id` headers. It also sends the `originator` and `User-Agent` headers that the codex CLI sends; the version in `User-Agent` is `CodexClientVersion`. `CodexClient.AddHeaders` adds them to both kinds of request, and they are never logged, so the login never appears in the log or the window. It never refreshes the token. The ChatGPT app does that.
 
-The endpoint is the one the codex CLI uses, and hax's `codex` provider uses it too. It speaks
-the OpenAI Responses API, but it is not publicly documented and could change. Requests count
-against your ChatGPT plan's usage limits. The saved access token lasts several days.
+The endpoint is the one the codex CLI uses, and hax's `codex` provider uses it too. It speaks the OpenAI Responses API, but it is not publicly documented and could change. Requests count against your ChatGPT plan's usage limits. The saved access token lasts several days.
 
 ## Configuration
 
@@ -848,11 +477,7 @@ against your ChatGPT plan's usage limits. The saved access token lasts several d
 
 ## What is deliberately missing
 
-minihax leaves out things a real harness needs, to keep the loop easy to read. It has no
-table of model capabilities beyond what the endpoint's catalog says, no
-retries or backoff, no saved sessions, no context compaction (a long conversation eventually exceeds the model's
-window), no token refresh, no cancellation, and no tools that write files or run commands.
-hax has all of these.
+minihax leaves out things a real harness needs, to keep the loop easy to read. It has no table of model capabilities beyond what the endpoint's catalog says, no retries or backoff, no saved sessions, no context compaction (a long conversation eventually exceeds the model's window), no token refresh, no cancellation, and no tools that write files or run commands. hax has all of these.
 
 ## How the loop maps to hax
 
@@ -875,23 +500,14 @@ hax has all of these.
 
 ### Build and debug
 
-From the top-level folder, `dotnet build` builds every project,
-`dotnet run --project src/minihax.GUI` starts the app, and `dotnet run --project src/minihax.CLI`
-starts the command line. A running copy of either locks its files in `bin\Debug`, so stop it
-before you rebuild.
+From the top-level folder, `dotnet build` builds every project, `dotnet run --project src/minihax.GUI` starts the app, and `dotnet run --project src/minihax.CLI` starts the command line. A running copy of either locks its files in `bin\Debug`, so stop it before you rebuild.
 
-In VS Code with the C# extension (`ms-dotnettools.csharp`), pick a configuration in **Run and
-Debug** (`.vscode/launch.json`), then press **F5**. Both build the whole solution first, with the
-`build minihax` task in `.vscode/tasks.json`, and start in the repository root.
+In VS Code with the C# extension (`ms-dotnettools.csharp`), pick a configuration in **Run and Debug** (`.vscode/launch.json`), then press **F5**. Both build the whole solution first, with the `build minihax` task in `.vscode/tasks.json`, and start in the repository root.
 
 - **Debug minihax GUI** starts the window.
-- **Debug minihax CLI** starts the command line in VS Code's integrated terminal, where you type
-  prompts and commands. It cannot use the Debug Console, which does not pass input to
-  `Console.ReadLine`. Its log goes to `minihax.log` in the repository root.
+- **Debug minihax CLI** starts the command line in VS Code's integrated terminal, where you type prompts and commands. It cannot use the Debug Console, which does not pass input to `Console.ReadLine`. Its log goes to `minihax.log` in the repository root.
 
-Build errors appear in the Problems panel, and the program does not start. Breakpoints in
-`Agent.Ask` stop on the thread that runs the loop: a background thread in the window, the main
-thread in the CLI. Useful locals there:
+Build errors appear in the Problems panel, and the program does not start. Breakpoints in `Agent.Ask` stop on the thread that runs the loop: a background thread in the window, the main thread in the CLI. Useful locals there:
 
 - `requestBody`: the exact JSON sent;
 - `responseBody`: the raw stream received;
@@ -900,91 +516,36 @@ thread in the CLI. Useful locals there:
 
 ### Tests
 
-There are two test projects. Run both with `dotnet test` from the top-level folder, from
-**Tasks: Run Test Task** in VS Code, or from the Test Explorer that C# Dev Kit
-(`ms-dotnettools.csdevkit`) provides, which can also debug a single test. To run one project,
-name it: `dotnet test tests/minihax.Tests`.
+There are two test projects. Run both with `dotnet test` from the top-level folder, from **Tasks: Run Test Task** in VS Code, or from the Test Explorer that C# Dev Kit (`ms-dotnettools.csdevkit`) provides, which can also debug a single test. To run one project, name it: `dotnet test tests/minihax.Tests`.
 
-`tests/minihax.Tests` holds xUnit integration tests for the agent loop (`AgentLoopTests.cs`),
-the `/` commands (`CommandsTests.cs`), the model catalog, effort choices and the `reasoning`
-part of requests (`ModelsTests.cs`), token usage and reasoning summaries
-(`UsageTests.cs`), and prices and costs (`CostTests.cs`, with made-up prices). They check the details.
+`tests/minihax.Tests` holds xUnit integration tests for the agent loop (`AgentLoopTests.cs`), the `/` commands (`CommandsTests.cs`), the model catalog, effort choices and the `reasoning` part of requests (`ModelsTests.cs`), token usage and reasoning summaries (`UsageTests.cs`), and prices and costs (`CostTests.cs`, with made-up prices). They check the details.
 
 - The tests reference the `minihax.Agent` library, not the apps.
-- Each test runs the real loop, the real tools on temporary files, and the real request
-  building and stream parsing. Only the network is replaced: `FakeCodexServer` is an
-  `HttpMessageHandler` that records each request and answers with canned server-sent events.
-  It answers a `GET` for the model catalog apart from those, with a small catalog of its own
-  (`Sse.Catalog()`), and records it in `ModelRequests`.
-- Tests observe the agent the way the window does: through `Ask()`'s return value and the
-  `log` callback. They need no hooks of their own in `Agent.cs`.
+- Each test runs the real loop, the real tools on temporary files, and the real request building and stream parsing. Only the network is replaced: `FakeCodexServer` is an `HttpMessageHandler` that records each request and answers with canned server-sent events. It answers a `GET` for the model catalog apart from those, with a small catalog of its own (`Sse.Catalog()`), and records it in `ModelRequests`.
+- Tests observe the agent the way the window does: through `Ask()`'s return value and the `log` callback. They need no hooks of their own in `Agent.cs`.
 - Some tests change the working directory, so the tests run one at a time.
 
-`tests/minihax.SmokeTests` holds six smoke tests. Each runs minihax the way a person would,
-so together they show the pieces still fit.
+`tests/minihax.SmokeTests` holds six smoke tests. Each runs minihax the way a person would, so together they show the pieces still fit.
 
-- **Live** creates an `Agent` with no test arguments, so it sends real requests to the Codex
-  endpoint with the login of whoever runs the tests (`CODEX_HOME` or `%USERPROFILE%\.codex`).
-  It fetches the real model catalog, then the model has to call `read` on a temporary file to
-  find a word it cannot guess. It is the only test that checks the real endpoint still accepts
-  minihax's requests, reasoning summary included, and answers in the shape the fake server
-  copies. It always runs, so `dotnet test` needs a current codex login and
-  the network, and it uses a little of your ChatGPT plan. If it fails, its output shows each
-  log step and any HTTP error body.
-- **CLI** runs the built `minihax-cli.exe` as a separate process, types a prompt and `/exit`
-  on its standard input, and checks its output, its `minihax.log` and the requests it sent.
-- **CLI models** runs `minihax-cli.exe --model gpt-6-sol --list-models` and checks the list,
-  then `--effort ultra`, which the default model does not accept, and checks that it is refused.
-- **GUI** runs the built `minihax.exe`, then uses UI Automation (the API screen readers use) to
-  wait for the agent and the model list, type a prompt, press **Send**, and find the answer in the WebView2
-  transcript and the steps in the internal log. It then sends `/clear` and checks that the
-  transcript starts again without a request to the model. It also checks that the context
-  panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`; and
-  that the usage panel shows the table, hides and returns with **View > Usage and Cost**, and empties;
-  and that the request timeline shows **Turn 1**, hides and returns with **View > Request
-  Timeline**, and empties. Last, it chooses **View > Clear Internal Log** and checks that the
-  log empties and then takes the next entry. Each page's WebView2 control
-  has a `Name` (`transcript`, `usage`, `context` or `timeline`), which UI Automation reports as its automation id,
-  so the test looks for text in one page at a time. A window opens briefly, so it needs
-  a desktop session.
-- **System GUI** runs the built `minihax.exe` against the real endpoint, like **Live**, with
-  the repository's top folder as its working directory. It chooses **Model > Reasoning
-  Effort > Extra High (xhigh)**, asks "Tell me about this app.", waits for the answer, then
-  asks "What are the implications of adding an edit tool?". A real model's words cannot be
-  predicted, so it checks only that each turn ends with a final answer and that the timeline
-  shows **Turn 2**. At the end, whether the test passed or failed, it saves a picture of the
-  window to `system-test-gui.png` in the top folder, which `.gitignore` lists, so you can see
-  how the columns hold a real conversation. `PrintWindow` draws it, so the picture is right
-  even when another window covers minihax. A turn at Extra High can read many files and
-  think for minutes, so each turn may take up to 15. It uses more of your ChatGPT plan than
-  **Live**; its trait is `Category=System`, so `dotnet test --filter "Category!=System"` runs
-  the rest without it.
-- **GUI exit** starts `minihax.exe` the same way, sends `/exit`, and checks that the window
-  closes without sending anything to the model.
-- The CLI and GUI tests use the same `FakeCodexServer` as the agent loop tests. A separate
-  process cannot be handed an `HttpMessageHandler`, so `FakeCodexServer.Listen()` also serves
-  its replies over HTTP on a free localhost port. The tests set two environment variables on
-  the process they start: `MINIHAX_API_URL` points it at that port, and `CODEX_HOME` at a fake
-  login. They need no network and no account.
-- The project shares `FakeCodexServer.cs` and `TestSetup.cs` with `tests/minihax.Tests` by
-  linking them, and references the CLI and GUI projects only so that they are built first.
+- **Live** creates an `Agent` with no test arguments, so it sends real requests to the Codex endpoint with the login of whoever runs the tests (`CODEX_HOME` or `%USERPROFILE%\.codex`). It fetches the real model catalog, then the model has to call `read` on a temporary file to find a word it cannot guess. It is the only test that checks the real endpoint still accepts minihax's requests, reasoning summary included, and answers in the shape the fake server copies. It always runs, so `dotnet test` needs a current ChatGPT login and the network, and it uses a little of your ChatGPT plan. If it fails, its output shows each log step and any HTTP error body.
+- **CLI** runs the built `minihax-cli.exe` as a separate process, types a prompt and `/exit` on its standard input, and checks its output, its `minihax.log` and the requests it sent.
+- **CLI models** runs `minihax-cli.exe --model gpt-6-sol --list-models` and checks the list, then `--effort ultra`, which the default model does not accept, and checks that it is refused.
+- **GUI** runs the built `minihax.exe`, then uses UI Automation (the API screen readers use) to wait for the agent and the model list, type a prompt, press **Send**, and find the answer in the WebView2 transcript and the steps in the internal log. It then sends `/clear` and checks that the transcript starts again without a request to the model. It also checks that the context panel shows the prompt, the reasoning summary and the answer, and empties on `/clear`; and that the usage panel shows the table, hides and returns with **View > Usage and Cost**, and empties; and that the request timeline shows **Turn 1**, hides and returns with **View > Request Timeline**, and empties. Last, it chooses **View > Clear Internal Log** and checks that the log empties and then takes the next entry. Each page's WebView2 control has a `Name` (`transcript`, `usage`, `context` or `timeline`), which UI Automation reports as its automation id, so the test looks for text in one page at a time. A window opens briefly, so it needs a desktop session.
+- **System GUI** runs the built `minihax.exe` against the real endpoint, like **Live**, with the repository's top folder as its working directory. It chooses **Model > Reasoning Effort > Extra High (xhigh)**, asks "Tell me about this app.", waits for the answer, then asks "What are the implications of adding an edit tool?". A real model's words cannot be predicted, so it checks only that each turn ends with a final answer and that the timeline shows **Turn 2**. At the end, whether the test passed or failed, it saves a picture of the window to `system-test-gui.png` in the top folder, which `.gitignore` lists, so you can see how the columns hold a real conversation. `PrintWindow` draws it, so the picture is right even when another window covers minihax. A turn at Extra High can read many files and think for minutes, so each turn may take up to 15. It uses more of your ChatGPT plan than **Live**; its trait is `Category=System`, so `dotnet test --filter "Category!=System"` runs the rest without it.
+- **GUI exit** starts `minihax.exe` the same way, sends `/exit`, and checks that the window closes without sending anything to the model.
+- The CLI and GUI tests use the same `FakeCodexServer` as the agent loop tests. A separate process cannot be handed an `HttpMessageHandler`, so `FakeCodexServer.Listen()` also serves its replies over HTTP on a free localhost port. The tests set two environment variables on the process they start: `MINIHAX_API_URL` points it at that port, and `CODEX_HOME` at a fake login. They need no network and no account.
+- The project shares `FakeCodexServer.cs` and `TestSetup.cs` with `tests/minihax.Tests` by linking them, and references the CLI and GUI projects only so that they are built first.
 
 ### Conventions
 
-- Keep it small and readable. Don't add retries, abstractions or extra files unless the change
-  is the point of the lesson.
-- Agent logic goes in `minihax.Agent`, and UI code goes in `minihax.GUI`. Keep the library free of
-  Windows-only packages, and keep it targeting plain `net10.0`.
-- `ImplicitUsings` and `Nullable` are disabled on purpose. Write explicit `using` lines and
-  don't add nullable annotations.
-- Code style: 4-space indent. Braces go on their own line for types and methods, and on the
-  same line for statements and initializers. Write `if(`, `for(`, `foreach(` and `catch(` with
-  no space before the parenthesis. Use braces even around a single statement.
-- The loop's steps are numbered 1–9. The numbers in `Agent.cs` comments, the log summaries and
-  this document must stay in step.
+- Keep it small and readable. Don't add retries, abstractions or extra files unless the change is the point of the lesson.
+- Agent logic goes in `minihax.Agent`, and UI code goes in `minihax.GUI`. Keep the library free of Windows-only packages, and keep it targeting plain `net10.0`.
+- `ImplicitUsings` and `Nullable` are disabled on purpose. Write explicit `using` lines and don't add nullable annotations.
+- Code style: 4-space indent. Braces go on their own line for types and methods, and on the same line for statements and initializers. Write `if(`, `for(`, `foreach(` and `catch(` with no space before the parenthesis. Use braces even around a single statement.
+- The loop's steps are numbered 1–9. The numbers in `Agent.cs` comments, the log summaries and this document must stay in step.
 - Comments explain why, in plain sentences, for a reader learning how agents work.
 - Every source file starts with `// SPDX-License-Identifier: MIT`.
-- When behavior changes, add or update a test, and update this document. Update the README only
-  if setup changes.
+- When behavior changes, add or update a test, and update this document. Update the README only if setup changes.
+- Keep lines in source files to 100 characters. Markdown files are the exception: write each paragraph and each list item on one line, and let the editor or viewer wrap it, so it reflows when the window is resized. Code blocks, tables and diagrams in them keep their own lines.
 - Lines end with LF, in the repository and on disk. `.gitattributes` makes Git keep them so.
 - Files are committed as mode 644, and `bin/` and `obj/` are not committed.
