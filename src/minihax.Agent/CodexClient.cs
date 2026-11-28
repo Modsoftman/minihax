@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+//
+// minihax: the smallest possible agentic coding harness, for teaching.
+//
+// Derived from hax, https://github.com/OleksandrChekhovskyi/hax
+// Copyright (c) 2026 Oleksandr Chekhovskyi. See LICENSE.
+//
+// This file is how minihax talks to the model's endpoint: the login, the headers, sending a
+// request and reading the reply. The agent loop (Agent.cs) decides what to send and what the
+// reply means; this class only carries it.
+//
+// The model is reached through your ChatGPT account, not an API key. minihax borrows the
+// login that the codex CLI saved in ~/.codex/auth.json and calls the endpoint the codex CLI
+// uses. hax does the same for codex CLI credentials (src/providers/codex_auth.c). This
+// endpoint is not publicly documented and could change.
+
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading;
+
+// The Codex endpoint, reached with the codex CLI's saved login. Every call is synchronous.
+// Nothing here logs: the headers hold the login, and the agent logs what it sends and receives.
+public class CodexClient
+{
+    // Override with MINIHAX_API_URL.
+    public const string DefaultApiUrl = "https://chatgpt.com/backend-api/codex/responses";
+
+    // The codex CLI version minihax says it is, in the User-Agent header and when it asks for
+    // the model catalog. The catalog lists only the models a client of that version can use,
+    // so an old version here hides newer models.
+    public const string CodexClientVersion = "0.171.0";
+
+    // What to tell the user when the endpoint answers 401.
+    public const string LoginExpired = "The ChatGPT login has expired. Run `codex` to refresh it.";
+
+    readonly HttpClient http;
+    readonly string accessToken;
+    readonly string accountId;
+
+    // Where requests go, and the file the login was read from.
+    public string ApiUrl { get; }
+    public string AuthPath { get; }
+
+    // Where the model catalog is: next to the responses URL.
+    public string ModelsUrl => ApiUrl.Substring(0, ApiUrl.LastIndexOf('/')) +
+                               "/models?client_version=" + CodexClientVersion;
+
+    // Reads the codex CLI's saved login. Throws if there is none. Tests pass both arguments:
+    // httpHandler answers requests in place of the network, and authPath replaces the codex
+    // login file. Null means the real ones.
+    public CodexClient(HttpMessageHandler httpHandler, string authPath)
+    {
+        // The smoke tests point the built apps at a fake server on localhost with this.
+        ApiUrl = Environment.GetEnvironmentVariable("MINIHAX_API_URL") ?? DefaultApiUrl;
+
+        // Long answers take minutes, and the whole body is read before Send returns.
+        http = new HttpClient(httpHandler ?? new HttpClientHandler()) {
+            Timeout = TimeSpan.FromMinutes(10),
+        };
+
+        // Credentials: the codex CLI's saved login. minihax never refreshes it; running
+        // `codex` does. Like codex, look in $CODEX_HOME if it is set, else ~/.codex.
+        string codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                         ".codex");
+        AuthPath = authPath ?? Path.Combine(codexHome, "auth.json");
+        JsonNode tokens = File.Exists(AuthPath)
+            ? JsonNode.Parse(File.ReadAllText(AuthPath))["tokens"]
+            : null;
+        accessToken = (string)tokens?["access_token"];
+        accountId = (string)tokens?["account_id"];
+        if(accessToken == null || accountId == null) {
+            throw new InvalidOperationException(
+                $"No ChatGPT login in {AuthPath}. Run `codex login` first.");
+        }
+    }
+
+    // POST a JSON body and return the entire response body. HttpClient.Send is synchronous:
+    // it returns once the whole reply has arrived, which for a stream means after its last event.
+    // sessionId goes in the session-id header: the same id as the body's prompt_cache_key, as
+    // hax and the codex CLI send it.
+    public string Post(string body, string sessionId, out int status)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl);
+        AddHeaders(request);
+        request.Headers.Add("session-id", sessionId);
+        request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        HttpResponseMessage response = http.Send(request); // throws on no connection or timeout
+        status = (int)response.StatusCode;
+        return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
+    }
+
+    // GET the model catalog (ModelsUrl) and return the entire response body. A model list is
+    // small, so this gives up after 30 seconds rather than the ten minutes a model's answer
+    // may take.
+    public string GetModels(out int status)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, ModelsUrl);
+        AddHeaders(request);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        HttpResponseMessage response = http.Send(request, timeout.Token);
+        status = (int)response.StatusCode;
+        return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
+    }
+
+    // The headers hax sends to the Codex endpoint (codex_auth_headers in
+    // src/providers/codex_auth.c, plus the codex entry in src/providers/registry.c). They hold
+    // the login, so they are never logged.
+    void AddHeaders(HttpRequestMessage request)
+    {
+        request.Headers.Add("Authorization", "Bearer " + accessToken);
+        request.Headers.Add("chatgpt-account-id", accountId);
+        request.Headers.Add("OpenAI-Beta", "responses=experimental");
+        request.Headers.Add("originator", "codex_cli_rs");
+        request.Headers.Add("User-Agent", $"codex_cli_rs/{CodexClientVersion} minihax");
+    }
+
+    // Turn a buffered server-sent-event stream back into the single response object a
+    // non-streaming API would have returned. Each event is a "data: {json}" line.
+    // "response.output_item.done" events carry finished output items. The last
+    // "response.completed" (or failed/incomplete) event carries the response's status, its
+    // settings and its token usage. Every other event is an incremental piece of an item that
+    // a done event repeats in full, reasoning summary text included.
+    public static JsonNode SseToResponse(string sse)
+    {
+        var output = new JsonArray();
+        JsonNode response = null;
+        foreach(string line in sse.Split('\n')) {
+            if(!line.StartsWith("data: {")) {
+                continue;
+            }
+            JsonNode sseEvent = JsonNode.Parse(line.Substring("data: ".Length));
+            string type = (string)sseEvent["type"];
+            if(type == "response.output_item.done") {
+                output.Add(sseEvent["item"].DeepClone());
+            } else if(type == "response.completed" || type == "response.failed" ||
+                      type == "response.incomplete") {
+                response = sseEvent["response"];
+            }
+        }
+        if(response != null) {
+            response["output"] = output;
+        }
+        return response;
+    }
+}

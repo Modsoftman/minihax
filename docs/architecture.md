@@ -11,7 +11,7 @@ what reasoning models do inside the loop, and how to experiment with them.
 
 | Project | Target | Holds | References |
 |---|---|---|---|
-| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Pricing.cs`, `Cost.cs`, `pricing.json`, `Discovery.cs`, `Commands/`, `Tools/` | nothing beyond .NET |
+| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `CodexClient.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Pricing.cs`, `Cost.cs`, `pricing.json`, `Discovery.cs`, `Commands/`, `Tools/` | nothing beyond .NET |
 | `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs` | `minihax.Agent`, Markdig, WebView2 |
 | `tests/minihax.Tests/` | `net10.0` xUnit tests | the agent loop tests | `minihax.Agent` |
@@ -20,6 +20,7 @@ what reasoning models do inside the loop, and how to experiment with them.
 | File | Role |
 |---|---|
 | `Agent.cs` | The agent: system prompt, context and the loop. No UI code. |
+| `CodexClient.cs` | How requests reach the model: reads the codex CLI's login, adds the headers, sends POSTs and GETs, and turns the streamed reply back into one response. The agent holds one. |
 | `ModelSettings.cs` | The model and its reasoning settings, checked against the catalog, and the `reasoning` part of each request. The agent holds one as `Settings`. |
 | `Models.cs` | Reads the endpoint's model catalog: which models there are, and which reasoning efforts each accepts. |
 | `Usage.cs` | Token counts and timing for each request (`Usage`, `RequestStats`), and their totals for a turn and a conversation (`UsageTotals`, which the agent holds as `Stats`). |
@@ -54,9 +55,9 @@ other Windows-only API. `Agent` reports everything it does through a single call
  └────────────────────────────────┼──────────────────────────┼────────────────┘
                                   ▼                          │
  ┌──────────────────────── Agent (background thread) ───────┼────────────────┐
- │  context (JsonArray) ──► request JSON ──► Post() ──► SSE text             │
+ │  context (JsonArray) ─► request JSON ─► codex.Post ─► SSE text            │
  │        ▲                                                  │                │
- │        │                                            SseToResponse()        │
+ │        │                                 CodexClient.SseToResponse()       │
  │        │                                                  │                │
  │        └──── output items + function_call_output ◄── the tools            │
  └────────────────────────────────────────────────────────┬──────────────────┘
@@ -130,11 +131,11 @@ the whole `context`, the tools, and these settings:
 | `text.verbosity` | `low` | |
 
 The log entry gives the effort and summary asked for, and its detail is the request body
-exactly as sent. `Post()` sends it with a synchronous `HttpClient.Send` and reads the entire
+exactly as sent. `CodexClient.Post()` sends it with a synchronous `HttpClient.Send` and reads the entire
 body. For a streamed reply, that means it returns after the last event. A `Stopwatch` times
 it.
 
-**5. Receive.** `SseToResponse()` turns the buffered server-sent events back into one response
+**5. Receive.** `CodexClient.SseToResponse()` turns the buffered server-sent events back into one response
 object. It keeps each `response.output_item.done` item and takes the status from the final
 `response.completed`, `response.failed` or `response.incomplete` event. It ignores the
 incremental delta events, because a done event repeats their content in full. Anything other
@@ -219,7 +220,7 @@ features; `Models.Parse` reads only these:
 
 `client_version` is required, and the endpoint lists only the models a client of that version
 can use. With 0.144.1 it listed three models; with 0.171.0, twelve. So the version is one
-constant, `CodexClientVersion` in `Agent.cs`, used in the `User-Agent` header too. Raise it if
+constant, `CodexClientVersion` in `CodexClient.cs`, used in the `User-Agent` header too. Raise it if
 the catalog seems to be missing newer models.
 
 minihax keeps no table of model capabilities of its own: the catalog describes this endpoint's
@@ -227,7 +228,8 @@ models better than any table could, and a table would go out of date. The catalo
 about reasoning summaries, so every summary setting is offered for every model, and the API
 refuses one it cannot use. Nothing ever sends a test request to find out.
 
-`DiscoverModels` stays in `Agent`, because it uses the agent's login and HTTP client. It hands
+`DiscoverModels` is on `Agent`, which logs the fetch and hands the catalog to its settings;
+`CodexClient.GetModels` does the GET, with the same login and headers. It hands
 the body to `Settings.UseCatalog`, which parses it with `Models.Parse`, logs what it found and
 keeps it in `Settings.AvailableModels`.
 
@@ -779,13 +781,13 @@ and each run starts with a dated `--- minihax CLI started ... ---` line. `.gitig
 
 ## Credentials and the endpoint
 
-minihax has no API key. It reads `access_token` and `account_id` from `auth.json` in the
-codex CLI's home folder, which `codex login` writes. Like codex, it takes that folder from the
+minihax has no API key. `CodexClient` (`CodexClient.cs`) reads `access_token` and
+`account_id` from `auth.json` in the codex CLI's home folder, which `codex login` writes. Like codex, it takes that folder from the
 `CODEX_HOME` environment variable if it is set, and otherwise uses `%USERPROFILE%\.codex`. It
 sends them as the
 `Authorization` and `chatgpt-account-id` headers. It also sends the `originator` and
 `User-Agent` headers that the codex CLI sends; the version in `User-Agent` is
-`CodexClientVersion`. `AddHeaders` adds them to both kinds of request, and they are never
+`CodexClientVersion`. `CodexClient.AddHeaders` adds them to both kinds of request, and they are never
 logged, so the login never appears in the log or the window. It never refreshes the token.
 Running `codex` does that.
 
@@ -804,7 +806,8 @@ against your ChatGPT plan's usage limits. The saved access token lasts several d
 | `httpHandler`, `authPath` | optional `Agent` constructor arguments | Used by the agent loop tests: `httpHandler` answers requests in place of the network, and `authPath` replaces the codex `auth.json`. The window and the CLI pass neither. |
 | Working directory | where the app starts; shown in the title bar | Relative tool paths resolve against it, and `./AGENTS.md` is loaded from it into the system prompt. VS Code's launch configuration uses the repository root, so minihax loads this repository's own `AGENTS.md`, which is why that file is kept short. |
 | Model menu, `/model`, `/effort`, `/summary`, `--model`, `--effort`, `--summary` | window, commands, command line | The model and its reasoning settings (see "Models and reasoning settings"). |
-| Constants in `Agent.cs` | source | `CodexClientVersion`, `MaxRequests`. |
+| Constants in `Agent.cs` | source | `MaxRequests`. |
+| Constants in `CodexClient.cs` | source | `CodexClientVersion`, `DefaultApiUrl`. |
 | Constants in `ModelSettings.cs` | source | `DefaultEffort`, `DefaultSummary`, and the default model. |
 | Constants in `Tools/` | source | Each tool's limits, such as `ReadTool.MaxLines` and `GrepTool.MaxMatches`, and `Files.SkippedFolders`. |
 
@@ -824,13 +827,13 @@ hax has all of these.
 | 1. System prompt | `SystemPrompt` + Environment + `./AGENTS.md` | `build_system_prompt` (src/agent_core.c), `agent_env_build_suffix` (src/agent_env.c) |
 | 2. Tools | `Toolbox.Definitions()`, from each `Tool` subclass the toolbox finds | `TOOLS[]` (src/agent_core.c), `responses_build_tools` (src/providers/responses_body.c) |
 | 3. User prompt | `context.Add` in `Ask` | `agent_session_add_user` (src/agent_core.c) |
-| 4. Submit | `JsonObject` request + `Post` (synchronous `HttpClient.Send`) | `responses_build_body`, `http_provider_stream`, `http_sse_post` (with retries) |
-| 5. Receive | `SseToResponse`: buffered SSE → `output` items | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
+| 4. Submit | `JsonObject` request + `CodexClient.Post` (synchronous `HttpClient.Send`) | `responses_build_body`, `http_provider_stream`, `http_sse_post` (with retries) |
+| 5. Receive | `CodexClient.SseToResponse`: buffered SSE → `output` items | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
 | 6. Execute tools | `Toolbox.Execute` → `Tool.Execute` → `ReadTool.Run` and the others | `loop_run_tool`, `TOOL_READ` (src/tools/read.c); minihax's other four tools are its own |
 | 7. Append | `context.Add` of the output items, then each `function_call_output` | `agent_session_absorb`, `agent_tool_result_make` |
 | 8. Repeat | `if(toolResults.Count > 0) continue` | `if (!absorbed.had_tool_call)` in `loop_run_active` (src/agent_loop.c) |
 | 9. Final answer | the `output_text` parts | `print_assistant_messages` (src/oneshot.c) |
-| Credentials | read `~/.codex/auth.json` | `load_codex_cli`, `codex_auth_headers` (src/providers/codex_auth.c) |
+| Credentials | `CodexClient` reads `~/.codex/auth.json` | `load_codex_cli`, `codex_auth_headers` (src/providers/codex_auth.c) |
 | Models | `DiscoverModels` + `ModelSettings.UseCatalog` + `Models.Parse`: the Codex catalog | minihax's own; the codex CLI fetches the same catalog |
 | UI | `MainForm` (WinForms + WebView2) | the terminal REPL: src/terminal/, src/render/ |
 
