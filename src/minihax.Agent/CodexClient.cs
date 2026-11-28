@@ -78,19 +78,37 @@ public class CodexClient
         }
     }
 
-    // POST a JSON body and return the entire response body. HttpClient.Send is synchronous:
-    // it returns once the whole reply has arrived, which for a stream means after its last event.
-    // sessionId goes in the session-id header: the same id as the body's prompt_cache_key, as
-    // hax and the codex CLI send it.
-    public string Post(string body, string sessionId, out int status)
+    // POST a JSON body and return the entire response body, once its last event has arrived.
+    // Along the way, each server-sent event of a successful reply is parsed and passed to
+    // onEvent (if not null) as soon as its line arrives, so a front end can show the reply
+    // while it is still being written. sessionId goes in the session-id header: the same id
+    // as the body's prompt_cache_key, as hax and the codex CLI send it.
+    public string Post(string body, string sessionId, Action<JsonNode> onEvent, out int status)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl);
         AddHeaders(request);
         request.Headers.Add("session-id", sessionId);
         request.Content = new StringContent(body, Encoding.UTF8, "application/json");
-        HttpResponseMessage response = http.Send(request); // throws on no connection or timeout
+        // ResponseHeadersRead makes Send return as soon as the headers arrive, so the body can
+        // be read as it streams in. HttpClient.Timeout then covers only the wait for the
+        // headers, so this token keeps the same ten-minute limit on the whole reply.
+        using var timeout = new CancellationTokenSource(http.Timeout);
+        HttpResponseMessage response = http.Send(request, HttpCompletionOption.ResponseHeadersRead,
+                                                 timeout.Token); // throws on no connection
         status = (int)response.StatusCode;
-        return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
+        // A blocking read cannot be cancelled, but it fails once the response is disposed.
+        using CancellationTokenRegistration abort = timeout.Token.Register(response.Dispose);
+        using Stream stream = response.Content.ReadAsStream(timeout.Token);
+        using var reader = new StreamReader(stream);
+        var whole = new StringBuilder();
+        string line;
+        while((line = reader.ReadLine()) != null) {
+            whole.Append(line).Append('\n');
+            if(onEvent != null && status == 200 && line.StartsWith("data: {")) {
+                onEvent(JsonNode.Parse(line.Substring("data: ".Length)));
+            }
+        }
+        return whole.ToString();
     }
 
     // GET the model catalog (ModelsUrl) and return the entire response body. A model list is

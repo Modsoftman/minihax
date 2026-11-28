@@ -41,7 +41,7 @@ using Microsoft.Win32;
 // answers, the agent's log and the agent's context.
 class MainForm : Form
 {
-    // The transcript is one HTML page, rebuilt after each change. Answers are Markdown turned
+    // The transcript is one HTML page, changed as the turn goes on. Answers are Markdown turned
     // into HTML by Markdig. DisableHtml() escapes any raw HTML the model writes rather than
     // letting it run in the page.
     static readonly MarkdownPipeline Pipeline =
@@ -89,7 +89,14 @@ class MainForm : Form
         .answer > :first-child { margin-top: 0; }
         .error { border-left: 3px solid #c62828; background: #fdecec; border-radius: 6px;
                  padding: 8px 12px; }
-        .working { color: #656d76; font-style: italic; }
+        #draft:empty, #live:empty { display: none; }
+        .live { color: #656d76; font-style: italic; font-size: 13px; margin: 0 2px 18px; }
+        .live .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .spinner { display: inline-block; width: 9px; height: 9px; margin-right: 7px;
+                   vertical-align: -1px; border: 2px solid #d9dde3;
+                   border-top-color: #656d76; border-radius: 50%;
+                   animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
         .command { margin: 0 2px 18px; font-family: Consolas, monospace;
                    white-space: pre-wrap; }
         .empty { color: #656d76; margin-top: 18px; }
@@ -302,6 +309,16 @@ class MainForm : Form
     int logWrapWidth;   // the width the log entries were last wrapped to
     bool rewrappingLog; // true while RewrapLog adds the entries again
     readonly StringBuilder transcriptHtml = new StringBuilder();
+
+    // While a turn runs: the transient area's lines since the last message, and the text of
+    // the message being written, which draftTimer draws again when draftChanged.
+    readonly List<string> liveLines = new List<string>();
+    readonly StringBuilder draftText = new StringBuilder();
+    readonly Timer draftTimer = new Timer { Interval = 50 };
+    // After a message, the spinner waits this long before it comes back: the turn usually
+    // ends a moment later, and a spinner that flashes up and goes again is a distraction.
+    readonly Timer liveTimer = new Timer { Interval = 500 };
+    bool draftChanged;
     Agent agent;
     bool busy;                 // true while a turn runs or the model list is being fetched
     string modelListNote = ""; // why there is no model list, for the status bar
@@ -631,6 +648,9 @@ class MainForm : Form
         usageView.CoreWebView2.WebMessageReceived += FitUsagePanel;
         contextView.CoreWebView2.WebMessageReceived += OnContextItemClicked;
         timelineView.CoreWebView2.WebMessageReceived += OnTimelineRequestClicked;
+        draftTimer.Tick += (sender, e) => ShowDraft();
+        liveTimer.Tick += (sender, e) => ShowLive(true);
+        await LoadTranscriptPage();
         await LoadUsagePage();
         await LoadContextPage();
         await LoadTimelinePage();
@@ -639,6 +659,7 @@ class MainForm : Form
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
             agent.ContextChanged = OnContextChanged;
+            agent.StreamEvent = OnStreamEvent;
             if(agent.Stats.Prices.Error != null) {
                 Log(agent.Stats.Prices.Error, null); // costs will show as unknown
             }
@@ -648,7 +669,7 @@ class MainForm : Form
             sendButton.Enabled = false;
             statusLabel.Text = "No agent: see the transcript";
         }
-        ShowTranscript("");
+        ShowTranscript();
         if(agent != null) {
             // Without the catalog minihax still works, with only the default efforts, so a
             // failure here goes to the log and the status bar, not the transcript.
@@ -669,7 +690,7 @@ class MainForm : Form
             modelListNote = "no model list (see the log)";
             if(reportFailure) {
                 ShowError(ex);
-                ShowTranscript("");
+                ShowTranscript();
             }
         }
         SetBusy(false);
@@ -852,7 +873,7 @@ class MainForm : Form
         } catch(ArgumentException ex) {
             ShowError(ex);
         }
-        ShowTranscript("");
+        ShowTranscript();
         ShowContext(shownContext, shownIds); // the system prompt names the model
         UpdateStatus();
     }
@@ -863,7 +884,7 @@ class MainForm : Form
             agent.Settings.SetEffort(effort);
         } catch(ArgumentException ex) {
             ShowError(ex);
-            ShowTranscript("");
+            ShowTranscript();
         }
         UpdateStatus();
     }
@@ -912,7 +933,7 @@ class MainForm : Form
             ShowError(new InvalidOperationException(
                 $"{prices.Error} The prices loaded before, if any, are still in use."));
         }
-        ShowTranscript("");
+        ShowTranscript();
     }
 
     // Send: runs a / command at once and shows its reply. Otherwise puts the prompt in the
@@ -940,7 +961,7 @@ class MainForm : Form
             transcriptHtml.Append($"<div class=\"prompt\">{WebUtility.HtmlEncode(prompt)}</div>");
             transcriptHtml.Append(
                 $"<div class=\"command\">{WebUtility.HtmlEncode(command.Reply)}</div>");
-            ShowTranscript("");
+            ShowTranscript();
             // /model and the other setting commands change what the status bar and the
             // context panel show.
             ShowContext(shownContext, shownIds);
@@ -950,19 +971,25 @@ class MainForm : Form
 
         SetBusy(true);
         transcriptHtml.Append($"<div class=\"prompt\">{WebUtility.HtmlEncode(prompt)}</div>");
-        ShowTranscript("<div class=\"working\">Working...</div>");
+        ShowTranscript();
+        ShowLive(true);
 
         try {
             // The agent loop blocks while it waits for the model, so it runs on a background
-            // thread. Meanwhile the window stays responsive and the log keeps filling in.
-            string answer = await Task.Run(() => agent.Ask(prompt));
-            string answerHtml = Markdown.ToHtml(answer, Pipeline);
-            transcriptHtml.Append($"<div class=\"answer\">{answerHtml}</div>");
+            // thread. Meanwhile the window stays responsive, the log keeps filling in, and
+            // OnStreamEvent shows the model's messages as they are written. Each message was
+            // added to the transcript as it finished, so the answer Ask returns is there
+            // already: the loop's BeginInvoke calls all come before this await's continuation.
+            await Task.Run(() => agent.Ask(prompt));
         } catch(Exception ex) {
             ShowError(ex);
         }
 
-        ShowTranscript("");
+        // The turn is over: the transient area and any half-written message go.
+        EndDraft();
+        liveLines.Clear();
+        ShowLive(false);
+        ShowTranscript();
         SetBusy(false);
         promptBox.Focus();
     }
@@ -1110,18 +1137,146 @@ class MainForm : Form
         logDetail.Text = detail.ReplaceLineEndings("\r\n"); // a TextBox needs Windows line endings
     }
 
-    // Reloads the transcript page from transcriptHtml, with extra HTML (such as "Working...")
-    // after it, and scrolls to the bottom.
-    void ShowTranscript(string extra)
+    // The transcript page is loaded once, like the panels below, and changed with messages,
+    // so a message can grow a few words at a time without the page reloading, flickering and
+    // losing its scroll position. It has three parts: what is finished (#done, a copy of
+    // transcriptHtml), the message the model is writing (#draft) and the transient area
+    // (#live). Each message names an op: "set" replaces #done, "append" adds to it, and
+    // "draft" and "live" replace those parts. The page follows the bottom if the reader was
+    // there.
+    Task LoadTranscriptPage()
     {
-        string body = transcriptHtml.Length > 0 || extra.Length > 0
-            ? $"{transcriptHtml}{extra}"
-            : "<div class=\"empty\">Ask a question about the code in the working folder.</div>";
-        transcript.NavigateToString(
-            "<!doctype html><html><head><meta charset=\"utf-8\">" +
-            $"<style>{SharedStyle}{TranscriptStyle}</style></head>" +
-            $"<body>{body}" +
-            "<script>window.scrollTo(0, document.body.scrollHeight);</script></body></html>");
+        return LoadPage(transcript, TranscriptStyle,
+            "<div id=\"done\"></div><div id=\"draft\" class=\"answer\"></div>" +
+            "<div id=\"live\" class=\"live\"></div><script>" +
+            "window.chrome.webview.addEventListener('message', e => {" +
+            " const atBottom = window.innerHeight + window.scrollY >=" +
+            "  document.body.scrollHeight - 40;" +
+            " const part = document.getElementById(" +
+            "  e.data.op === 'set' || e.data.op === 'append' ? 'done' : e.data.op);" +
+            " if(e.data.op === 'append') { part.insertAdjacentHTML('beforeend', e.data.html); }" +
+            " else { part.innerHTML = e.data.html; }" +
+            " if(atBottom || e.data.op === 'set') {" +
+            "  window.scrollTo(0, document.body.scrollHeight); } });" +
+            "</script>");
+    }
+
+    // Sends one change to the transcript page (see LoadTranscriptPage).
+    void PostTranscript(string op, string html)
+    {
+        transcript.CoreWebView2.PostWebMessageAsJson(
+            new JsonObject { ["op"] = op, ["html"] = html }.ToJsonString());
+    }
+
+    // Shows the whole of transcriptHtml, or a hint if there is nothing yet.
+    void ShowTranscript()
+    {
+        PostTranscript("set", transcriptHtml.Length > 0
+            ? transcriptHtml.ToString()
+            : "<div class=\"empty\">Ask a question about the code in the working folder.</div>");
+    }
+
+    // Called by the agent with each event of the model's reply as it arrives, from the
+    // thread running the loop. Hops to the UI thread, like Log.
+    void OnStreamEvent(JsonNode streamEvent)
+    {
+        BeginInvoke(new Action(() => ShowStreamEvent(streamEvent)));
+    }
+
+    // Shows what an event says the model is doing. Only three kinds matter here, and every
+    // other event is ignored. While the model thinks and asks for tools, the transient area
+    // gets a line for each reasoning summary and tool call. Text deltas build up the message
+    // being written, which replaces the transient area. When a message is done it joins the
+    // transcript, and the transient area comes back below it, empty, in case the turn goes on.
+    void ShowStreamEvent(JsonNode streamEvent)
+    {
+        string type = (string)streamEvent["type"];
+        JsonNode item = streamEvent["item"];
+        if(type == "response.output_text.delta") {
+            if(draftText.Length == 0) {
+                ShowLive(false);
+                draftTimer.Start();
+            }
+            draftText.Append((string)streamEvent["delta"]);
+            draftChanged = true;
+            return;
+        }
+        if(type != "response.output_item.done") {
+            return;
+        }
+        switch((string)item["type"]) {
+        case "reasoning":
+            AddLiveLine(ModelSettings.ReasoningSummary(item));
+            break;
+        case "function_call":
+            AddLiveLine(Toolbox.Summarize((string)item["name"], (string)item["arguments"]));
+            break;
+        case "message":
+            // The done item holds the whole text, so it is shown in place of the deltas.
+            var text = new StringBuilder();
+            foreach(JsonNode part in item["content"].AsArray()) {
+                if((string)part["type"] == "output_text") {
+                    text.Append((string)part["text"]).Append('\n');
+                }
+            }
+            EndDraft();
+            string html = $"<div class=\"answer\">{Markdown.ToHtml(text.ToString(), Pipeline)}</div>";
+            transcriptHtml.Append(html);
+            PostTranscript("append", html);
+            liveLines.Clear();
+            ShowLive(false);
+            liveTimer.Start(); // the spinner comes back only if the turn goes on a while
+            break;
+        }
+    }
+
+    // Adds a line to the transient area: the first paragraph of a reasoning summary, without
+    // its bold markers, or a tool call. The area shows each on one line, cut off at the edge.
+    void AddLiveLine(string text)
+    {
+        string line = text.Split("\n\n")[0].Replace("**", "").Trim();
+        if(line.Length == 0) {
+            return;
+        }
+        liveLines.Add(line);
+        if(draftText.Length == 0) {
+            ShowLive(true);
+        }
+    }
+
+    // Shows the transient area, its lines and the spinner, or hides it. Either way, a spinner
+    // waiting to come back after a message is no longer needed.
+    void ShowLive(bool show)
+    {
+        liveTimer.Stop();
+        var html = new StringBuilder();
+        if(show) {
+            foreach(string line in liveLines) {
+                html.Append($"<div class=\"line\">{WebUtility.HtmlEncode(line)}</div>");
+            }
+            html.Append("<div><span class=\"spinner\"></span>minihaxing…</div>");
+        }
+        PostTranscript("live", html.ToString());
+    }
+
+    // Draws the message being written again, if more of it has arrived. Markdown is turned
+    // into HTML all over again each time, so this runs on a timer rather than at every delta.
+    void ShowDraft()
+    {
+        if(!draftChanged) {
+            return;
+        }
+        draftChanged = false;
+        PostTranscript("draft", Markdown.ToHtml(draftText.ToString(), Pipeline));
+    }
+
+    // Forgets the message being written and empties its part of the page.
+    void EndDraft()
+    {
+        draftTimer.Stop();
+        draftText.Clear();
+        draftChanged = false;
+        PostTranscript("draft", "");
     }
 
     // The usage, context and timeline pages are each loaded once. Later updates replace their contents

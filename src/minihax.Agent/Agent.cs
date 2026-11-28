@@ -110,6 +110,11 @@ public class Agent
     // changing the originals.
     public Action<JsonArray, IReadOnlyList<string>> ContextChanged { get; set; }
 
+    // Called with each server-sent event of a reply as soon as it arrives, while step 4 waits
+    // for the rest, so the window can show the model's reply as it is written. The agent does
+    // not look at these: step 5 works from the whole reply. Runs on the loop's thread.
+    public Action<JsonNode> StreamEvent { get; set; }
+
     // The model and its reasoning settings, which each request is made with, and the
     // endpoint's catalog of models they are checked against.
     public ModelSettings Settings { get; }
@@ -270,7 +275,8 @@ public class Agent
             //    server keeps nothing between requests, so the encrypted reasoning it returns
             //    has to be sent back for the model to keep its chain of thought across tool
             //    calls. The Codex endpoint only streams, so stream must be true; codex.Post()
-            //    still waits for the complete reply.
+            //    hands each event to StreamEvent as it comes, but still waits for the complete
+            //    reply.
             var request = new JsonObject {
                 ["model"] = Settings.Model,
                 ["instructions"] = systemPrompt,
@@ -294,7 +300,8 @@ public class Agent
             log($"4. Request {requestNumber}: sending {requestBody.Length:N0} chars to " +
                 $"{Settings.Model}; asking for {Settings.Requested}", requestBody);
             var clock = Stopwatch.StartNew();
-            string responseBody = codex.Post(requestBody, conversationId, out int status);
+            string responseBody = codex.Post(requestBody, conversationId,
+                                             StreamEvent, out int status);
             double seconds = clock.Elapsed.TotalSeconds;
             log($"5. HTTP {status}: received {responseBody.Length:N0} chars in {seconds:0.0} s",
                 responseBody);

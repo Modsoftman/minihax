@@ -40,7 +40,9 @@ other Windows-only API. `Agent` reports everything it does through a single call
 `Action<string, string> log`, which takes a one-line summary and the full detail (or null).
 `MainForm` passes its own `Log` method as that callback, the CLI passes one that appends to
 `minihax.log`, and the tests pass one of their own. The window also sets the agent's
-`ContextChanged` property to see the context itself (see "The window" below).
+`ContextChanged` property to see the context itself (see "The window" below), and its
+`StreamEvent` property to see the model's reply while it is still being written (see "The
+transcript").
 
 ```
  ┌─────────────────────────── MainForm (UI thread) ───────────────────────────┐
@@ -55,7 +57,7 @@ other Windows-only API. `Agent` reports everything it does through a single call
  └────────────────────────────────┼──────────────────────────┼────────────────┘
                                   ▼                          │
  ┌──────────────────────── Agent (background thread) ───────┼────────────────┐
- │  context (JsonArray) ─► request JSON ─► codex.Post ─► SSE text            │
+ │  context (JsonArray) ─► request JSON ─► codex.Post ─► SSE events          │
  │        ▲                                                  │                │
  │        │                                 CodexClient.SseToResponse()       │
  │        │                                                  │                │
@@ -131,9 +133,13 @@ the whole `context`, the tools, and these settings:
 | `text.verbosity` | `low` | |
 
 The log entry gives the effort and summary asked for, and its detail is the request body
-exactly as sent. `CodexClient.Post()` sends it with a synchronous `HttpClient.Send` and reads the entire
-body. For a streamed reply, that means it returns after the last event. A `Stopwatch` times
-it.
+exactly as sent. `CodexClient.Post()` sends it with a synchronous `HttpClient.Send` that
+returns as soon as the headers arrive (`HttpCompletionOption.ResponseHeadersRead`), then reads
+the body a line at a time. Each event of a successful reply goes to the agent's `StreamEvent`
+callback, if one is set, the moment its line arrives; the agent itself does nothing with them.
+`Post` still returns the entire body, after the last event, and a `Stopwatch` times it. With
+`ResponseHeadersRead`, `HttpClient.Timeout` covers only the wait for the headers, so `Post`
+keeps its ten-minute limit on the whole reply with a `CancellationTokenSource` of its own.
 
 **5. Receive.** `CodexClient.SseToResponse()` turns the buffered server-sent events back into one response
 object. It keeps each `response.output_item.done` item and takes the status from the final
@@ -465,8 +471,8 @@ The static class `Files` holds what several file tools share:
 ## Threading
 
 `Ask()` blocks for as long as the model takes, so `MainForm.OnSend` runs it with `Task.Run`
-and awaits the result. While it runs, **Send** is disabled and the transcript shows
-"Working...".
+and awaits the result. While it runs, **Send** is disabled and the transcript shows what the
+model is doing (see "The transcript").
 
 `Log` is called from the background thread. WinForms controls may only be touched on the UI
 thread, so `Log` checks `InvokeRequired` and re-posts itself with `BeginInvoke`. Each log entry
@@ -662,9 +668,38 @@ full of file contents can be bigger than that.
 
 ## The transcript
 
-The transcript is a single HTML page kept in a `StringBuilder`. After each change,
-`ShowTranscript` rebuilds the page and loads it with `NavigateToString`. A small script then
-scrolls to the bottom.
+The transcript is a single HTML page. What is finished, the prompts, answers, command replies
+and errors, is kept in a `StringBuilder`, `transcriptHtml`. Like the other pages, the page is
+loaded once (`LoadTranscriptPage`) and then changed with web messages, so that a message can grow
+a few words at a time without the page reloading, flickering and losing its place. It has three
+parts: `#done`, a copy of `transcriptHtml`; `#draft`, the message the model is writing; and
+`#live`, the transient area. Each message names an op: `set` replaces `#done` (`ShowTranscript`
+sends it after each change to `transcriptHtml`), `append` adds to it, and `draft` and `live`
+replace those parts. The page keeps to the bottom if the reader was there.
+
+While a turn runs, the agent's `StreamEvent` hands `OnStreamEvent` each event of the model's
+reply as it arrives, and `ShowStreamEvent` looks at three kinds and ignores the rest:
+
+- A finished `reasoning` item with a summary, or a finished `function_call`, adds a line to the
+  **transient area** at the bottom: the summary's first paragraph, or the call as
+  `Toolbox.Summarize` describes it, such as `read(path: Program.cs)`. The lines are dimmed
+  italics, one line each, above a spinner and "minihaxing…". A tool call finishes before its
+  response does, and the tool runs straight after, so its line is there while it runs.
+- A `response.output_text.delta` adds to the message being written. The transient area goes,
+  and `#draft` shows the text so far through Markdig. Markdown has to be converted again from
+  the start each time, so a 50 ms timer (`draftTimer`) draws it, rather than every delta.
+- A finished `message` item joins the transcript as an answer. Its text is taken from the done
+  item, which holds all of it, rather than from the deltas. The draft goes. A message can come
+  before tool calls, so the turn may go on, and the transient area comes back below it, empty
+  but for the spinner. It waits half a second first (`liveTimer`), and comes back at once only
+  if a line arrives sooner. Usually the turn ends a moment after its last message, and a
+  spinner that flashed up and went again would only distract.
+
+When `Ask` returns, every message is already in the transcript, so `OnSend` adds nothing: the
+loop's `BeginInvoke` calls are all queued before the continuation of its `await`. The transient
+area and any half-written message go. An error goes into the transcript as before. Only prompts,
+messages, command replies and errors stay; the summaries and tool calls are in the context panel
+and the log.
 
 - Prompts are HTML-encoded into a `.prompt` box, in the same blue as user items in the
   context panel.
@@ -815,8 +850,7 @@ against your ChatGPT plan's usage limits. The saved access token lasts several d
 
 minihax leaves out things a real harness needs, to keep the loop easy to read. It has no
 table of model capabilities beyond what the endpoint's catalog says, no
-retries or backoff, no streaming display (the answer appears only when it is complete), no
-saved sessions, no context compaction (a long conversation eventually exceeds the model's
+retries or backoff, no saved sessions, no context compaction (a long conversation eventually exceeds the model's
 window), no token refresh, no cancellation, and no tools that write files or run commands.
 hax has all of these.
 
@@ -828,7 +862,7 @@ hax has all of these.
 | 2. Tools | `Toolbox.Definitions()`, from each `Tool` subclass the toolbox finds | `TOOLS[]` (src/agent_core.c), `responses_build_tools` (src/providers/responses_body.c) |
 | 3. User prompt | `context.Add` in `Ask` | `agent_session_add_user` (src/agent_core.c) |
 | 4. Submit | `JsonObject` request + `CodexClient.Post` (synchronous `HttpClient.Send`) | `responses_build_body`, `http_provider_stream`, `http_sse_post` (with retries) |
-| 5. Receive | `CodexClient.SseToResponse`: buffered SSE → `output` items | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
+| 5. Receive | `CodexClient.SseToResponse`: the whole SSE body → `output` items; `StreamEvent` shows the events as they arrive | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
 | 6. Execute tools | `Toolbox.Execute` → `Tool.Execute` → `ReadTool.Run` and the others | `loop_run_tool`, `TOOL_READ` (src/tools/read.c); minihax's other four tools are its own |
 | 7. Append | `context.Add` of the output items, then each `function_call_output` | `agent_session_absorb`, `agent_tool_result_make` |
 | 8. Repeat | `if(toolResults.Count > 0) continue` | `if (!absorbed.had_tool_call)` in `loop_run_active` (src/agent_loop.c) |

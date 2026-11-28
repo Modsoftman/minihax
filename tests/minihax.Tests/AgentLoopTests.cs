@@ -65,6 +65,35 @@ public class AgentLoopTests
         Assert.Equal("     1→first line\n     2→second line\n", (string)input[2]["output"]);
     }
 
+    // Step 4: each event of each reply reaches StreamEvent, in the order it was sent, before
+    // Ask returns, and the agent's own result is unchanged by the deltas it ignores.
+    [Fact]
+    public void StreamEvents_AreReportedAsTheyArrive()
+    {
+        using var t = new TestSetup();
+        string path = t.WriteFile("notes.txt", "one line\n");
+        t.Server.Reply(Sse.Read("call_1", path))
+                .Reply(Sse.Message("One line."));
+        Agent agent = t.CreateAgent();
+        var events = new List<string>();
+        agent.StreamEvent = streamEvent => {
+            string type = (string)streamEvent["type"];
+            string itemType = (string)streamEvent["item"]?["type"];
+            events.Add(itemType == null ? type : $"{type} {itemType}");
+        };
+
+        string answer = agent.Ask("How many lines?");
+
+        Assert.Equal("One line.\n", answer);
+        static string[] OneReply(string itemType) => new[] {
+            "response.created",
+            "response.output_text.delta",
+            $"response.output_item.done {itemType}",
+            "response.completed",
+        };
+        Assert.Equal(OneReply("function_call").Concat(OneReply("message")), events);
+    }
+
     // Step 7: when one response asks for several tools, all its items go into the context
     // first, then all the results.
     [Fact]
