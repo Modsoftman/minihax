@@ -29,6 +29,8 @@ public class ModelsTests
         Assert.Equal("medium", luna.DefaultEffort);
         Assert.Contains("ultra", models[0].Efforts);
         Assert.False(models[2].Listed);
+        Assert.Equal(Sse.ModelGuidanceFor("gpt-6-luna"), luna.BaseInstructions);
+        Assert.Null(models[2].BaseInstructions);
     }
 
     // Every field but the id may be missing. A model with no efforts gets an empty list.
@@ -42,6 +44,7 @@ public class ModelsTests
         Assert.True(bare.Listed);
         Assert.Empty(bare.Efforts);
         Assert.Null(bare.DefaultEffort);
+        Assert.Null(bare.BaseInstructions);
     }
 
     // Discovery is a GET next to the responses URL, with the login's headers and the client

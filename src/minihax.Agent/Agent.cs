@@ -115,25 +115,36 @@ public class Agent : IDisposable
     // system prompt was put together.
     public IReadOnlyList<PromptPart> InstructionParts { get; private set; }
 
-    // The six parts of what the scaffold sends with every request besides the conversation:
-    // four that step 1 can put in the system prompt, MCP Tools, then the tool definitions of
+    // The seven parts of what the scaffold sends with every request besides the conversation:
+    // five that step 1 can put in the system prompt, MCP Tools, then the tool definitions of
     // step 2. MCP Tools is everything from the MCP servers: their instructions, a part of
     // the system prompt, and their tools' definitions. Local Tools is minihax's own
     // tools. Each can be left out, to see what the model does without it. A part left out of
     // a request is simply not there: the model cannot tell it was ever meant to be.
+    //
+    // Fixed guidance is minihax's own (SystemPrompt); Model guidance is the guidance the
+    // catalog gives for the current model, written for the codex CLI. At most one of the two
+    // is included. Model guidance starts left out, and needs a model the catalog has guidance
+    // for (IsPartAvailable).
     public const string FixedGuidance = "Fixed guidance";
+    public const string ModelGuidance = "Model guidance";
     public const string EnvironmentPart = "Environment";
     public const string ProjectContext = "Project Context";
     public const string ProjectMemory = "Project Memory";
     public const string McpToolsPart = "MCP Tools";
     public const string ToolDefinitionsPart = "Local Tools";
     public static readonly IReadOnlyList<string> PartNames = new[] {
-        FixedGuidance, EnvironmentPart, ProjectContext, ProjectMemory, McpToolsPart,
-        ToolDefinitionsPart,
+        FixedGuidance, ModelGuidance, EnvironmentPart, ProjectContext, ProjectMemory,
+        McpToolsPart, ToolDefinitionsPart,
     };
-    readonly HashSet<string> omittedParts = new HashSet<string>();
+    readonly HashSet<string> omittedParts = new HashSet<string> { ModelGuidance };
 
     public bool IsPartIncluded(string name) => !omittedParts.Contains(name);
+
+    // Whether a part can be included now. Only Model guidance can be unavailable: when there
+    // is no catalog, or it has no guidance for the current model.
+    public bool IsPartAvailable(string name) =>
+        name != ModelGuidance || Settings.ModelInfo?.BaseInstructions != null;
 
     // True if requests offer any tools. With none, the model can only answer from what it
     // already has.
@@ -172,7 +183,8 @@ public class Agent : IDisposable
 
     // Puts one of PartNames in every request, or leaves it out. Only between conversations,
     // like SetModel: the prompt cache, and a fair experiment, need what is sent to stay the
-    // same for a whole conversation. Builds the system prompt again.
+    // same for a whole conversation. Including one guidance part leaves the other out. Builds
+    // the system prompt again.
     public void IncludePart(string name, bool included)
     {
         if(!PartNames.Contains(name)) {
@@ -185,8 +197,17 @@ public class Agent : IDisposable
             throw new InvalidOperationException(
                 "Changing the system context starts a new conversation. Clear this one first.");
         }
+        if(included && !IsPartAvailable(name)) {
+            throw new InvalidOperationException(
+                $"The model catalog has no guidance for {Settings.Model}.");
+        }
         if(included) {
             omittedParts.Remove(name);
+            if(name == FixedGuidance) {
+                omittedParts.Add(ModelGuidance);
+            } else if(name == ModelGuidance) {
+                omittedParts.Add(FixedGuidance);
+            }
         } else {
             omittedParts.Add(name);
         }
@@ -237,18 +258,32 @@ public class Agent : IDisposable
         ToolDefinitions = tools.ToJsonString(Readable);
     }
 
-    // 1. Construct the system prompt from up to five parts, joined by blank lines: fixed
-    //    guidance, facts about this machine, project guidance from ./AGENTS.md if there is
-    //    one, the project memory index (Memories.cs), then what the MCP servers asked the
-    //    model to know, if any did. Each part is logged, then the whole.
+    // 1. Construct the system prompt from up to five parts, joined by blank lines: guidance
+    //    (minihax's fixed guidance, or the model's own from the catalog), facts about this
+    //    machine, project guidance from ./AGENTS.md if there is one, the project memory index
+    //    (Memories.cs), then what the MCP servers asked the model to know, if any did. Each
+    //    part is logged, then the whole.
     //    A part left out with IncludePart is logged as omitted instead.
     //    Done only between conversations: by the constructor, by SetModel because Environment
-    //    names the model, and by Clear so that a new conversation reads the index afresh.
+    //    names the model (and Model guidance is the model's), by DiscoverModels because the
+    //    catalog holds Model guidance, and by Clear so that a new conversation reads the
+    //    index afresh.
     void BuildSystemPrompt()
     {
+        if(IsPartIncluded(ModelGuidance) && !IsPartAvailable(ModelGuidance)) {
+            omittedParts.Add(ModelGuidance);
+            omittedParts.Remove(FixedGuidance);
+            log($"1. Model guidance unavailable: the model catalog has none for " +
+                $"{Settings.Model}, so Fixed guidance is used", null);
+        }
         var parts = new List<PromptPart>();
         parts.Add(new PromptPart(FixedGuidance, "the SystemPrompt constant in Agent.cs",
                                  SystemPrompt));
+        if(IsPartAvailable(ModelGuidance)) {
+            parts.Add(new PromptPart(ModelGuidance,
+                $"base_instructions in the model catalog's entry for {Settings.Model}",
+                Settings.ModelInfo.BaseInstructions));
+        }
         parts.Add(new PromptPart(EnvironmentPart, "this machine, read when the prompt is built",
             "# Environment\n\n" +
             "- Harness: minihax by Dave Penny\n" +
@@ -290,8 +325,13 @@ public class Agent : IDisposable
                     $"({part.Text.Length:N0} chars)", part.Text);
             }
         }
+        // A guidance part left out because the other one is in is not worth a line of its own.
+        bool otherGuidance(string name) =>
+            name == FixedGuidance ? IsPartIncluded(ModelGuidance)
+            : name == ModelGuidance && IsPartIncluded(FixedGuidance);
         foreach(string name in PartNames.Where(name => name != ToolDefinitionsPart &&
-                                                       !IsPartIncluded(name))) {
+                                                       !IsPartIncluded(name) &&
+                                                       !otherGuidance(name))) {
             log($"1. System prompt part omitted: {name}, as the system context asks", null);
         }
         if(!File.Exists(agentsMd) && IsPartIncluded(ProjectContext)) {
@@ -366,6 +406,11 @@ public class Agent : IDisposable
                 : $"Could not list the models (HTTP {status}). The log has the reply.");
         }
         Settings.UseCatalog(body);
+        // The catalog holds Model guidance, if that is in use. During a conversation the
+        // prompt stays as it was sent; Clear builds it again.
+        if(IsPartIncluded(ModelGuidance) && !HasConversation) {
+            BuildSystemPrompt();
+        }
         return Settings.AvailableModels;
     }
 

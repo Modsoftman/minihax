@@ -447,7 +447,7 @@ public class SmokeTests
         Assert.Equal("ultra", (string)prefs["model"]["effort"]);
         Assert.Equal("off", (string)prefs["model"]["summary"]);
         Assert.True((bool)prefs["view"]["systemPromptOpen"]);
-        Assert.Equal(new[] { "Environment" },
+        Assert.Equal(new[] { "Model guidance", "Environment" },
                      prefs["systemContext"]["omitted"].AsArray().Select(name => (string)name));
         Assert.Empty(t.Server.Requests);
     }

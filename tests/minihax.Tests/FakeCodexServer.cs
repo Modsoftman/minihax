@@ -227,7 +227,7 @@ static class Sse
 
     // A model catalog like the endpoint's, cut down to the fields minihax reads plus one it
     // does not. gpt-6-luna is minihax's default; gpt-6-sol also accepts ultra; gpt-hidden is
-    // left out of model pickers.
+    // left out of model pickers and is the only one without guidance (ModelGuidanceFor).
     public static string Catalog()
     {
         static JsonObject Model(string slug, string visibility, string defaultEffort,
@@ -237,7 +237,7 @@ static class Sse
             foreach(string effort in efforts) {
                 levels.Add(new JsonObject { ["effort"] = effort, ["description"] = effort });
             }
-            return new JsonObject {
+            var model = new JsonObject {
                 ["slug"] = slug,
                 ["display_name"] = slug.ToUpperInvariant(),
                 ["description"] = $"The {slug} model.",
@@ -246,6 +246,10 @@ static class Sse
                 ["supported_reasoning_levels"] = levels,
                 ["context_window"] = 272000,
             };
+            if(visibility == "list") {
+                model["base_instructions"] = ModelGuidanceFor(slug);
+            }
+            return model;
         }
         return new JsonObject {
             ["models"] = new JsonArray(
@@ -254,6 +258,9 @@ static class Sse
                 Model("gpt-hidden", "hide", "low", "low")),
         }.ToJsonString();
     }
+
+    // The base_instructions Catalog gives a listed model.
+    public static string ModelGuidanceFor(string slug) => $"You are {slug}, guided by its maker.";
 
     // A finished assistant message holding one piece of text.
     public static JsonObject Message(string text)

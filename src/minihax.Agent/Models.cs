@@ -13,6 +13,10 @@
 // The catalog has many more fields than these, most of them for the codex CLI's own features.
 // It says nothing about reasoning summaries, so minihax offers every summary setting and lets
 // the API refuse one it does not accept.
+//
+// Each entry also has base_instructions: the system prompt the codex CLI sends that model,
+// some 18,000 to 28,000 characters written for the codex CLI's own tools. minihax can send it
+// in place of its own guidance (the Model guidance part, Agent.cs).
 
 using System.Collections.Generic;
 using System.Linq;
@@ -22,9 +26,10 @@ using System.Text.Json.Nodes;
 // "hide", which the codex CLI leaves out of its own model picker; they can still be typed in.
 // Efforts are the reasoning effort values the catalog says the model accepts, and
 // DefaultEffort the one it uses when a request leaves effort out (null if the catalog does
-// not say).
+// not say). BaseInstructions is the model's own guidance, or null if the catalog has none.
 public record ModelInfo(string Id, string DisplayName, string Description, bool Listed,
-                        IReadOnlyList<string> Efforts, string DefaultEffort);
+                        IReadOnlyList<string> Efforts, string DefaultEffort,
+                        string BaseInstructions = null);
 
 public static class Models
 {
@@ -49,13 +54,15 @@ public static class Models
                     efforts.Add(effort);
                 }
             }
+            string instructions = (string)model["base_instructions"];
             result.Add(new ModelInfo(
                 id,
                 (string)model["display_name"] ?? id,
                 (string)model["description"] ?? "",
                 (string)model["visibility"] != "hide",
                 efforts,
-                (string)model["default_reasoning_level"]));
+                (string)model["default_reasoning_level"],
+                string.IsNullOrWhiteSpace(instructions) ? null : instructions));
         }
         return result;
     }

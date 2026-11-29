@@ -329,9 +329,9 @@ public class AgentLoopTests
         }
     }
 
-    // Each of the six parts can be left out between conversations: an omitted prompt part is
+    // Each of the parts can be left out between conversations: an omitted prompt part is
     // not in the instructions, and omitted tool definitions leave the tools out of requests.
-    // With all six left out, the instructions are empty. During a conversation it is refused.
+    // With all of them left out, the instructions are empty. During a conversation it is refused.
     [Fact]
     public void OmittedParts_AreLeftOutOfRequests_OnlyBetweenConversations()
     {
@@ -361,6 +361,51 @@ public class AgentLoopTests
 
         Assert.Empty(agent.InstructionParts);
         Assert.Equal("", (string)t.Server.Requests[1].Body["instructions"]);
+    }
+
+    // Model guidance is the catalog's base_instructions for the model, in place of Fixed
+    // guidance: including either guidance part leaves the other out, and both can be out.
+    // Without a catalog, or for a model with no guidance, it cannot be included, and a
+    // switch to such a model goes back to Fixed guidance.
+    [Fact]
+    public void ModelGuidance_ReplacesFixedGuidance_WhenTheModelHasSome()
+    {
+        using var t = new TestSetup();
+        t.Server.Reply(Sse.Message("One."));
+        Agent agent = t.CreateAgent();
+
+        Assert.False(agent.IsPartIncluded(Agent.ModelGuidance));
+        Assert.False(agent.IsPartAvailable(Agent.ModelGuidance)); // no catalog yet
+        Assert.Throws<InvalidOperationException>(
+            () => agent.IncludePart(Agent.ModelGuidance, true));
+
+        agent.DiscoverModels();
+        Assert.True(agent.IsPartAvailable(Agent.ModelGuidance));
+        agent.IncludePart(Agent.ModelGuidance, true);
+        Assert.False(agent.IsPartIncluded(Agent.FixedGuidance));
+        agent.Ask("Hi");
+
+        Assert.Equal(Agent.ModelGuidance, agent.InstructionParts[0].Name);
+        Assert.DoesNotContain(agent.InstructionParts, part => part.Name == Agent.FixedGuidance);
+        Assert.StartsWith(Sse.ModelGuidanceFor("gpt-6-luna") + "\n\n",
+                          (string)t.Server.Requests[0].Body["instructions"]);
+
+        agent.Clear();
+        agent.IncludePart(Agent.FixedGuidance, true);
+        Assert.False(agent.IsPartIncluded(Agent.ModelGuidance));
+        agent.IncludePart(Agent.FixedGuidance, false);
+        Assert.DoesNotContain(agent.InstructionParts, part =>
+            part.Name == Agent.FixedGuidance || part.Name == Agent.ModelGuidance);
+
+        agent.IncludePart(Agent.ModelGuidance, true);
+        agent.SetModel("gpt-hidden");
+        Assert.False(agent.IsPartAvailable(Agent.ModelGuidance));
+        Assert.False(agent.IsPartIncluded(Agent.ModelGuidance));
+        Assert.True(agent.IsPartIncluded(Agent.FixedGuidance));
+        Assert.Equal(Agent.FixedGuidance, agent.InstructionParts[0].Name);
+        Assert.Contains(t.Log, entry =>
+            entry.Summary.StartsWith("1. Model guidance unavailable") &&
+            entry.Summary.Contains("gpt-hidden"));
     }
 
     // The log is how the window shows the loop. Its entries are numbered by step, and the

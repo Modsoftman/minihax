@@ -440,8 +440,10 @@ class MainForm : Form
             systemContextMenu.DropDownItems.Add(item);
         }
         systemContextMenu.DropDownOpening += (sender, e) => {
+            // Model guidance is greyed out for a model the catalog has no guidance for.
             foreach(ToolStripMenuItem item in systemContextMenu.DropDownItems) {
                 item.Checked = agent.IsPartIncluded(item.Text);
+                item.Enabled = agent.IsPartAvailable(item.Text);
             }
         };
         menu.Items.Add(modelMenu);
@@ -658,17 +660,35 @@ class MainForm : Form
         prefs.Save(); // the window is closing, so a file that cannot be written is left be
     }
 
-    // Leaves out the parts of the system context the preferences say to, before there is a
-    // conversation. A name the agent does not know is logged and skipped.
+    // Includes or leaves out each part of the system context as the preferences say, before
+    // there is a conversation and after the model is set, since Model guidance comes from the
+    // catalog's entry for it. Model guidance is included only if it is not in the omitted
+    // list and Fixed guidance is, so a file written before there was Model guidance keeps
+    // Fixed guidance. If the model has no guidance, Fixed guidance is used instead. A name the
+    // agent does not know is logged and skipped.
     void ApplySystemContextPrefs()
     {
-        foreach(string name in prefs.SystemContext.Omitted ?? new string[0]) {
+        string[] omitted = prefs.SystemContext.Omitted ?? new string[0];
+        foreach(string name in omitted.Where(name => !Agent.PartNames.Contains(name))) {
+            Log($"Preferences: there is no system context part called {name}.", null);
+        }
+        bool fixedGuidance = !omitted.Contains(Agent.FixedGuidance);
+        if(!fixedGuidance && !omitted.Contains(Agent.ModelGuidance)) {
             try {
-                agent.IncludePart(name, false);
-            } catch(ArgumentException ex) {
-                Log($"Preferences: {ex.Message}", null);
+                agent.IncludePart(Agent.ModelGuidance, true);
+            } catch(InvalidOperationException ex) {
+                Log($"Preferences: Model guidance not included: {ex.Message}", null);
+                fixedGuidance = true;
             }
         }
+        if(!agent.IsPartIncluded(Agent.ModelGuidance)) {
+            agent.IncludePart(Agent.FixedGuidance, fixedGuidance);
+        }
+        foreach(string name in Agent.PartNames.Where(name => name != Agent.FixedGuidance &&
+                                                             name != Agent.ModelGuidance)) {
+            agent.IncludePart(name, !omitted.Contains(name));
+        }
+        ShowContext(shownContext, shownPlaces);
     }
 
     // Sets the model and its reasoning settings as the preferences say, once the agent has
@@ -1124,7 +1144,6 @@ class MainForm : Form
             if(agent.Stats.Prices.Error != null) {
                 Log(agent.Stats.Prices.Error, null); // costs will show as unknown
             }
-            ApplySystemContextPrefs();
             ShowContext(new JsonArray(), new Agent.ItemPlace[0]);
         } catch(Exception ex) {
             ShowError(ex);
@@ -1137,6 +1156,7 @@ class MainForm : Form
             // failure here goes to the log and the status bar, not the transcript.
             await RefreshModels(reportFailure: false);
             ApplyModelPrefs();
+            ApplySystemContextPrefs(); // after the model, whose guidance it may use
         }
     }
 
@@ -1319,8 +1339,14 @@ class MainForm : Form
             agent.Clear();
             transcriptHtml.Clear(); // the internal log is kept
         }
+        bool otherGuidance = agent.IsPartIncluded(Agent.FixedGuidance) ||
+                             agent.IsPartIncluded(Agent.ModelGuidance);
         agent.IncludePart(name, included);
+        // Including one guidance part leaves the other out.
+        string other = name == Agent.FixedGuidance ? Agent.ModelGuidance
+                     : name == Agent.ModelGuidance ? Agent.FixedGuidance : null;
         string reply = $"System context: {name} {(included ? "included" : "omitted")}." +
+                       (included && other != null && otherGuidance ? $" {other} omitted." : "") +
                        (cleared ? " Conversation cleared." : "");
         transcriptHtml.Append($"<div class=\"command\">{WebUtility.HtmlEncode(reply)}</div>");
         ShowTranscript();
