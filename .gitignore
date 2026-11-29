@@ -2,8 +2,6 @@ bin/
 obj/
 .env
 minihax.log
-# Written by the GUI system test.
-/system-test-gui.png
 # Project memories that minihax saves when it runs in this repository.
 /.minihax/memories/
 # The window's preferences when minihax runs in this repository.
