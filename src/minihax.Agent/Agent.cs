@@ -81,7 +81,6 @@ public class Agent : IDisposable
     readonly CodexClient codex; // the login and the endpoint
     readonly Toolbox toolbox;
     readonly List<McpServer> mcpServers; // from .minihax/mcp.json, connected or not
-    readonly string publicIp; // as the internet sees this machine (PublicIp.cs)
     JsonArray tools; // the definitions of the tools offered, as each request sends them
     string systemPrompt;
     JsonArray context = new JsonArray();
@@ -238,8 +237,6 @@ public class Agent : IDisposable
         // and their tools are added in step 2. This can take a while, since a server may have
         // to be started or reached over the network, so the window does it in the background.
         mcpServers = McpServer.ConnectAll(log, httpHandler);
-        // Asked once, not each time the prompt is built, since it means a web request.
-        publicIp = PublicIp.Find(log, httpHandler);
 
         BuildSystemPrompt(); // step 1
 
@@ -256,6 +253,19 @@ public class Agent : IDisposable
     {
         tools = toolbox.Definitions(IsOffered);
         ToolDefinitions = tools.ToJsonString(Readable);
+    }
+
+    // Time zone tools want IANA names (America/Los_Angeles). On Windows the local zone's Id is
+    // a Windows one (Pacific Standard Time), so it is converted; if there is no IANA name, the
+    // display name is given instead, such as (UTC-08:00) Pacific Time (US & Canada).
+    static string IanaTimeZone()
+    {
+        TimeZoneInfo zone = TimeZoneInfo.Local;
+        if(zone.HasIanaId) {
+            return zone.Id;
+        }
+        return TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out string iana)
+            ? iana : zone.DisplayName;
     }
 
     // 1. Construct the system prompt from up to five parts, joined by blank lines: guidance
@@ -289,7 +299,7 @@ public class Agent : IDisposable
             "- Harness: minihax by Dave Penny\n" +
             $"- Working directory: {Environment.CurrentDirectory}\n" +
             $"- Operating system: {RuntimeInformation.OSDescription}\n" +
-            $"- Public IP address: {publicIp}\n" +
+            $"- Time zone: {IanaTimeZone()}\n" +
             $"- Model: {Settings.Model}"));
         // Files in the project are named relative to the working directory, which Environment
         // gives in full, so that the prompt's lines stay short.
@@ -312,7 +322,7 @@ public class Agent : IDisposable
             mcpServers.Where(server => server.Instructions != null).ToList();
         if(instructed.Count > 0) {
             parts.Add(new PromptPart(McpToolsPart,
-                $"the MCP servers in {McpConfig.FilePath}, from their replies to initialize",
+                "replies from MCP servers",
                 "# MCP Server Instructions\n\n" +
                 "Tools named mcp__<server>__<tool> belong to MCP servers. These servers gave " +
                 "instructions for using their tools:\n\n" +

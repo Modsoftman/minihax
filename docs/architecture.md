@@ -8,7 +8,7 @@ minihax is a Windows desktop app, with a minimal command-line twin, that runs on
 
 | Project | Target | Holds | References |
 |---|---|---|---|
-| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `CodexClient.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Pricing.cs`, `Cost.cs`, `pricing.json`, `Discovery.cs`, `Memories.cs`, `PublicIp.cs`, `Commands/`, `Tools/`, `Mcp/` | nothing beyond .NET |
+| `src/minihax.Agent/` | `net10.0` class library | `Agent.cs`, `CodexClient.cs`, `ModelSettings.cs`, `Models.cs`, `Usage.cs`, `Pricing.cs`, `Cost.cs`, `pricing.json`, `Discovery.cs`, `Memories.cs`, `Commands/`, `Tools/`, `Mcp/` | nothing beyond .NET |
 | `src/minihax.CLI/` | `net10.0` console app, built as `minihax-cli.exe` | `Program.cs` | `minihax.Agent` |
 | `src/minihax.GUI/` | `net10.0-windows` WinForms app, built as `minihax.exe` | `Program.cs`, `MainForm.cs`, `Prefs.cs` | `minihax.Agent`, Markdig, WebView2 |
 | `tests/minihax.Tests/` | `net10.0` xUnit tests | the agent loop tests | `minihax.Agent` |
@@ -28,7 +28,6 @@ minihax is a Windows desktop app, with a minimal command-line twin, that runs on
 | `Mcp/` | The MCP client: `McpConfig` reads `.minihax/mcp.json`, `McpServer` does the handshake and the tool calls, `McpHttpTransport` and `McpStdioTransport` carry the messages, and `McpTool` is a server's tool as the model sees it. No UI code. |
 | `Commands/` | The `/` commands that both front ends share: the `Command` base class, one class per command, and `Commands`, which finds and runs them. No UI code. |
 | `Discovery.cs` | Finds the tool and command classes by reflection. |
-| `PublicIp.cs` | Finds the public IP address for the Environment part, by asking a web service. |
 | `Memories.cs` | The project memory: reads and writes the memory files and their index, and builds the Project Memory part of the system prompt. No UI code. |
 | `MainForm.cs` | The window: menu, transcript, prompt box, internal log, context panel, usage and cost panel, request timeline. No agent logic. |
 | `minihax.GUI/Program.cs` | Entry point. Sets up WinForms on an STA thread and opens `MainForm`. |
@@ -78,7 +77,7 @@ Before step 1 the constructor connects to the MCP servers in `.minihax/mcp.json`
 **1. System prompt.** Up to five parts, each a `PromptPart` with a name, the source of its text and the text, joined by blank lines:
 
 - guidance: either **Fixed guidance**, the `SystemPrompt` constant, adapted from hax for a read-only agent, or **Model guidance**, the model's own `base_instructions` from the catalog (see "Model guidance" below). At most one of the two is included; Fixed guidance is the default;
-- an `# Environment` section: the harness (minihax by Dave Penny), working directory, OS description, public IP address and model name. Windows cannot give the public address: behind a router the adapters have only local ones, such as 192.168.0.100. So `PublicIp.Find` asks `https://api.ipify.org`, which answers with the address the request came from. It is asked once, in the constructor after the MCP servers, with a 5 s limit; offline, the address is `unknown (reason)` and the agent starts anyway. Its log entry begins `Public IP address`, not a step number;
+- an `# Environment` section: the harness (minihax by Dave Penny), working directory, OS description, time zone by its IANA name, such as `America/Los_Angeles`, which time zone tools want (Windows names its zones `Pacific Standard Time` and so on, so `TimeZoneInfo.TryConvertWindowsIdToIanaId` converts it; without an IANA name it is the display name, such as `(UTC-08:00) Pacific Time (US & Canada)`) and model name;
 - a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It tells the model that this is the file's full text, because otherwise models tend to spend their first tool call reading AGENTS.md again;
 - a `# Project Memory` section, always: how and when to use the memory tools, then the memory index, `MEMORY.md`, if there is one (see "Project memory" below). `Memories.PromptPart` builds it; the agent only adds it;
 - a `# MCP Server Instructions` section, if any MCP server gave instructions: a line saying that tools named `mcp__<server>__<tool>` are MCP servers', then each server's instructions under its name. Otherwise the log says there is none (`1. No MCP Tools part: …`). This part is named **MCP Tools**, because it also stands for the MCP servers' tool definitions (see below).

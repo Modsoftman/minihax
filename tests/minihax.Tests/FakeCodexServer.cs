@@ -11,7 +11,7 @@
 //   an app at it.
 //
 // In process, it also passes any request for FakeMcpServer.Url to Mcp, a fake MCP server, so
-// that one handler stands in for the whole network, and it answers PublicIp.Url itself.
+// that one handler stands in for the whole network.
 
 using System;
 using System.Collections.Generic;
@@ -43,9 +43,6 @@ class FakeCodexServer : HttpMessageHandler
 
     // The fake MCP server at FakeMcpServer.Url, which a test's mcp.json can point at.
     public FakeMcpServer Mcp { get; } = new FakeMcpServer();
-
-    // What a GET to PublicIp.Url is answered with: an address kept for documentation.
-    public const string PublicIpAddress = "203.0.113.7";
 
     // Queues a successful reply: a server-sent-event stream that delivers these output items,
     // then reports the response as completed.
@@ -91,11 +88,6 @@ class FakeCodexServer : HttpMessageHandler
     {
         if(request.RequestUri.ToString().StartsWith(FakeMcpServer.Url)) {
             return Mcp.Handle(request);
-        }
-        if(request.RequestUri.ToString().StartsWith(PublicIp.Url)) {
-            return new HttpResponseMessage(HttpStatusCode.OK) {
-                Content = new StringContent(PublicIpAddress + "\n"),
-            };
         }
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
         string body = request.Content?.ReadAsStringAsync(cancellationToken).Result;
