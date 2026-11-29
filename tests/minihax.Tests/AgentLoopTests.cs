@@ -329,9 +329,9 @@ public class AgentLoopTests
         }
     }
 
-    // Each of the five parts can be left out between conversations: an omitted prompt part is
+    // Each of the six parts can be left out between conversations: an omitted prompt part is
     // not in the instructions, and omitted tool definitions leave the tools out of requests.
-    // With all five left out, the instructions are empty. During a conversation it is refused.
+    // With all six left out, the instructions are empty. During a conversation it is refused.
     [Fact]
     public void OmittedParts_AreLeftOutOfRequests_OnlyBetweenConversations()
     {
@@ -380,7 +380,7 @@ public class AgentLoopTests
             .Select(entry => entry.Summary.Substring(0, entry.Summary.IndexOf('.')))
             .ToArray();
         Assert.Equal(
-            new[] { "1", "1", "1", "1", "1", "2", "3",
+            new[] { "1", "1", "1", "1", "1", "1", "2", "3",
                     "4", "5", "5", "5", "5", "5", "6", "7", "8",
                     "4", "5", "5", "5", "5", "5", "7", "8-9", "9", "9" },
             steps);

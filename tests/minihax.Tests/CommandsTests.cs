@@ -19,8 +19,8 @@ public class CommandsTests
 
         CommandResult result = Commands.Run(t.CreateAgent(), "/help");
 
-        Assert.Equal(new[] { "/clear", "/effort", "/exit", "/help", "/model", "/models",
-                             "/summary" },
+        Assert.Equal(new[] { "/clear", "/effort", "/exit", "/help", "/mcp", "/model",
+                             "/models", "/summary" },
                      Commands.All.Select(command => command.Name));
         Assert.Equal(Commands.HelpText, result.Reply);
         Assert.All(Commands.All, command =>

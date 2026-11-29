@@ -3,9 +3,10 @@
 // The tools the agent offers the model. Step 2 of the loop sends their definitions with every
 // request, and step 6 asks the toolbox to run each tool call by name.
 //
-// The toolbox finds the tools itself, by reflection (Discovery.cs): every class in this
-// library that derives from Tool is one. No list of tools has to be kept anywhere, so adding a
-// tool means only writing its class.
+// The toolbox finds minihax's own tools itself, by reflection (Discovery.cs): every class in
+// this library that derives from Tool is one. No list of tools has to be kept anywhere, so
+// adding a tool means only writing its class. The tools of MCP servers are added after them
+// (Mcp/McpTool.cs); the toolbox runs both kinds the same way.
 
 using System;
 using System.Collections.Generic;
@@ -13,23 +14,32 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-// Every tool in this library, in name order and looked up by name.
+// Every tool in this library, in name order, then any others the agent was given, such as
+// the tools of MCP servers, in their order. Looked up by name.
 public class Toolbox
 {
     readonly List<Tool> tools;
 
-    // Finds and creates one instance of each tool class, in name order.
-    public Toolbox()
+    // Finds and creates one instance of each tool class, in name order, then adds more. Two
+    // tools with the same name throw, since the model could not tell them apart.
+    public Toolbox(IEnumerable<Tool> more = null)
     {
         tools = Discovery.CreateAll<Tool>(tool => tool.Name);
+        foreach(Tool tool in more ?? Enumerable.Empty<Tool>()) {
+            if(tools.Any(existing => existing.Name == tool.Name)) {
+                throw new InvalidOperationException($"More than one tool is named '{tool.Name}'.");
+            }
+            tools.Add(tool);
+        }
     }
 
     public IEnumerable<string> Names => tools.Select(tool => tool.Name);
 
-    // Every tool's definition, as the request's "tools" field.
-    public JsonArray Definitions()
+    // The definitions of the tools offered says to offer, as the request's "tools" field.
+    public JsonArray Definitions(Func<Tool, bool> offered)
     {
-        return new JsonArray(tools.Select(tool => (JsonNode)tool.Definition()).ToArray());
+        return new JsonArray(tools.Where(offered)
+                                  .Select(tool => (JsonNode)tool.Definition()).ToArray());
     }
 
     // Runs one tool call and returns the text the model sees. A model can ask for a tool that

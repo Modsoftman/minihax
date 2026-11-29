@@ -43,7 +43,16 @@ static class Program
             ShowError(ex);
             return 1;
         }
+        try {
+            return Run(agent, args);
+        } finally {
+            agent.Dispose(); // ends any MCP servers the agent started
+        }
+    }
 
+    // Applies the options, then reads and answers prompts. Returns Main's exit code.
+    static int Run(Agent agent, string[] args)
+    {
         // The catalog says which efforts each model accepts. Without it minihax still works,
         // offering only the default efforts.
         try {

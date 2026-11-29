@@ -14,6 +14,7 @@
 //   turns at Extra High effort, and saves a picture of the window to system-test-gui.png.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -62,6 +63,34 @@ public class SmokeTests
             "Read secret.txt and reply with the code word it contains, and nothing else.");
 
         Assert.Contains(codeWord, answer);
+    }
+
+    // The real endpoint with a real MCP server, time.now, over Streamable HTTP. The model
+    // cannot know the time, so it has to call the server's get_current_time tool, and Tokyo's
+    // offset in the answer shows the tool's result reached it.
+    [Fact]
+    public void Live_RealMcpServer_ModelCallsItsTool()
+    {
+        using var t = new TestSetup();
+        t.WriteMcpConfig(new JsonObject {
+            ["time"] = new JsonObject { ["type"] = "http", ["url"] = "https://time.now/mcp" },
+        });
+        var summaries = new List<string>();
+        var agent = new Agent((summary, detail) => {
+            output.WriteLine(summary);
+            summaries.Add(summary);
+        });
+
+        McpServer server = Assert.Single(agent.McpServers);
+        Assert.True(server.Connected, server.Error);
+        Assert.Contains(server.Tools, tool => tool.Name == "mcp__time__get_current_time");
+        string answer = agent.Ask(
+            "What is the UTC offset in Asia/Tokyo right now? Use the time tool, then reply " +
+            "with only the offset it reports, such as -05:00.");
+        agent.Dispose();
+
+        Assert.Contains("+09:00", answer);
+        Assert.Contains(summaries, summary => summary.StartsWith("MCP time: sent tools/call"));
     }
 
     // minihax-cli.exe: a prompt on standard input that needs a tool call, then /exit.

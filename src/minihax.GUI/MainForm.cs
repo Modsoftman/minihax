@@ -444,8 +444,8 @@ class MainForm : Form
                 item.Checked = agent.IsPartIncluded(item.Text);
             }
         };
-        menu.Items.Add(systemContextMenu);
         menu.Items.Add(modelMenu);
+        menu.Items.Add(systemContextMenu);
         selectModelItem.DropDownOpening += (sender, e) => FillModelList();
         effortItem.DropDownOpening += (sender, e) => FillEffortList();
         summaryItem.DropDownOpening += (sender, e) => FillSummaryList();
@@ -601,6 +601,7 @@ class MainForm : Form
         if(e.Cancel) {
             return;
         }
+        agent?.Dispose(); // ends any MCP servers the agent started
         RememberColumnWidths();
         ViewPrefs view = prefs.View;
         view.InternalLog = logMenuItem.Checked;
@@ -1114,7 +1115,10 @@ class MainForm : Form
             Log(prefsError, null);
         }
         try {
-            agent = new Agent(Log); // steps 1 and 2: system prompt and tools
+            // Steps 1 and 2: system prompt and tools. The agent connects to its MCP servers
+            // first, which can take seconds, so it is created on a background thread.
+            statusLabel.Text = "Starting the agent and its MCP servers...";
+            agent = await Task.Run(() => new Agent(Log));
             agent.ContextChanged = OnContextChanged;
             agent.StreamEvent = OnStreamEvent;
             if(agent.Stats.Prices.Error != null) {

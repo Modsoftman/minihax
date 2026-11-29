@@ -28,6 +28,10 @@
 // Which model is used, and how it reasons, are settings of their own (ModelSettings.cs), and
 // the token counts of each request are tallied in Usage.cs. How a request reaches the model,
 // with the codex CLI's login, is CodexClient.cs.
+//
+// Besides its own tools, the agent can offer the model the tools of MCP servers, listed in
+// .minihax/mcp.json (the Mcp folder). It connects to them before step 1, so that what they
+// say goes into steps 1 and 2. To the loop an MCP tool is a tool like any other.
 
 using System;
 using System.Collections.Generic;
@@ -43,7 +47,8 @@ using System.Text.Json.Nodes;
 
 // The agent: the system prompt, the tools, the conversation context, and Ask(), which runs the
 // agent loop for one prompt. It does all its work synchronously; the caller picks the thread.
-public class Agent
+// Dispose ends any MCP servers it started.
+public class Agent : IDisposable
 {
     const int MaxRequests = 20; // guard against a model that never stops calling tools
 
@@ -75,7 +80,9 @@ public class Agent
     readonly Action<string, string> log; // (one-line summary, full detail or null)
     readonly CodexClient codex; // the login and the endpoint
     readonly Toolbox toolbox;
-    readonly JsonArray tools; // the toolbox's definitions, as each request sends them
+    readonly List<McpServer> mcpServers; // from .minihax/mcp.json, connected or not
+    readonly string publicIp; // as the internet sees this machine (PublicIp.cs)
+    JsonArray tools; // the definitions of the tools offered, as each request sends them
     string systemPrompt;
     JsonArray context = new JsonArray();
 
@@ -95,10 +102,11 @@ public class Agent
     List<ItemPlace> places = new List<ItemPlace>();
 
     // The system prompt and the tool definitions exactly as each request sends them, for a
-    // front end to show. The tools are fixed once the constructor has run. The system prompt
-    // names the model and holds the memory index, so SetModel and Clear build it again.
+    // front end to show. The system prompt names the model and holds the memory index, so
+    // SetModel and Clear build it again. Which tools are offered follows the System Context
+    // parts, so IncludePart can change both.
     public string Instructions => systemPrompt;
-    public string ToolDefinitions { get; }
+    public string ToolDefinitions { get; private set; }
 
     // One part of the system prompt: its name, where its text came from, and the text.
     public record PromptPart(string Name, string Source, string Text);
@@ -107,25 +115,34 @@ public class Agent
     // system prompt was put together.
     public IReadOnlyList<PromptPart> InstructionParts { get; private set; }
 
-    // The five parts of what the scaffold sends with every request besides the conversation:
-    // the four step 1 can put in the system prompt, then the tool definitions of step 2. Each
-    // can be left out, to see what the model does without it. A part left out of a request
-    // is simply not there: the model cannot tell it was ever meant to be.
+    // The six parts of what the scaffold sends with every request besides the conversation:
+    // four that step 1 can put in the system prompt, MCP Tools, then the tool definitions of
+    // step 2. MCP Tools is everything from the MCP servers: their instructions, a part of
+    // the system prompt, and their tools' definitions. Local Tools is minihax's own
+    // tools. Each can be left out, to see what the model does without it. A part left out of
+    // a request is simply not there: the model cannot tell it was ever meant to be.
     public const string FixedGuidance = "Fixed guidance";
     public const string EnvironmentPart = "Environment";
     public const string ProjectContext = "Project Context";
     public const string ProjectMemory = "Project Memory";
-    public const string ToolDefinitionsPart = "Tool definitions";
+    public const string McpToolsPart = "MCP Tools";
+    public const string ToolDefinitionsPart = "Local Tools";
     public static readonly IReadOnlyList<string> PartNames = new[] {
-        FixedGuidance, EnvironmentPart, ProjectContext, ProjectMemory, ToolDefinitionsPart,
+        FixedGuidance, EnvironmentPart, ProjectContext, ProjectMemory, McpToolsPart,
+        ToolDefinitionsPart,
     };
     readonly HashSet<string> omittedParts = new HashSet<string>();
 
     public bool IsPartIncluded(string name) => !omittedParts.Contains(name);
 
-    // True unless the tool definitions are left out, in which case requests offer no tools
-    // and the model can only answer from what it already has.
-    public bool SendsTools => IsPartIncluded(ToolDefinitionsPart);
+    // True if requests offer any tools. With none, the model can only answer from what it
+    // already has.
+    public bool SendsTools => tools.Count > 0;
+
+    // Whether requests offer this tool: an MCP server's while MCP Tools is included,
+    // minihax's own while Local Tools is.
+    bool IsOffered(Tool tool) =>
+        IsPartIncluded(tool is McpTool ? McpToolsPart : ToolDefinitionsPart);
 
     // Called with a copy of the whole context each time it changes: after steps 3 and 7, and
     // on Clear, along with where each item belongs (see places). The window uses it to show
@@ -145,6 +162,10 @@ public class Agent
 
     // The token counts and timing of each request, for the current turn and the conversation.
     public UsageTotals Stats { get; } = new UsageTotals();
+
+    // The MCP servers in .minihax/mcp.json, in its order, each connected or with the reason it
+    // is not. Their tools are in every request, after minihax's own.
+    public IReadOnlyList<McpServer> McpServers => mcpServers;
 
     // True once a prompt has been added, until Clear.
     public bool HasConversation => context.Count > 0;
@@ -169,17 +190,21 @@ public class Agent
         } else {
             omittedParts.Add(name);
         }
-        if(name == ToolDefinitionsPart) {
-            log(included ? "2. Tool definitions included: requests offer the tools again"
-                         : "2. Tool definitions omitted: requests offer no tools", null);
+        if(name == ToolDefinitionsPart || name == McpToolsPart) {
+            string which = name == McpToolsPart ? "the MCP servers' tools" : "minihax's own tools";
+            DefineTools();
+            log($"2. {name} {(included ? "included" : "omitted")}: requests " +
+                $"{(included ? "offer" : "leave out")} {which}", ToolDefinitions);
         }
         BuildSystemPrompt();
     }
 
-    // Reads the codex CLI's saved login, then does steps 1 and 2. Everything the agent does is
-    // reported to log as a one-line summary and the full detail (or null). Throws if there is
-    // no saved login. Tests pass the last two arguments: httpHandler answers requests in place
-    // of the network, and authPath replaces the codex login file.
+    // Reads the codex CLI's saved login, connects to the MCP servers, then does steps 1 and 2.
+    // Everything the agent does is reported to log as a one-line summary and the full detail
+    // (or null). Throws if there is no saved login; an MCP server that cannot be reached is
+    // only logged. Tests pass the last two arguments: httpHandler answers requests in place
+    // of the network, the MCP servers' as well as the model's, and authPath replaces the codex
+    // login file.
     public Agent(Action<string, string> log, HttpMessageHandler httpHandler = null,
                  string authPath = null)
     {
@@ -188,19 +213,34 @@ public class Agent
         codex = new CodexClient(httpHandler, authPath); // throws if there is no login
         log($"Credentials read from {codex.AuthPath}; requests go to {codex.ApiUrl}", null);
 
+        // Connect to the MCP servers first: their instructions are part of the system prompt,
+        // and their tools are added in step 2. This can take a while, since a server may have
+        // to be started or reached over the network, so the window does it in the background.
+        mcpServers = McpServer.ConnectAll(log, httpHandler);
+        // Asked once, not each time the prompt is built, since it means a web request.
+        publicIp = PublicIp.Find(log, httpHandler);
+
         BuildSystemPrompt(); // step 1
 
-        // 2. Define the available tools and their schemas. Each tool is a class of its own in
-        //    the Tools folder. The toolbox finds them all, and runs them by name in step 6.
-        toolbox = new Toolbox();
-        tools = toolbox.Definitions();
-        ToolDefinitions = tools.ToJsonString(Readable);
+        // 2. Define the available tools and their schemas. Each of minihax's own tools is a
+        //    class of its own in the Tools folder, and the toolbox finds them all; then come
+        //    the MCP servers' tools. The toolbox runs any of them by name in step 6.
+        toolbox = new Toolbox(mcpServers.SelectMany(server => server.Tools));
+        DefineTools();
         log("2. Tools defined: " + string.Join(", ", toolbox.Names), ToolDefinitions);
     }
 
-    // 1. Construct the system prompt from up to four parts, joined by blank lines: fixed
+    // The definitions requests send: those of the tools IsOffered allows.
+    void DefineTools()
+    {
+        tools = toolbox.Definitions(IsOffered);
+        ToolDefinitions = tools.ToJsonString(Readable);
+    }
+
+    // 1. Construct the system prompt from up to five parts, joined by blank lines: fixed
     //    guidance, facts about this machine, project guidance from ./AGENTS.md if there is
-    //    one, then the project memory index (Memories.cs). Each part is logged, then the whole.
+    //    one, the project memory index (Memories.cs), then what the MCP servers asked the
+    //    model to know, if any did. Each part is logged, then the whole.
     //    A part left out with IncludePart is logged as omitted instead.
     //    Done only between conversations: by the constructor, by SetModel because Environment
     //    names the model, and by Clear so that a new conversation reads the index afresh.
@@ -214,6 +254,7 @@ public class Agent
             "- Harness: minihax by Dave Penny\n" +
             $"- Working directory: {Environment.CurrentDirectory}\n" +
             $"- Operating system: {RuntimeInformation.OSDescription}\n" +
+            $"- Public IP address: {publicIp}\n" +
             $"- Model: {Settings.Model}"));
         // Files in the project are named relative to the working directory, which Environment
         // gives in full, so that the prompt's lines stay short.
@@ -230,17 +271,34 @@ public class Agent
         // Built even when it is left out, because it also tells the memory tools which
         // conversation they save in.
         parts.Add(Memories.PromptPart(conversationId));
+        // A server's instructions are text it wrote, which goes to the model unchecked, as
+        // its tools' descriptions do. Claude Code does the same.
+        List<McpServer> instructed =
+            mcpServers.Where(server => server.Instructions != null).ToList();
+        if(instructed.Count > 0) {
+            parts.Add(new PromptPart(McpToolsPart,
+                $"the MCP servers in {McpConfig.FilePath}, from their replies to initialize",
+                "# MCP Server Instructions\n\n" +
+                "Tools named mcp__<server>__<tool> belong to MCP servers. These servers gave " +
+                "instructions for using their tools:\n\n" +
+                string.Join("\n\n", instructed.Select(server =>
+                    $"## {server.Name}\n\n{server.Instructions}"))));
+        }
         foreach(PromptPart part in parts) {
             if(IsPartIncluded(part.Name)) {
                 log($"1. System prompt part: {part.Name}, from {part.Source} " +
                     $"({part.Text.Length:N0} chars)", part.Text);
             }
         }
-        foreach(string name in PartNames.Take(4).Where(name => !IsPartIncluded(name))) {
+        foreach(string name in PartNames.Where(name => name != ToolDefinitionsPart &&
+                                                       !IsPartIncluded(name))) {
             log($"1. System prompt part omitted: {name}, as the system context asks", null);
         }
         if(!File.Exists(agentsMd) && IsPartIncluded(ProjectContext)) {
             log($"1. No Project Context part: there is no {agentsMd}", null);
+        }
+        if(instructed.Count == 0 && IsPartIncluded(McpToolsPart)) {
+            log("1. No MCP Tools part: no MCP server gave instructions", null);
         }
         parts.RemoveAll(part => !IsPartIncluded(part.Name));
         InstructionParts = parts;
@@ -347,7 +405,7 @@ public class Agent
                 ["instructions"] = systemPrompt,
                 ["input"] = context.DeepClone(),
             };
-            // With the tool definitions left out, the request offers no tools at all.
+            // With every tool left out, the request offers no tools at all.
             if(SendsTools) {
                 request["tools"] = tools.DeepClone();
                 request["tool_choice"] = "auto";
@@ -473,5 +531,14 @@ public class Agent
 
         throw new InvalidOperationException(
             $"The model was still calling tools after {MaxRequests} requests.");
+    }
+
+    // Ends the MCP servers minihax started, and tells HTTP servers that keep sessions that
+    // this one is over. The front ends call it as they close.
+    public void Dispose()
+    {
+        foreach(McpServer server in mcpServers) {
+            server.Dispose();
+        }
     }
 }

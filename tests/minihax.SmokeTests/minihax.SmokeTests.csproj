@@ -17,6 +17,7 @@
   <!-- The fake server and per-test folder are shared with the agent loop tests. -->
   <ItemGroup>
     <Compile Include="..\minihax.Tests\FakeCodexServer.cs" Link="FakeCodexServer.cs" />
+    <Compile Include="..\minihax.Tests\FakeMcpServer.cs" Link="FakeMcpServer.cs" />
     <Compile Include="..\minihax.Tests\TestSetup.cs" Link="TestSetup.cs" />
   </ItemGroup>
 

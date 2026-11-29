@@ -1,6 +1,6 @@
 # minihax
 
-A teaching program that shows how an agentic coding harness works inside. minihax is [hax](https://github.com/OleksandrChekhovskyi/hax) cut down to its agent loop, with a small Windows window around it so you can watch the loop work. It has one model endpoint (the Codex backend behind your ChatGPT account) and five read-only tools: `read`, `list`, `glob`, `grep` and `stat`, plus three tools that keep a project memory between conversations: `save_memory`, `recall_memory` and `delete_memory`. It is deliberately not production software.
+A teaching program that shows how an agentic coding harness works inside. minihax is [hax](https://github.com/OleksandrChekhovskyi/hax) cut down to its agent loop, with a small Windows window around it so you can watch the loop work. It has one model endpoint (the Codex backend behind your ChatGPT account) and five read-only tools: `read`, `list`, `glob`, `grep` and `stat`, plus three tools that keep a project memory between conversations: `save_memory`, `recall_memory` and `delete_memory`. It can also offer the model the tools of MCP servers listed in `.minihax/mcp.json`; this repository lists a time server, [time.now](https://time.now/mcp). It is deliberately not production software.
 
 A big thank you to Oleksandr Chekhovskyi who wrote the original hax in C and inspired me to port this minimalist version to C#.NET and a Windows UI for educational purposes.
 
@@ -140,6 +140,7 @@ The **Explorer** on the left (**Ctrl+Shift+E**) lists the files. The ones to sta
 - `src/minihax.Agent/Agent.cs`: the agent loop. Its comments are numbered 1 to 9, one for each step, and the same numbers start each line in the window's log.
 - `src/minihax.Agent/CodexClient.cs`: how requests reach the model.
 - `src/minihax.Agent/Tools/`: the eight tools the model can call.
+- `src/minihax.Agent/Mcp/`: the MCP client, which adds MCP servers' tools to those.
 - `src/minihax.GUI/MainForm.cs`: the window. It has no agent logic.
 
 ### Build it and run it

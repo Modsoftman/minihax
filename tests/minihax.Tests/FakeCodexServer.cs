@@ -9,6 +9,9 @@
 // - Over HTTP: the smoke tests run the apps as separate processes, which cannot be handed a
 //   handler. Listen() serves the same replies on a localhost port, and MINIHAX_API_URL points
 //   an app at it.
+//
+// In process, it also passes any request for FakeMcpServer.Url to Mcp, a fake MCP server, so
+// that one handler stands in for the whole network, and it answers PublicIp.Url itself.
 
 using System;
 using System.Collections.Generic;
@@ -37,6 +40,12 @@ class FakeCodexServer : HttpMessageHandler
     public List<RecordedRequest> ModelRequests { get; } = new();
     public HttpStatusCode ModelsStatus { get; set; } = HttpStatusCode.OK;
     public string ModelsBody { get; set; } = Sse.Catalog();
+
+    // The fake MCP server at FakeMcpServer.Url, which a test's mcp.json can point at.
+    public FakeMcpServer Mcp { get; } = new FakeMcpServer();
+
+    // What a GET to PublicIp.Url is answered with: an address kept for documentation.
+    public const string PublicIpAddress = "203.0.113.7";
 
     // Queues a successful reply: a server-sent-event stream that delivers these output items,
     // then reports the response as completed.
@@ -80,6 +89,14 @@ class FakeCodexServer : HttpMessageHandler
     protected override HttpResponseMessage Send(HttpRequestMessage request,
                                                 CancellationToken cancellationToken)
     {
+        if(request.RequestUri.ToString().StartsWith(FakeMcpServer.Url)) {
+            return Mcp.Handle(request);
+        }
+        if(request.RequestUri.ToString().StartsWith(PublicIp.Url)) {
+            return new HttpResponseMessage(HttpStatusCode.OK) {
+                Content = new StringContent(PublicIpAddress + "\n"),
+            };
+        }
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
         string body = request.Content?.ReadAsStringAsync(cancellationToken).Result;
         var (status, replyBody) = Answer(request.Method.Method, request.RequestUri.ToString(),

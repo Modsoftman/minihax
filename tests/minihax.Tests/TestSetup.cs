@@ -36,7 +36,8 @@ sealed class TestSetup : IDisposable
     // Where the fake codex login is written.
     public string AuthPath => Path.Combine(Folder, "auth.json");
 
-    // What the known project holds. With all of it, the system prompt has all five parts.
+    // What the known project holds. With all of it, the system prompt has every part but MCP
+    // Server Instructions, since the project lists no MCP servers; WriteMcpConfig adds one.
     public const string ProjectInstructions = "Answer as briefly as you can.";
     public const string MemoryName = "test-memory";
 
@@ -69,6 +70,14 @@ sealed class TestSetup : IDisposable
         File.WriteAllText(Path.Combine(memories, "MEMORY.md"),
             $"- [Test memory]({MemoryName}.md) — a memory every test starts with\n");
         File.WriteAllText(Path.Combine(Folder, ".minihax", "prefs.json"), "{}\n");
+    }
+
+    // Writes .minihax/mcp.json with these servers, given as its "mcpServers" object.
+    public void WriteMcpConfig(JsonObject servers)
+    {
+        Directory.CreateDirectory(Path.Combine(Folder, ".minihax"));
+        File.WriteAllText(Path.Combine(Folder, ".minihax", "mcp.json"),
+                          new JsonObject { ["mcpServers"] = servers }.ToJsonString());
     }
 
     // An agent that talks to Server and records its log in Log.

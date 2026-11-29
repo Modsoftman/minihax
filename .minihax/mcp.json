@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "time": { "type": "http", "url": "https://time.now/mcp" }
+  }
+}

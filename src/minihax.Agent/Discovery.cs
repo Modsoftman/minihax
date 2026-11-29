@@ -18,11 +18,13 @@ public static class Discovery
     // the agent starts, rather than when it is first used. Reflection promises no order, so
     // the results are sorted by name, which keeps every request and every /help list the same.
     // Two classes copied from one another can easily keep the same name, and nobody could
-    // tell them apart, so that throws too.
+    // tell them apart, so that throws too. A class marked [NotDiscovered] is skipped: its
+    // instances are made from data, as McpTool's are from what an MCP server says.
     public static List<T> CreateAll<T>(Func<T, string> nameOf)
     {
         List<T> all = typeof(T).Assembly.GetTypes()
-            .Where(type => type.IsSubclassOf(typeof(T)) && !type.IsAbstract)
+            .Where(type => type.IsSubclassOf(typeof(T)) && !type.IsAbstract &&
+                           !type.IsDefined(typeof(NotDiscoveredAttribute), false))
             .Select(type => (T)Activator.CreateInstance(type))
             .OrderBy(nameOf, StringComparer.Ordinal)
             .ToList();
@@ -34,4 +36,11 @@ public static class Discovery
         }
         return all;
     }
+}
+
+// Marks a class that Discovery.CreateAll leaves alone, because it cannot be made without
+// arguments. Whoever has those arguments makes its instances.
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class NotDiscoveredAttribute : Attribute
+{
 }
