@@ -363,8 +363,9 @@ public class SmokeTests
         Directory.CreateDirectory(Path.GetDirectoryName(prefsPath));
         File.WriteAllText(prefsPath, """
             {
-              "view": { "context": false, "internalLogFontSize": 12 },
-              "model": { "model": "gpt-6-sol", "effort": "ultra", "summary": "off" }
+              "view": { "context": false, "internalLogFontSize": 12, "systemPromptOpen": true },
+              "model": { "model": "gpt-6-sol", "effort": "ultra", "summary": "off" },
+              "systemContext": { "omitted": [ "Environment" ] }
             }
             """);
         using Process gui =
@@ -390,6 +391,9 @@ public class SmokeTests
             ChooseMenuItem(window, "View", "Context");
             WaitFor("the context to show", () => PageText(window, "context",
                 "The context is empty. A prompt adds the first item."));
+            // Environment was left out, so the system prompt block counts four parts.
+            Assert.Equal((true, false), MenuItemState(window, "System Context", "Environment"));
+            Assert.NotNull(PageText(window, "context", "system prompt · 4 parts"));
             ChooseMenuItem(window, "View", "Usage");
             WaitFor("the usage panel to hide",
                     () => PageText(window, "usage", "No requests yet.") == null ? window : null);
@@ -411,6 +415,9 @@ public class SmokeTests
         Assert.Equal("gpt-6-sol", (string)prefs["model"]["model"]);
         Assert.Equal("ultra", (string)prefs["model"]["effort"]);
         Assert.Equal("off", (string)prefs["model"]["summary"]);
+        Assert.True((bool)prefs["view"]["systemPromptOpen"]);
+        Assert.Equal(new[] { "Environment" },
+                     prefs["systemContext"]["omitted"].AsArray().Select(name => (string)name));
         Assert.Empty(t.Server.Requests);
     }
 

@@ -2,7 +2,8 @@
 //
 // The window's preferences, kept per project in ./.minihax/prefs.json, beside the project
 // memory: which parts of the window are shown, each panel's zoom, the column widths, the
-// window's height, and the model with its reasoning settings. The window reads the file when
+// window's height, the model with its reasoning settings, and which parts of the system
+// context are left out. The window reads the file when
 // it opens and writes it when it closes. Preferences are a convenience, so a file that cannot
 // be read gives the defaults, and one that cannot be written is left as it was.
 
@@ -16,6 +17,7 @@ class Prefs
 {
     public ViewPrefs View { get; set; } = new ViewPrefs();
     public ModelPrefs Model { get; set; } = new ModelPrefs();
+    public SystemContextPrefs SystemContext { get; set; } = new SystemContextPrefs();
 
     static readonly JsonSerializerOptions Options = new JsonSerializerOptions {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -68,6 +70,8 @@ class ViewPrefs
     public bool SelectedEntry { get; set; } = true;
     public bool Context { get; set; } = true;
     public bool Usage { get; set; } = true;
+    // Whether the context panel's system prompt block is open, kept while it has 0 parts.
+    public bool SystemPromptOpen { get; set; }
 
     // The web pages' zoom factors (1 is unzoomed), and the log's and Selected entry's font
     // sizes in points (0 is the starting size), which is how Ctrl+wheel zooms each of them.
@@ -99,4 +103,11 @@ class ModelPrefs
     public string Model { get; set; }
     public string Effort { get; set; }
     public string Summary { get; set; }
+}
+
+// The System Context menu: the names of the parts left out of every request (from
+// Agent.PartNames). Empty, the default, sends all five.
+class SystemContextPrefs
+{
+    public string[] Omitted { get; set; } = new string[0];
 }

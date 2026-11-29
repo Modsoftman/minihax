@@ -327,6 +327,40 @@ public class AgentLoopTests
         }
     }
 
+    // Each of the five parts can be left out between conversations: an omitted prompt part is
+    // not in the instructions, and omitted tool definitions leave the tools out of requests.
+    // With all five left out, the instructions are empty. During a conversation it is refused.
+    [Fact]
+    public void OmittedParts_AreLeftOutOfRequests_OnlyBetweenConversations()
+    {
+        using var t = new TestSetup();
+        t.Server.Reply(Sse.Message("One.")).Reply(Sse.Message("Two."));
+        Agent agent = t.CreateAgent();
+
+        agent.IncludePart(Agent.EnvironmentPart, false);
+        agent.IncludePart(Agent.ToolDefinitionsPart, false);
+        agent.Ask("Hi");
+
+        Assert.DoesNotContain(agent.InstructionParts, part => part.Name == Agent.EnvironmentPart);
+        Assert.DoesNotContain("# Environment", agent.Instructions);
+        JsonObject body = t.Server.Requests[0].Body.AsObject();
+        Assert.False(body.ContainsKey("tools"));
+        Assert.False(body.ContainsKey("tool_choice"));
+        Assert.Contains(t.Log, entry =>
+            entry.Summary.StartsWith("1. System prompt part omitted: Environment"));
+        Assert.Throws<InvalidOperationException>(
+            () => agent.IncludePart(Agent.FixedGuidance, false));
+
+        agent.Clear();
+        foreach(string name in Agent.PartNames) {
+            agent.IncludePart(name, false);
+        }
+        agent.Ask("Hi again");
+
+        Assert.Empty(agent.InstructionParts);
+        Assert.Equal("", (string)t.Server.Requests[1].Body["instructions"]);
+    }
+
     // The log is how the window shows the loop. Its entries are numbered by step, and the
     // logged request is exactly what was sent.
     [Fact]

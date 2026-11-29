@@ -241,6 +241,10 @@ class MainForm : Form
     readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
         ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
     };
+    // The System Context menu: a check box for each part of what the scaffold sends with
+    // every request (Agent.PartNames). Changing one clears the conversation first.
+    readonly ToolStripMenuItem systemContextMenu =
+        new ToolStripMenuItem("&System Context") { Enabled = false };
     // The Model menu. The three choice lists are filled in each time they open, from the
     // agent's current settings and model catalog, so they are never out of date.
     readonly ToolStripMenuItem modelMenu = new ToolStripMenuItem("&Model") { Enabled = false };
@@ -328,6 +332,13 @@ class MainForm : Form
     // characters it was laid out for, so a resize or zoom can lay it out again.
     string entryText = "";
     int entryColumns;
+    // When Selected entry shows part of the system prompt block, which: "instructions" for the
+    // whole block, "tools", or a part's name. ShowContext shows it again as it now is, so a
+    // part added or left out, or a new model, shows there at once. Null for anything else.
+    string shownScaffold;
+    // Whether the system prompt block in the context panel is open. The page tells the window
+    // each time it opens or closes, and the preferences keep it.
+    bool systemPromptOpen;
     bool rewrappingLog; // true while RewrapLog adds the entries again
     readonly StringBuilder transcriptHtml = new StringBuilder();
 
@@ -423,6 +434,17 @@ class MainForm : Form
         });
         viewPricingItem.Click += (sender, e) => ViewPricing();
         reloadPricingItem.Click += (sender, e) => ReloadPricing();
+        foreach(string name in Agent.PartNames) {
+            var item = new ToolStripMenuItem(name) { Checked = true };
+            item.Click += (sender, e) => ChangeSystemContext(name, !item.Checked);
+            systemContextMenu.DropDownItems.Add(item);
+        }
+        systemContextMenu.DropDownOpening += (sender, e) => {
+            foreach(ToolStripMenuItem item in systemContextMenu.DropDownItems) {
+                item.Checked = agent.IsPartIncluded(item.Text);
+            }
+        };
+        menu.Items.Add(systemContextMenu);
         menu.Items.Add(modelMenu);
         selectModelItem.DropDownOpening += (sender, e) => FillModelList();
         effortItem.DropDownOpening += (sender, e) => FillEffortList();
@@ -477,6 +499,7 @@ class MainForm : Form
         Load += OnLoad;
 
         prefs = Prefs.Load(out prefsError);
+        systemPromptOpen = prefs.View.SystemPromptOpen;
         ApplyViewPrefs();
     }
 
@@ -547,6 +570,7 @@ class MainForm : Form
         view.SelectedEntry = entryMenuItem.Checked;
         view.Context = contextMenuItem.Checked;
         view.Usage = usageMenuItem.Checked;
+        view.SystemPromptOpen = systemPromptOpen;
         view.ConversationZoom = transcript.ZoomFactor;
         view.ContextZoom = contextView.ZoomFactor;
         view.UsageZoom = usageView.ZoomFactor;
@@ -574,8 +598,23 @@ class MainForm : Form
             prefs.Model.Summary = settings.Summary == null ? "off"
                                 : settings.Summary == ModelSettings.DefaultSummary ? null
                                 : settings.Summary;
+            prefs.SystemContext.Omitted =
+                Agent.PartNames.Where(name => !agent.IsPartIncluded(name)).ToArray();
         }
         prefs.Save(); // the window is closing, so a file that cannot be written is left be
+    }
+
+    // Leaves out the parts of the system context the preferences say to, before there is a
+    // conversation. A name the agent does not know is logged and skipped.
+    void ApplySystemContextPrefs()
+    {
+        foreach(string name in prefs.SystemContext.Omitted ?? new string[0]) {
+            try {
+                agent.IncludePart(name, false);
+            } catch(ArgumentException ex) {
+                Log($"Preferences: {ex.Message}", null);
+            }
+        }
     }
 
     // Sets the model and its reasoning settings as the preferences say, once the agent has
@@ -1022,6 +1061,7 @@ class MainForm : Form
             if(agent.Stats.Prices.Error != null) {
                 Log(agent.Stats.Prices.Error, null); // costs will show as unknown
             }
+            ApplySystemContextPrefs();
             ShowContext(new JsonArray(), new Agent.ItemPlace[0]);
         } catch(Exception ex) {
             ShowError(ex);
@@ -1063,6 +1103,7 @@ class MainForm : Form
         busy = isBusy;
         sendButton.Enabled = !busy && agent != null;
         modelMenu.Enabled = !busy && agent != null;
+        systemContextMenu.Enabled = !busy && agent != null;
         UpdateStatus();
     }
 
@@ -1203,6 +1244,25 @@ class MainForm : Form
         item.Click += (sender, e) => choose();
         items.Add(item);
         return item;
+    }
+
+    // Puts a part of the system context in every request, or leaves it out. What is sent must
+    // stay the same for a whole conversation (see Agent.IncludePart), so this clears the
+    // conversation first, as /clear does, and says so in the transcript.
+    void ChangeSystemContext(string name, bool included)
+    {
+        bool cleared = agent.HasConversation;
+        if(cleared) {
+            agent.Clear();
+            transcriptHtml.Clear(); // the internal log is kept
+        }
+        agent.IncludePart(name, included);
+        string reply = $"System context: {name} {(included ? "included" : "omitted")}." +
+                       (cleared ? " Conversation cleared." : "");
+        transcriptHtml.Append($"<div class=\"command\">{WebUtility.HtmlEncode(reply)}</div>");
+        ShowTranscript();
+        ShowContext(shownContext, shownPlaces);
+        UpdateStatus();
     }
 
     // Switches model. A new model needs a new conversation (see Agent.SetModel). If there is
@@ -1541,6 +1601,9 @@ class MainForm : Form
         }
         entryText = text;
         entryColumns = columns;
+        if(again) {
+            shownScaffold = null; // OnContextItemClicked sets it after, for the scaffold
+        }
         // A TextBox needs Windows line endings.
         logDetail.Text = EntryText.Format(text, columns).ReplaceLineEndings("\r\n");
     }
@@ -1733,16 +1796,26 @@ class MainForm : Form
     }
 
     // The context page scrolls to the newest item, and reports clicks: a click anywhere on an
-    // item shows it in Selected entry, which is where an item's full text is read.
+    // item shows it in Selected entry, which is where an item's full text is read. Each update
+    // replaces every item, so the page keeps the system prompt block open or closed as the
+    // reader left it, and tells the window, which saves it in the preferences. A block with
+    // 0 parts cannot open, so the page keeps the state for when parts come back.
     Task LoadContextPage()
     {
         return LoadPage(contextView, ContextStyle,
             "<div class=\"legend\"><span class=\"user\">User</span>" +
             "<span class=\"scaffold\">Scaffold</span><span class=\"model\">Model</span></div>" +
             "<div id=\"items\"></div><script>" +
+            $"let promptOpen = {(prefs.View.SystemPromptOpen ? "true" : "false")};" +
+            "const promptBlock = () =>" +
+            " document.querySelector('details[data-index=instructions]');" +
             "window.chrome.webview.addEventListener('message', e => {" +
             " document.getElementById('items').innerHTML = e.data;" +
+            " const after = promptBlock(); if(after) { after.open = promptOpen; }" +
             " window.scrollTo(0, document.body.scrollHeight); });" +
+            "document.addEventListener('toggle', e => {" +
+            " if(e.target === promptBlock()) { promptOpen = e.target.open;" +
+            "  window.chrome.webview.postMessage(promptOpen ? 'open' : 'closed'); } }, true);" +
             "document.addEventListener('click', e => {" +
             " const item = e.target.closest('[data-index]');" +
             " if(item) { window.chrome.webview.postMessage(item.dataset.index); } });" +
@@ -1915,10 +1988,18 @@ class MainForm : Form
     void OnContextItemClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string key = e.TryGetWebMessageAsString();
+        if(key == "open" || key == "closed") {
+            systemPromptOpen = key == "open"; // the system prompt block was opened or closed
+            return;
+        }
         string scaffold = ScaffoldEntry(key);
         if(scaffold != null) {
             logList.ClearSelected();
             ShowEntry(scaffold);
+            // A part is remembered by name, since its number changes as parts come and go.
+            shownScaffold = key.StartsWith("part")
+                ? agent.InstructionParts[int.Parse(key.Substring(4))].Name
+                : key;
             return;
         }
         if(!int.TryParse(key, out int i) || i < 0 || i >= shownContext.Count) {
@@ -1928,14 +2009,37 @@ class MainForm : Form
         ShowEntry(shownContext[i].ToJsonString(Readable));
     }
 
+    // Shows the part of the system prompt block that Selected entry shows, if it shows one,
+    // as it is now. A part left out shows as nothing, and returns if the part does.
+    void RefreshScaffoldEntry()
+    {
+        if(shownScaffold == null) {
+            return;
+        }
+        string key = shownScaffold;
+        Agent.PromptPart part = agent.InstructionParts.FirstOrDefault(p => p.Name == key);
+        string text = part != null ? part.Text : ScaffoldEntry(key) ?? "";
+        if(text != entryText) {
+            ShowEntry(text);
+        }
+        shownScaffold = key;
+    }
+
     // The Selected entry text for a block above the input items, or null if key names none.
     string ScaffoldEntry(string key)
     {
         if(key == "instructions") {
             // The whole block: the instructions as sent, then the tools sent beside them.
-            return agent.Instructions + "\n\n" + agent.ToolDefinitions;
+            var sent = new List<string>();
+            if(agent.InstructionParts.Count > 0) {
+                sent.Add(agent.Instructions);
+            }
+            if(agent.SendsTools) {
+                sent.Add(agent.ToolDefinitions);
+            }
+            return string.Join("\n\n", sent);
         }
-        if(key == "tools") {
+        if(key == "tools" && agent.SendsTools) {
             return agent.ToolDefinitions;
         }
         if(key != null && key.StartsWith("part") &&
@@ -2072,6 +2176,7 @@ class MainForm : Form
     {
         shownContext = context;
         shownPlaces = places;
+        RefreshScaffoldEntry();
         // The items are grouped by request: a line naming the request, then what it sent,
         // then another line and what it returned. The system prompt and tools go in with
         // every request, but are shown once, as the first input to the first request.
@@ -2209,7 +2314,9 @@ class MainForm : Form
     // the scaffold sends both with every request, so they are listed together. The texts are
     // shown in Selected entry: a click on a part shows that part, and a click elsewhere in
     // the block shows the whole prompt, joined exactly as each request sends it, then the
-    // tool definitions. Its label starts with place, as an input to that request.
+    // tool definitions. Its label starts with place, as an input to that request. It lists
+    // only the parts the System Context menu includes; with none, the block is still shown,
+    // saying 0 parts, but has nothing to open.
     string InstructionsDetails(Agent.ItemPlace place)
     {
         var parts = new StringBuilder();
@@ -2218,14 +2325,22 @@ class MainForm : Form
             parts.Append(PartRow($"part{i}", $"Part {i + 1} · {part.Name} · from " +
                                  $"{part.Source} · {part.Text.Length:N0} chars"));
         }
-        if(!agent.InstructionParts.Any(part => part.Name == "Project Context")) {
+        if(agent.IsPartIncluded(Agent.ProjectContext) &&
+           !agent.InstructionParts.Any(part => part.Name == Agent.ProjectContext)) {
             parts.Append("<div class=\"note\">No Project Context part: the working directory " +
                          "has no AGENTS.md.</div>");
         }
-        int count = agent.InstructionParts.Count + 1;
-        parts.Append(PartRow("tools", $"Part {count} · Tool definitions · sent as tools, " +
-                             "beside the instructions · " +
-                             $"{agent.ToolDefinitions.Length:N0} chars"));
+        int count = agent.InstructionParts.Count;
+        if(agent.SendsTools) {
+            count++;
+            parts.Append(PartRow("tools", $"Part {count} · Tool definitions · sent as tools, " +
+                                 "beside the instructions · " +
+                                 $"{agent.ToolDefinitions.Length:N0} chars"));
+        }
+        if(count == 0) {
+            return "<div class=\"item scaffold\"><div class=\"label\">" +
+                   PlaceLabel(place, false) + "Scaffold · system prompt · 0 parts</div></div>";
+        }
         return "<details class=\"item scaffold\" data-index=\"instructions\">" +
                "<summary class=\"label\">" + PlaceLabel(place, false) +
                $"Scaffold · system prompt · {count} parts</summary>" +

@@ -107,6 +107,26 @@ public class Agent
     // system prompt was put together.
     public IReadOnlyList<PromptPart> InstructionParts { get; private set; }
 
+    // The five parts of what the scaffold sends with every request besides the conversation:
+    // the four step 1 can put in the system prompt, then the tool definitions of step 2. Each
+    // can be left out, to see what the model does without it. A part left out of a request
+    // is simply not there: the model cannot tell it was ever meant to be.
+    public const string FixedGuidance = "Fixed guidance";
+    public const string EnvironmentPart = "Environment";
+    public const string ProjectContext = "Project Context";
+    public const string ProjectMemory = "Project Memory";
+    public const string ToolDefinitionsPart = "Tool definitions";
+    public static readonly IReadOnlyList<string> PartNames = new[] {
+        FixedGuidance, EnvironmentPart, ProjectContext, ProjectMemory, ToolDefinitionsPart,
+    };
+    readonly HashSet<string> omittedParts = new HashSet<string>();
+
+    public bool IsPartIncluded(string name) => !omittedParts.Contains(name);
+
+    // True unless the tool definitions are left out, in which case requests offer no tools
+    // and the model can only answer from what it already has.
+    public bool SendsTools => IsPartIncluded(ToolDefinitionsPart);
+
     // Called with a copy of the whole context each time it changes: after steps 3 and 7, and
     // on Clear, along with where each item belongs (see places). The window uses it to show
     // the context as it grows. Like log, it runs on the thread that runs the loop; the copies
@@ -128,6 +148,33 @@ public class Agent
 
     // True once a prompt has been added, until Clear.
     public bool HasConversation => context.Count > 0;
+
+    // Puts one of PartNames in every request, or leaves it out. Only between conversations,
+    // like SetModel: the prompt cache, and a fair experiment, need what is sent to stay the
+    // same for a whole conversation. Builds the system prompt again.
+    public void IncludePart(string name, bool included)
+    {
+        if(!PartNames.Contains(name)) {
+            throw new ArgumentException($"There is no part called {name}.");
+        }
+        if(IsPartIncluded(name) == included) {
+            return;
+        }
+        if(HasConversation) {
+            throw new InvalidOperationException(
+                "Changing the system context starts a new conversation. Clear this one first.");
+        }
+        if(included) {
+            omittedParts.Remove(name);
+        } else {
+            omittedParts.Add(name);
+        }
+        if(name == ToolDefinitionsPart) {
+            log(included ? "2. Tool definitions included: requests offer the tools again"
+                         : "2. Tool definitions omitted: requests offer no tools", null);
+        }
+        BuildSystemPrompt();
+    }
 
     // Reads the codex CLI's saved login, then does steps 1 and 2. Everything the agent does is
     // reported to log as a one-line summary and the full detail (or null). Throws if there is
@@ -154,15 +201,17 @@ public class Agent
     // 1. Construct the system prompt from up to four parts, joined by blank lines: fixed
     //    guidance, facts about this machine, project guidance from ./AGENTS.md if there is
     //    one, then the project memory index (Memories.cs). Each part is logged, then the whole.
+    //    A part left out with IncludePart is logged as omitted instead.
     //    Done only between conversations: by the constructor, by SetModel because Environment
     //    names the model, and by Clear so that a new conversation reads the index afresh.
     void BuildSystemPrompt()
     {
         var parts = new List<PromptPart>();
-        parts.Add(new PromptPart("Fixed guidance", "the SystemPrompt constant in Agent.cs",
+        parts.Add(new PromptPart(FixedGuidance, "the SystemPrompt constant in Agent.cs",
                                  SystemPrompt));
-        parts.Add(new PromptPart("Environment", "this machine, read when the prompt is built",
+        parts.Add(new PromptPart(EnvironmentPart, "this machine, read when the prompt is built",
             "# Environment\n\n" +
+            "- Harness: minihax by Dave Penny\n" +
             $"- Working directory: {Environment.CurrentDirectory}\n" +
             $"- Operating system: {RuntimeInformation.OSDescription}\n" +
             $"- Model: {Settings.Model}"));
@@ -171,21 +220,29 @@ public class Agent
         const string agentsMd = "./AGENTS.md";
         if(File.Exists(agentsMd)) {
             // Coding models tend to open AGENTS.md first, so say it is already here in full.
-            parts.Add(new PromptPart("Project Context", agentsMd,
+            parts.Add(new PromptPart(ProjectContext, agentsMd,
                 "# Project Context\n\n" +
                 $"The full text of {agentsMd} is included below, so there is no need to read " +
                 "it. Its guidance overrides the assistant defaults above.\n\n" +
                 $"## {agentsMd}\n\n" +
                 File.ReadAllText(agentsMd)));
         }
+        // Built even when it is left out, because it also tells the memory tools which
+        // conversation they save in.
         parts.Add(Memories.PromptPart(conversationId));
         foreach(PromptPart part in parts) {
-            log($"1. System prompt part: {part.Name}, from {part.Source} " +
-                $"({part.Text.Length:N0} chars)", part.Text);
+            if(IsPartIncluded(part.Name)) {
+                log($"1. System prompt part: {part.Name}, from {part.Source} " +
+                    $"({part.Text.Length:N0} chars)", part.Text);
+            }
         }
-        if(!File.Exists(agentsMd)) {
+        foreach(string name in PartNames.Take(4).Where(name => !IsPartIncluded(name))) {
+            log($"1. System prompt part omitted: {name}, as the system context asks", null);
+        }
+        if(!File.Exists(agentsMd) && IsPartIncluded(ProjectContext)) {
             log($"1. No Project Context part: there is no {agentsMd}", null);
         }
+        parts.RemoveAll(part => !IsPartIncluded(part.Name));
         InstructionParts = parts;
         systemPrompt = string.Join("\n\n", parts.Select(part => part.Text));
         log($"1. System prompt built from {parts.Count} parts, joined by blank lines " +
@@ -289,12 +346,15 @@ public class Agent
                 ["model"] = Settings.Model,
                 ["instructions"] = systemPrompt,
                 ["input"] = context.DeepClone(),
-                ["tools"] = tools.DeepClone(),
-                ["tool_choice"] = "auto",
-                ["store"] = false,
-                ["stream"] = true,
-                ["prompt_cache_key"] = conversationId,
             };
+            // With the tool definitions left out, the request offers no tools at all.
+            if(SendsTools) {
+                request["tools"] = tools.DeepClone();
+                request["tool_choice"] = "auto";
+            }
+            request["store"] = false;
+            request["stream"] = true;
+            request["prompt_cache_key"] = conversationId;
             // How hard the model thinks, and whether it writes a readable summary of that
             // thinking (ModelSettings.cs). With both left at the model's defaults, there is no
             // "reasoning" object at all.
