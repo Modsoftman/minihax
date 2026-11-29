@@ -52,11 +52,14 @@ public class UsageTests
 
         string described = RequestStats.Describe(requests);
 
-        Assert.StartsWith("2 requests · API: input 2,500 (cached 200 from 1 of 2 requests) · " +
-                          "output 110 (reasoning 10 from 1 of 2 requests) · total 2,610 | ",
-                          described);
-        Assert.EndsWith("uncached input 800 from 1 of 2 requests · non-reasoning output 40 " +
-                        "from 1 of 2 requests · 3.0 s · 2 tool calls", described);
+        // The figures, not the wording around them.
+        foreach(string figure in new[] {
+                    "input 2,500 (cached 200 from 1 of 2 requests)",
+                    "reasoning 10 from 1 of 2 requests", "total 2,610",
+                    "uncached input 800 from 1 of 2 requests",
+                    "non-reasoning output 40 from 1 of 2 requests", "3.0 s", "2 tool calls" }) {
+            Assert.Contains(figure, described);
+        }
         Assert.Equal("n/a", RequestStats.TotalTokens(new[] {
             new RequestStats(new Usage(null, null, null, null, null), 1, 0) }));
     }
@@ -82,13 +85,18 @@ public class UsageTests
         string[] usage = t.Log.Where(entry => entry.Summary == "5. Usage: this request")
                               .Select(entry => entry.Detail).ToArray();
         Assert.Equal(2, usage.Length);
-        Assert.StartsWith("API input: 1,000 (cached 0)\nAPI output: 50 (reasoning 30)\n" +
-                          "API total: 1,050\nminihax uncached input: 1,000\n" +
-                          "minihax non-reasoning output: 20\n", usage[0]);
-        Assert.Contains("Tool calls: 1\n\nAs the API sent it:", usage[0]);
-        Assert.StartsWith("Requests: 2\nAPI input: 2,200 (cached 1,000)\n" +
-                          "API output: 70 (reasoning 30)\nAPI total: 2,270\n",
-                          t.Log.Single(entry => entry.Summary == "9. Usage: this turn").Detail);
+        foreach(string figure in new[] {
+                    "API input: 1,000 (cached 0)", "API output: 50 (reasoning 30)",
+                    "API total: 1,050", "uncached input: 1,000", "non-reasoning output: 20",
+                    "Tool calls: 1", "As the API sent it:" }) {
+            Assert.Contains(figure, usage[0]);
+        }
+        string turn = t.Log.Single(entry => entry.Summary == "9. Usage: this turn").Detail;
+        foreach(string figure in new[] {
+                    "Requests: 2", "API input: 2,200 (cached 1,000)",
+                    "API output: 70 (reasoning 30)", "API total: 2,270" }) {
+            Assert.Contains(figure, turn);
+        }
         Assert.Equal("2,270", RequestStats.TotalTokens(agent.Stats.Turn));
 
         agent.Ask("Again");

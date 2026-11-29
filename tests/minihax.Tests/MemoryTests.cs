@@ -2,7 +2,8 @@
 //
 // Tests for project memory (Memories.cs and the three memory tools). The tools are driven
 // through the real loop, as the model would call them, in a temporary project folder; the
-// tests then look at the files on disk and at the system prompt later requests send.
+// tests then look at the files on disk and at the system prompt later requests send. Each
+// starts in an empty project, with no memories, rather than TestSetup's standard one.
 
 using System;
 using System.IO;
@@ -49,7 +50,7 @@ public class MemoryTests
     [Fact]
     public void NoMemories_IsNormal_AndCreatesNothing()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         t.Server.Reply(Sse.Message("Hi."));
 
@@ -67,7 +68,7 @@ public class MemoryTests
     [Fact]
     public void Save_WritesTheFileAndIndexLine_InClaudeCodesFormat()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
         const string content =
@@ -134,7 +135,7 @@ public class MemoryTests
     [Fact]
     public void OriginSessionId_IsTheConversationsId()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
         agent.SetModel("gpt-other");
@@ -156,7 +157,7 @@ public class MemoryTests
     [Fact]
     public void SaveAgain_ReplacesTheMemory_WithoutDuplicatingItsIndexLine()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Directory.CreateDirectory(Folder(t));
         // An index edited by hand, with a byte order mark and Windows line endings.
@@ -181,7 +182,7 @@ public class MemoryTests
     [Fact]
     public void Recall_ReturnsTheWholeFile_OrListsTheMemories()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
         Save(t, agent, "alpha", "Alpha", "Alpha fact.");
@@ -199,7 +200,7 @@ public class MemoryTests
     [Fact]
     public void Delete_RemovesTheFileAndItsIndexLine()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
         Save(t, agent, "keep", "Keep");
@@ -224,7 +225,7 @@ public class MemoryTests
     [Fact]
     public void Delete_HandlesAFileOrALineThatIsMissing()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Directory.CreateDirectory(Folder(t));
         File.WriteAllText(IndexPath(t), "- [Stale](stale.md) — Its file is gone\n");
@@ -249,7 +250,7 @@ public class MemoryTests
     [Fact]
     public void TheIndex_IsLoadedWhenAConversationStarts_AndOnlyTheIndex()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
         string before = agent.Instructions;
@@ -279,7 +280,7 @@ public class MemoryTests
     [Fact]
     public void TheIndex_WhenEmpty_OrTooLong()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Directory.CreateDirectory(Folder(t));
         File.WriteAllText(IndexPath(t), " \r\n\n");
@@ -307,7 +308,7 @@ public class MemoryTests
     public void Save_RefusesBadArguments(string name, string description, string type,
                                          string content, string expected)
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
 
         string result = Save(t, t.CreateAgent(), name, description, content, type);
@@ -321,7 +322,7 @@ public class MemoryTests
     [Fact]
     public void Save_RefusesWhatIsTooLong()
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
 
@@ -341,7 +342,7 @@ public class MemoryTests
     [InlineData("delete_memory", "MEMORY")]
     public void RecallAndDelete_RefuseBadNames(string tool, string name)
     {
-        using var t = new TestSetup();
+        using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
         Save(t, agent, "real", "Real");

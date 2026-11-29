@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
 // What every test needs: a temporary folder with a fake codex login in it, a fake server, and
-// an agent wired to both, whose log entries are kept for the test to inspect.
+// an agent wired to both, whose log entries are kept for the test to inspect. The folder is
+// the working directory, and holds a known project: the same AGENTS.md, one memory and the
+// default preferences every time, so no test depends on what the machine running it has.
 
 using System;
 using System.Collections.Generic;
@@ -20,7 +22,7 @@ sealed class TestSetup : IDisposable
 
     readonly string originalDirectory = Environment.CurrentDirectory;
 
-    // A new, empty folder for this test's files. Deleted on Dispose.
+    // A new folder for this test's files, and the working directory. Deleted on Dispose.
     public string Folder { get; } =
         Directory.CreateDirectory(
             Path.Combine(Path.GetTempPath(), "minihax-tests", Guid.NewGuid().ToString("N")))
@@ -34,14 +36,39 @@ sealed class TestSetup : IDisposable
     // Where the fake codex login is written.
     public string AuthPath => Path.Combine(Folder, "auth.json");
 
-    public TestSetup()
+    // What the known project holds. With all of it, the system prompt has all five parts.
+    public const string ProjectInstructions = "Answer as briefly as you can.";
+    public const string MemoryName = "test-memory";
+
+    // standardProject false leaves the folder empty but for the login, for a test about a
+    // project with no AGENTS.md or memories.
+    public TestSetup(bool standardProject = true)
     {
+        Environment.CurrentDirectory = Folder;
+        if(standardProject) {
+            WriteStandardProject();
+        }
         File.WriteAllText(AuthPath, new JsonObject {
             ["tokens"] = new JsonObject {
                 ["access_token"] = AccessToken,
                 ["account_id"] = AccountId,
             },
         }.ToJsonString());
+    }
+
+    // AGENTS.md, one memory with its index line, and preferences at every default (an empty
+    // object, so each setting keeps the default the window gives it).
+    void WriteStandardProject()
+    {
+        WriteFile("AGENTS.md", ProjectInstructions + "\n");
+        string memories = Directory.CreateDirectory(
+            Path.Combine(Folder, ".minihax", "memories")).FullName;
+        File.WriteAllText(Path.Combine(memories, MemoryName + ".md"),
+            "---\nname: " + MemoryName + "\ndescription: A memory every test starts with\n" +
+            "metadata:\n  type: project\n---\n\nThe tests start with this memory.\n");
+        File.WriteAllText(Path.Combine(memories, "MEMORY.md"),
+            $"- [Test memory]({MemoryName}.md) — a memory every test starts with\n");
+        File.WriteAllText(Path.Combine(Folder, ".minihax", "prefs.json"), "{}\n");
     }
 
     // An agent that talks to Server and records its log in Log.

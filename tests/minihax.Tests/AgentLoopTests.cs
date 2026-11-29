@@ -314,9 +314,11 @@ public class AgentLoopTests
         Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context", "Project Memory" },
                      agent.InstructionParts.Select(part => part.Name));
         // Named relative to the working directory, which Environment gives in full.
-        Assert.Equal("./AGENTS.md", agent.InstructionParts[2].Source);
-        Assert.Contains("## ./AGENTS.md\n\n", agent.InstructionParts[2].Text);
-        Assert.EndsWith("Always answer in French.", agent.InstructionParts[2].Text);
+        Agent.PromptPart project =
+            agent.InstructionParts.Single(part => part.Name == "Project Context");
+        Assert.Equal("./AGENTS.md", project.Source);
+        Assert.Contains("## ./AGENTS.md\n\n", project.Text);
+        Assert.EndsWith("Always answer in French.", project.Text);
         Assert.Equal(string.Join("\n\n", agent.InstructionParts.Select(part => part.Text)),
                      agent.Instructions);
         Assert.Equal(agent.Instructions, (string)t.Server.Requests[0].Body["instructions"]);

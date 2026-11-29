@@ -498,14 +498,15 @@ class MainForm : Form
         sideSplit.Drop = DropSideSplit;
         Load += OnLoad;
 
+        systemDpi = DeviceDpi; // before the handle exists, the main display's
         prefs = Prefs.Load(out prefsError);
         systemPromptOpen = prefs.View.SystemPromptOpen;
         ApplyViewPrefs();
     }
 
-    // Shows the parts of the window, sets the log's zoom and sizes the window as the
-    // preferences say. The pages' zoom waits for WebView2 and the model's settings for the
-    // agent (see OnLoad), and the columns are placed in OnLoad, once the window has its size.
+    // Shows the parts of the window, sets the log's zoom and puts the window on its display as
+    // the preferences say. The window is sized in OnLoad (SizeWindow), the pages' zoom waits for
+    // WebView2 and the model's settings for the agent.
     void ApplyViewPrefs()
     {
         ViewPrefs view = prefs.View;
@@ -523,17 +524,51 @@ class MainForm : Form
             logDetail.Font = new Font(BaseLogFont.FontFamily,
                 Math.Clamp(view.SelectedEntryFontSize, MinLogFontSize, MaxLogFontSize));
         }
+        columnsWereShown = ColumnsShown();
+
+        // It opens on the display it was on when it closed, if that display is still there, or
+        // else on the one with the mouse. Only its top left corner is placed here, so that its
+        // handle is created on that display and DeviceDpi is that display's. Until then
+        // DeviceDpi is the main display's, so the sizes, which depend on it, wait for OnLoad.
+        Screen saved = Screen.AllScreens.FirstOrDefault(s => s.DeviceName == view.Screen);
+        startScreen = saved ?? Screen.FromPoint(Cursor.Position);
+        Rectangle area = startScreen.WorkingArea;
+        StartPosition = FormStartPosition.Manual;
+        Location = saved == null ? area.Location : new Point(
+            area.Left + Math.Clamp(view.WindowLeft, 0, Math.Max(0, area.Width - Width)),
+            area.Top + Math.Clamp(view.WindowTop, 0, Math.Max(0, area.Height - Height)));
+    }
+
+    // The display ApplyViewPrefs put the window on.
+    Screen startScreen;
+
+    // WinForms turns a font's points into pixels at the main display's scale, so on a display
+    // of another scale it changes the log's fonts' point sizes to keep them the same size on
+    // the screen. The log's sizes are kept in the main display's points, so they mean the same
+    // on every display: a font's Size divided by FontScale.
+    int systemDpi;
+    float FontScale => (float)DeviceDpi / systemDpi;
+    float LogFontPoints(Control control) => (float)Math.Round(control.Font.Size / FontScale, 1);
+    void SetLogFontPoints(Control control, float points) =>
+        control.Font = new Font(BaseLogFont.FontFamily, points * FontScale);
+
+    // Sizes the window as the preferences say, for the display it is now on, and moves it in
+    // as far as need be to be all on that display. With no saved place, it is centred there.
+    // Run by OnLoad, before the window first appears; OnLoad maximizes it, if it was, once the
+    // columns are placed.
+    void SizeWindow()
+    {
+        ViewPrefs view = prefs.View;
         int[] saved = { view.ConversationWidth, view.LogWidth, view.ContextWidth, view.UsageWidth };
         for(int i = 0; i < saved.Length; i++) {
             columnWidths[i] = Math.Max(0, saved[i]) * DeviceDpi / 96;
         }
         bool[] shown = ColumnsShown();
-        columnsWereShown = shown;
 
         // With saved widths, the window is as wide as the columns shown. Without, it is wide
         // enough for every column at its preferred width, and at least 1600 pixels at 100%
         // scale. Either way it is no wider than the screen, and no taller than nine tenths.
-        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Rectangle screen = startScreen.WorkingArea;
         int[] width = StartColumnWidths();
         int columns = Enumerable.Range(0, 4).Where(i => shown[i]).Sum(i => width[i])
                       + (shown.Count(s => s) - 1) * sideSplit.SplitterWidth;
@@ -542,9 +577,11 @@ class MainForm : Form
             : StartWidth(columns, screen);
         int height = view.WindowHeight > 0 ? view.WindowHeight : 950;
         Size = new Size(windowWidth, Math.Min(screen.Height * 9 / 10, height * DeviceDpi / 96));
-        if(view.Maximized) {
-            WindowState = FormWindowState.Maximized;
-        }
+        Location = view.Screen == startScreen.DeviceName
+            ? new Point(Math.Clamp(Left, screen.Left, Math.Max(screen.Left, screen.Right - Width)),
+                        Math.Clamp(Top, screen.Top, Math.Max(screen.Top, screen.Bottom - Height)))
+            : new Point(screen.Left + (screen.Width - Width) / 2,
+                        screen.Top + (screen.Height - Height) / 2);
     }
 
     // The width each column starts at: the saved one, or else its preferred width.
@@ -575,18 +612,34 @@ class MainForm : Form
         view.ContextZoom = contextView.ZoomFactor;
         view.UsageZoom = usageView.ZoomFactor;
         view.TimelineZoom = timelineView.ZoomFactor;
-        view.InternalLogFontSize = logList.Font.Size;
-        view.SelectedEntryFontSize = logDetail.Font.Size;
-        view.ConversationWidth = columnWidths[0] * 96 / DeviceDpi;
-        view.LogWidth = columnWidths[1] * 96 / DeviceDpi;
-        view.ContextWidth = columnWidths[2] * 96 / DeviceDpi;
-        view.UsageWidth = columnWidths[3] * 96 / DeviceDpi;
-        if(logMenuItem.Checked && EntryShown) {
-            view.LogHeight = logSplit.SplitterDistance * 96 / DeviceDpi;
-        }
-        view.Maximized = WindowState == FormWindowState.Maximized;
+        view.InternalLogFontSize = LogFontPoints(logList);
+        view.SelectedEntryFontSize = LogFontPoints(logDetail);
+        // Maximizing scales the columns and the log's height in proportion, so a maximized
+        // window saves them scaled back to the size it restores to. It then opens at that size,
+        // is maximized again, and restores to it.
+        bool maximized = WindowState == FormWindowState.Maximized;
         Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        bool[] shown = ColumnsShown();
+        int gaps = (shown.Count(c => c) - 1) * sideSplit.SplitterWidth;
+        double across = maximized
+            ? (double)(bounds.Width - Chrome - gaps) / (Width - Chrome - gaps) : 1;
+        double down = maximized ? (double)bounds.Height / Height : 1;
+        int[] widths = Enumerable.Range(0, 4)
+            .Select(i => (int)(columnWidths[i] * (shown[i] ? across : 1)) * 96 / DeviceDpi)
+            .ToArray();
+        view.ConversationWidth = widths[0];
+        view.LogWidth = widths[1];
+        view.ContextWidth = widths[2];
+        view.UsageWidth = widths[3];
+        if(logMenuItem.Checked && EntryShown) {
+            view.LogHeight = (int)(logSplit.SplitterDistance * down) * 96 / DeviceDpi;
+        }
+        view.Maximized = maximized;
         view.WindowHeight = bounds.Height * 96 / DeviceDpi;
+        Screen screen = Screen.FromRectangle(bounds);
+        view.Screen = screen.DeviceName;
+        view.WindowLeft = bounds.Left - screen.WorkingArea.Left;
+        view.WindowTop = bounds.Top - screen.WorkingArea.Top;
         if(agent != null) {
             // A setting at minihax's default is saved as null, so that it follows the default
             // if a later minihax changes it.
@@ -883,9 +936,9 @@ class MainForm : Form
         foreach(WebView2 view in new[] { transcript, usageView, contextView, timelineView }) {
             view.ZoomFactor = 1;
         }
-        logDetail.Font = new Font(BaseLogFont.FontFamily, LogFontSize);
-        if(logList.Font.Size != LogFontSize) {
-            logList.Font = new Font(BaseLogFont.FontFamily, LogFontSize);
+        SetLogFontPoints(logDetail, LogFontSize);
+        if(LogFontPoints(logList) != LogFontSize) {
+            SetLogFontPoints(logList, LogFontSize);
             logWrapWidth = 0; // RewrapLog only wraps again when it sees a change
             RewrapLog();
         }
@@ -1002,6 +1055,7 @@ class MainForm : Form
     // creates the agent. If the agent cannot be created, shows why and disables Send.
     async void OnLoad(object sender, EventArgs e)
     {
+        SizeWindow();
         // The log, context and usage columns start at their preferred widths, and the
         // conversation has the rest.
         SetColumnMinimums();
@@ -1009,6 +1063,11 @@ class MainForm : Form
         logSplit.SplitterDistance = prefs.View.LogHeight > 0
             ? Math.Min(prefs.View.LogHeight * DeviceDpi / 96, logSplit.Height * 9 / 10)
             : logSplit.Height / 2;
+        // The columns and the log's height were saved at the size the window restores to, so
+        // they are placed at that size, and maximizing then scales them all in proportion.
+        if(prefs.View.Maximized) {
+            WindowState = FormWindowState.Maximized;
+        }
         columnsPlaced = true;
         // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
         // of padding above and below, 33 CSS pixels. It is set here, before the window first
@@ -1549,12 +1608,12 @@ class MainForm : Form
             handled.Handled = true; // zoom, don't also scroll
         }
         var control = (Control)sender;
-        float size = Math.Clamp(control.Font.Size + Math.Sign(e.Delta),
-                                MinLogFontSize, MaxLogFontSize);
-        if(size == control.Font.Size) {
+        float points = LogFontPoints(control);
+        float size = Math.Clamp(points + Math.Sign(e.Delta), MinLogFontSize, MaxLogFontSize);
+        if(size == points) {
             return;
         }
-        control.Font = new Font(control.Font.FontFamily, size);
+        SetLogFontPoints(control, size);
         if(control == logList) {
             logWrapWidth = 0; // RewrapLog only wraps again when it sees a change
             RewrapLog();

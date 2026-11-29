@@ -2,8 +2,8 @@
 //
 // The window's preferences, kept per project in ./.minihax/prefs.json, beside the project
 // memory: which parts of the window are shown, each panel's zoom, the column widths, the
-// window's height, the model with its reasoning settings, and which parts of the system
-// context are left out. The window reads the file when
+// window's height and position, the model with its reasoning settings, and which parts of the
+// system context are left out. The window reads the file when
 // it opens and writes it when it closes. Preferences are a convenience, so a file that cannot
 // be read gives the defaults, and one that cannot be written is left as it was.
 
@@ -93,6 +93,12 @@ class ViewPrefs
     // The window's height when it is not maximized. Its width is the columns'.
     public int WindowHeight { get; set; }
     public bool Maximized { get; set; }
+    // The display the window was on, by its device name (such as \\.\DISPLAY2), and where
+    // its top left corner was when not maximized: in that display's own pixels, from the top
+    // left of its working area. Null opens the window centred on the display with the mouse.
+    public string Screen { get; set; }
+    public int WindowLeft { get; set; }
+    public int WindowTop { get; set; }
 }
 
 // The model and its reasoning settings, as the Model menu and the /model, /effort and /summary
