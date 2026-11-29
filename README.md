@@ -161,13 +161,13 @@ The loop is the method `Ask` in `src/minihax.Agent/Agent.cs`. It runs once for e
    - **F10** runs the current line and stops at the next one (step over).
    - **F11** goes into the method the line calls (step into), and **Shift+F11** comes back out.
    - **F5** runs on to the next breakpoint.
-5. Watch the **Variables** panel on the left as you go. Point the mouse at a variable to see its value, and click the arrows to open JSON objects. Worth looking at:
-   - `request` and `requestBody`: what is about to be sent (step 4);
-   - `responseBody` and `response`: what came back (step 5);
-   - `name`, `arguments` and `result`: a tool call and what the tool returned (step 6);
+5. Each step is a method of its own, such as `BuildRequest`, `Submit` and `RunToolCall`, so press **F11** on its line to see inside. Watch the **Variables** panel on the left as you go. Point the mouse at a variable to see its value, and click the arrows to open JSON objects. Worth looking at:
+   - `request` (in `BuildRequest`) and `requestBody`: what is about to be sent (step 4);
+   - `responseBody` (in `Submit`) and `response`: what came back (step 5);
+   - `name`, `arguments` and `result` (in `RunToolCall`): a tool call and what the tool returned (step 6);
    - `context`: the whole conversation so far.
 
-To skip straight to the interesting parts, these places in `Ask` make good breakpoints too:
+To skip straight to the interesting parts, these places in `Ask` and the methods it calls make good breakpoints too:
 
 - `string responseBody = codex.Post(...)`: just before each request goes out (step 4).
 - `string result = toolbox.Execute(name, arguments);`: each tool call (step 6).

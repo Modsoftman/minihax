@@ -61,8 +61,8 @@ public class McpTests
         Assert.Equal("mcp__fake__echo", (string)echo["name"]);
         Assert.True(JsonNode.DeepEquals(FakeMcpServer.EchoSchema, echo["parameters"]));
         // The server's instructions are a part of the system prompt.
-        Agent.PromptPart part =
-            Assert.Single(agent.InstructionParts, p => p.Name == Agent.McpToolsPart);
+        PromptPart part =
+            Assert.Single(agent.InstructionParts, p => p.Name == SystemContext.McpToolsPart);
         Assert.Contains(FakeMcpServer.Instructions, part.Text);
         Assert.Contains(FakeMcpServer.Instructions, agent.Instructions);
         // The result went back to the model, linked to its call.
@@ -91,7 +91,7 @@ public class McpTests
             .Select(tool => (string)tool["name"]).ToArray();
 
         // Only the MCP servers' tools.
-        agent.IncludePart(Agent.ToolDefinitionsPart, false);
+        agent.IncludePart(SystemContext.ToolDefinitionsPart, false);
         agent.Ask("Hi");
         Assert.Equal(new[] { "mcp__fake__echo" }, Offered(0));
         Assert.Contains(FakeMcpServer.Instructions, agent.Instructions);
@@ -100,13 +100,13 @@ public class McpTests
 
         // Only minihax's own: no MCP instructions and no MCP tool.
         agent.Clear();
-        agent.IncludePart(Agent.ToolDefinitionsPart, true);
-        agent.IncludePart(Agent.McpToolsPart, false);
+        agent.IncludePart(SystemContext.ToolDefinitionsPart, true);
+        agent.IncludePart(SystemContext.McpToolsPart, false);
         agent.Ask("Hi");
         Assert.DoesNotContain("mcp__fake__echo", Offered(1));
         Assert.Contains("read", Offered(1));
         Assert.DoesNotContain(FakeMcpServer.Instructions, agent.Instructions);
-        Assert.DoesNotContain(agent.InstructionParts, p => p.Name == Agent.McpToolsPart);
+        Assert.DoesNotContain(agent.InstructionParts, p => p.Name == SystemContext.McpToolsPart);
         Assert.Contains("MCP Tools is left out", Commands.Run(agent, "/mcp").Reply);
         Assert.Contains(t.Log, entry => entry.Summary ==
             "2. MCP Tools omitted: requests leave out the MCP servers' tools");

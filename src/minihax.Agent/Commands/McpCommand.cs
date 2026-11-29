@@ -32,8 +32,8 @@ public class McpCommand : Command
                 text.Append($"  {tool.Name}: {firstLine}\n");
             }
         }
-        if(!agent.IsPartIncluded(Agent.McpToolsPart)) {
-            text.Append($"\n{Agent.McpToolsPart} is left out of the system context, so the " +
+        if(!agent.SystemContext.IsIncluded(SystemContext.McpToolsPart)) {
+            text.Append($"\n{SystemContext.McpToolsPart} is left out of the system context, so the " +
                         "model is offered none of these tools.\n");
         }
         return new CommandResult(text.ToString().TrimEnd());

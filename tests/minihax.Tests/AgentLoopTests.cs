@@ -314,7 +314,7 @@ public class AgentLoopTests
         Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context", "Project Memory" },
                      agent.InstructionParts.Select(part => part.Name));
         // Named relative to the working directory, which Environment gives in full.
-        Agent.PromptPart project =
+        PromptPart project =
             agent.InstructionParts.Single(part => part.Name == "Project Context");
         Assert.Equal("./AGENTS.md", project.Source);
         Assert.Contains("## ./AGENTS.md\n\n", project.Text);
@@ -322,7 +322,7 @@ public class AgentLoopTests
         Assert.Equal(string.Join("\n\n", agent.InstructionParts.Select(part => part.Text)),
                      agent.Instructions);
         Assert.Equal(agent.Instructions, (string)t.Server.Requests[0].Body["instructions"]);
-        foreach(Agent.PromptPart part in agent.InstructionParts) {
+        foreach(PromptPart part in agent.InstructionParts) {
             Assert.Contains(t.Log, entry =>
                 entry.Summary.StartsWith($"1. System prompt part: {part.Name}, from {part.Source}")
                 && entry.Detail == part.Text);
@@ -339,11 +339,11 @@ public class AgentLoopTests
         t.Server.Reply(Sse.Message("One.")).Reply(Sse.Message("Two."));
         Agent agent = t.CreateAgent();
 
-        agent.IncludePart(Agent.EnvironmentPart, false);
-        agent.IncludePart(Agent.ToolDefinitionsPart, false);
+        agent.IncludePart(SystemContext.EnvironmentPart, false);
+        agent.IncludePart(SystemContext.ToolDefinitionsPart, false);
         agent.Ask("Hi");
 
-        Assert.DoesNotContain(agent.InstructionParts, part => part.Name == Agent.EnvironmentPart);
+        Assert.DoesNotContain(agent.InstructionParts, part => part.Name == SystemContext.EnvironmentPart);
         Assert.DoesNotContain("# Environment", agent.Instructions);
         JsonObject body = t.Server.Requests[0].Body.AsObject();
         Assert.False(body.ContainsKey("tools"));
@@ -351,10 +351,10 @@ public class AgentLoopTests
         Assert.Contains(t.Log, entry =>
             entry.Summary.StartsWith("1. System prompt part omitted: Environment"));
         Assert.Throws<InvalidOperationException>(
-            () => agent.IncludePart(Agent.FixedGuidance, false));
+            () => agent.IncludePart(SystemContext.FixedGuidance, false));
 
         agent.Clear();
-        foreach(string name in Agent.PartNames) {
+        foreach(string name in SystemContext.PartNames) {
             agent.IncludePart(name, false);
         }
         agent.Ask("Hi again");
@@ -374,35 +374,35 @@ public class AgentLoopTests
         t.Server.Reply(Sse.Message("One."));
         Agent agent = t.CreateAgent();
 
-        Assert.False(agent.IsPartIncluded(Agent.ModelGuidance));
-        Assert.False(agent.IsPartAvailable(Agent.ModelGuidance)); // no catalog yet
+        Assert.False(agent.SystemContext.IsIncluded(SystemContext.ModelGuidance));
+        Assert.False(agent.SystemContext.IsAvailable(SystemContext.ModelGuidance)); // no catalog yet
         Assert.Throws<InvalidOperationException>(
-            () => agent.IncludePart(Agent.ModelGuidance, true));
+            () => agent.IncludePart(SystemContext.ModelGuidance, true));
 
         agent.DiscoverModels();
-        Assert.True(agent.IsPartAvailable(Agent.ModelGuidance));
-        agent.IncludePart(Agent.ModelGuidance, true);
-        Assert.False(agent.IsPartIncluded(Agent.FixedGuidance));
+        Assert.True(agent.SystemContext.IsAvailable(SystemContext.ModelGuidance));
+        agent.IncludePart(SystemContext.ModelGuidance, true);
+        Assert.False(agent.SystemContext.IsIncluded(SystemContext.FixedGuidance));
         agent.Ask("Hi");
 
-        Assert.Equal(Agent.ModelGuidance, agent.InstructionParts[0].Name);
-        Assert.DoesNotContain(agent.InstructionParts, part => part.Name == Agent.FixedGuidance);
+        Assert.Equal(SystemContext.ModelGuidance, agent.InstructionParts[0].Name);
+        Assert.DoesNotContain(agent.InstructionParts, part => part.Name == SystemContext.FixedGuidance);
         Assert.StartsWith(Sse.ModelGuidanceFor("gpt-6-luna") + "\n\n",
                           (string)t.Server.Requests[0].Body["instructions"]);
 
         agent.Clear();
-        agent.IncludePart(Agent.FixedGuidance, true);
-        Assert.False(agent.IsPartIncluded(Agent.ModelGuidance));
-        agent.IncludePart(Agent.FixedGuidance, false);
+        agent.IncludePart(SystemContext.FixedGuidance, true);
+        Assert.False(agent.SystemContext.IsIncluded(SystemContext.ModelGuidance));
+        agent.IncludePart(SystemContext.FixedGuidance, false);
         Assert.DoesNotContain(agent.InstructionParts, part =>
-            part.Name == Agent.FixedGuidance || part.Name == Agent.ModelGuidance);
+            part.Name == SystemContext.FixedGuidance || part.Name == SystemContext.ModelGuidance);
 
-        agent.IncludePart(Agent.ModelGuidance, true);
+        agent.IncludePart(SystemContext.ModelGuidance, true);
         agent.SetModel("gpt-hidden");
-        Assert.False(agent.IsPartAvailable(Agent.ModelGuidance));
-        Assert.False(agent.IsPartIncluded(Agent.ModelGuidance));
-        Assert.True(agent.IsPartIncluded(Agent.FixedGuidance));
-        Assert.Equal(Agent.FixedGuidance, agent.InstructionParts[0].Name);
+        Assert.False(agent.SystemContext.IsAvailable(SystemContext.ModelGuidance));
+        Assert.False(agent.SystemContext.IsIncluded(SystemContext.ModelGuidance));
+        Assert.True(agent.SystemContext.IsIncluded(SystemContext.FixedGuidance));
+        Assert.Equal(SystemContext.FixedGuidance, agent.InstructionParts[0].Name);
         Assert.Contains(t.Log, entry =>
             entry.Summary.StartsWith("1. Model guidance unavailable") &&
             entry.Summary.Contains("gpt-hidden"));

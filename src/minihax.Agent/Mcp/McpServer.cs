@@ -23,8 +23,6 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 public class McpServer : IDisposable
@@ -39,11 +37,6 @@ public class McpServer : IDisposable
 
     // A server's instructions go into every request's system prompt, so a long one is cut.
     public const int MaxInstructions = 2048;
-
-    static readonly JsonSerializerOptions Readable = new JsonSerializerOptions {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
 
     readonly Action<string, string> log;
     McpTransport transport; // null until connected, and again if connecting failed
@@ -240,9 +233,9 @@ public class McpServer : IDisposable
             ["method"] = method,
             ["params"] = parameters,
         };
-        log($"MCP {Name}: sent {method} (id {request["id"]})", request.ToJsonString(Readable));
+        log($"MCP {Name}: sent {method} (id {request["id"]})", request.ToJsonString(Json.Readable));
         JsonObject response = transport.Request(request, timeout, OnServerMessage);
-        string json = response.ToJsonString(Readable);
+        string json = response.ToJsonString(Json.Readable);
         log($"MCP {Name}: received the reply to {method} ({json.Length:N0} chars)", json);
         if(response["error"] is JsonObject error) {
             throw new InvalidOperationException(
@@ -254,7 +247,7 @@ public class McpServer : IDisposable
     void Notify(string method)
     {
         var notification = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method };
-        log($"MCP {Name}: sent {method}", notification.ToJsonString(Readable));
+        log($"MCP {Name}: sent {method}", notification.ToJsonString(Json.Readable));
         transport.Send(notification);
     }
 
@@ -266,7 +259,7 @@ public class McpServer : IDisposable
     {
         string method = (string)message["method"];
         log($"MCP {Name}: received {method ?? "a reply nobody is waiting for"}",
-            message.ToJsonString(Readable));
+            message.ToJsonString(Json.Readable));
         if(method == null || message["id"] == null) {
             return;
         }

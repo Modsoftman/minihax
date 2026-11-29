@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -124,9 +125,34 @@ public class ModelSettings
             "request", null);
     }
 
-    // Reads the catalog Agent.DiscoverModels fetched (see Models.cs) and keeps it. Throws if
-    // the text is not a catalog, keeping any earlier one.
-    public void UseCatalog(string body)
+    // Fetches the endpoint's model catalog (see Models.cs) and uses it. Agent.DiscoverModels
+    // calls this. Throws if the catalog cannot be had, keeping any earlier one.
+    public void Discover(CodexClient codex)
+    {
+        string url = codex.ModelsUrl;
+        string body;
+        int status;
+        try {
+            body = codex.GetModels(out status);
+        } catch(Exception ex) when(ex is HttpRequestException ||
+                                   ex is OperationCanceledException) {
+            log($"Models: GET {url} failed: {ex.Message}", ex.ToString());
+            throw new InvalidOperationException($"Could not list the models: {ex.Message}");
+        }
+        // The body as it came: the catalog is large, and indenting it would make it larger.
+        // The entry after this one lists what minihax read from it.
+        log($"Models: GET {url}: HTTP {status}, {body.Length:N0} chars", body);
+        if(status != 200) {
+            throw new InvalidOperationException(status == 401
+                ? CodexClient.LoginExpired
+                : $"Could not list the models (HTTP {status}). The log has the reply.");
+        }
+        UseCatalog(body);
+    }
+
+    // Reads a fetched catalog and keeps it. Throws if the text is not a catalog, keeping any
+    // earlier one.
+    void UseCatalog(string body)
     {
         List<ModelInfo> models;
         try {

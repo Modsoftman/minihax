@@ -20,8 +20,8 @@ public class PublicIpTests
 
         Agent agent = t.CreateAgent();
 
-        Agent.PromptPart part =
-            Assert.Single(agent.InstructionParts, p => p.Name == Agent.EnvironmentPart);
+        PromptPart part =
+            Assert.Single(agent.InstructionParts, p => p.Name == SystemContext.EnvironmentPart);
         Assert.Contains($"- Public IP address: {FakeCodexServer.PublicIpAddress}\n", part.Text);
         Assert.Contains(t.Log, entry => entry.Summary ==
             $"Public IP address: {FakeCodexServer.PublicIpAddress}, from {PublicIp.Url}");

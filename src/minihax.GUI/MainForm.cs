@@ -29,8 +29,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -56,12 +54,6 @@ class MainForm : Form
     };
     static readonly Dictionary<string, string> SummaryNames = new Dictionary<string, string> {
         ["auto"] = "Automatic", ["concise"] = "Concise", ["detailed"] = "Detailed",
-    };
-
-    // Indented JSON, for showing a context item in the Selected entry box.
-    static readonly JsonSerializerOptions Readable = new JsonSerializerOptions {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     // The window's colors. The three "who wrote it" colors are shared with the pages below:
@@ -242,7 +234,7 @@ class MainForm : Form
         ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
     };
     // The System Context menu: a check box for each part of what the scaffold sends with
-    // every request (Agent.PartNames). Changing one clears the conversation first.
+    // every request (SystemContext.PartNames). Changing one clears the conversation first.
     readonly ToolStripMenuItem systemContextMenu =
         new ToolStripMenuItem("&System Context") { Enabled = false };
     // The Model menu. The three choice lists are filled in each time they open, from the
@@ -434,7 +426,7 @@ class MainForm : Form
         });
         viewPricingItem.Click += (sender, e) => ViewPricing();
         reloadPricingItem.Click += (sender, e) => ReloadPricing();
-        foreach(string name in Agent.PartNames) {
+        foreach(string name in SystemContext.PartNames) {
             var item = new ToolStripMenuItem(name) { Checked = true };
             item.Click += (sender, e) => ChangeSystemContext(name, !item.Checked);
             systemContextMenu.DropDownItems.Add(item);
@@ -442,8 +434,8 @@ class MainForm : Form
         systemContextMenu.DropDownOpening += (sender, e) => {
             // Model guidance is greyed out for a model the catalog has no guidance for.
             foreach(ToolStripMenuItem item in systemContextMenu.DropDownItems) {
-                item.Checked = agent.IsPartIncluded(item.Text);
-                item.Enabled = agent.IsPartAvailable(item.Text);
+                item.Checked = agent.SystemContext.IsIncluded(item.Text);
+                item.Enabled = agent.SystemContext.IsAvailable(item.Text);
             }
         };
         menu.Items.Add(modelMenu);
@@ -655,7 +647,7 @@ class MainForm : Form
                                 : settings.Summary == ModelSettings.DefaultSummary ? null
                                 : settings.Summary;
             prefs.SystemContext.Omitted =
-                Agent.PartNames.Where(name => !agent.IsPartIncluded(name)).ToArray();
+                SystemContext.PartNames.Where(name => !agent.SystemContext.IsIncluded(name)).ToArray();
         }
         prefs.Save(); // the window is closing, so a file that cannot be written is left be
     }
@@ -669,23 +661,23 @@ class MainForm : Form
     void ApplySystemContextPrefs()
     {
         string[] omitted = prefs.SystemContext.Omitted ?? new string[0];
-        foreach(string name in omitted.Where(name => !Agent.PartNames.Contains(name))) {
+        foreach(string name in omitted.Where(name => !SystemContext.PartNames.Contains(name))) {
             Log($"Preferences: there is no system context part called {name}.", null);
         }
-        bool fixedGuidance = !omitted.Contains(Agent.FixedGuidance);
-        if(!fixedGuidance && !omitted.Contains(Agent.ModelGuidance)) {
+        bool fixedGuidance = !omitted.Contains(SystemContext.FixedGuidance);
+        if(!fixedGuidance && !omitted.Contains(SystemContext.ModelGuidance)) {
             try {
-                agent.IncludePart(Agent.ModelGuidance, true);
+                agent.IncludePart(SystemContext.ModelGuidance, true);
             } catch(InvalidOperationException ex) {
                 Log($"Preferences: Model guidance not included: {ex.Message}", null);
                 fixedGuidance = true;
             }
         }
-        if(!agent.IsPartIncluded(Agent.ModelGuidance)) {
-            agent.IncludePart(Agent.FixedGuidance, fixedGuidance);
+        if(!agent.SystemContext.IsIncluded(SystemContext.ModelGuidance)) {
+            agent.IncludePart(SystemContext.FixedGuidance, fixedGuidance);
         }
-        foreach(string name in Agent.PartNames.Where(name => name != Agent.FixedGuidance &&
-                                                             name != Agent.ModelGuidance)) {
+        foreach(string name in SystemContext.PartNames.Where(name => name != SystemContext.FixedGuidance &&
+                                                             name != SystemContext.ModelGuidance)) {
             agent.IncludePart(name, !omitted.Contains(name));
         }
         ShowContext(shownContext, shownPlaces);
@@ -1339,12 +1331,12 @@ class MainForm : Form
             agent.Clear();
             transcriptHtml.Clear(); // the internal log is kept
         }
-        bool otherGuidance = agent.IsPartIncluded(Agent.FixedGuidance) ||
-                             agent.IsPartIncluded(Agent.ModelGuidance);
+        bool otherGuidance = agent.SystemContext.IsIncluded(SystemContext.FixedGuidance) ||
+                             agent.SystemContext.IsIncluded(SystemContext.ModelGuidance);
         agent.IncludePart(name, included);
         // Including one guidance part leaves the other out.
-        string other = name == Agent.FixedGuidance ? Agent.ModelGuidance
-                     : name == Agent.ModelGuidance ? Agent.FixedGuidance : null;
+        string other = name == SystemContext.FixedGuidance ? SystemContext.ModelGuidance
+                     : name == SystemContext.ModelGuidance ? SystemContext.FixedGuidance : null;
         string reply = $"System context: {name} {(included ? "included" : "omitted")}." +
                        (included && other != null && otherGuidance ? $" {other} omitted." : "") +
                        (cleared ? " Conversation cleared." : "");
@@ -2095,7 +2087,7 @@ class MainForm : Form
             return;
         }
         logList.ClearSelected();
-        ShowEntry(shownContext[i].ToJsonString(Readable));
+        ShowEntry(shownContext[i].ToJsonString(Json.Readable));
     }
 
     // Shows the part of the system prompt block that Selected entry shows, if it shows one,
@@ -2106,7 +2098,7 @@ class MainForm : Form
             return;
         }
         string key = shownScaffold;
-        Agent.PromptPart part = agent.InstructionParts.FirstOrDefault(p => p.Name == key);
+        PromptPart part = agent.InstructionParts.FirstOrDefault(p => p.Name == key);
         string text = part != null ? part.Text : ScaffoldEntry(key) ?? "";
         if(text != entryText) {
             ShowEntry(text);
@@ -2410,12 +2402,12 @@ class MainForm : Form
     {
         var parts = new StringBuilder();
         for(int i = 0; i < agent.InstructionParts.Count; i++) {
-            Agent.PromptPart part = agent.InstructionParts[i];
+            PromptPart part = agent.InstructionParts[i];
             parts.Append(PartRow($"part{i}", $"Part {i + 1} · {part.Name} · from " +
                                  $"{part.Source} · {part.Text.Length:N0} chars"));
         }
-        if(agent.IsPartIncluded(Agent.ProjectContext) &&
-           !agent.InstructionParts.Any(part => part.Name == Agent.ProjectContext)) {
+        if(agent.SystemContext.IsIncluded(SystemContext.ProjectContext) &&
+           !agent.InstructionParts.Any(part => part.Name == SystemContext.ProjectContext)) {
             parts.Append("<div class=\"note\">No Project Context part: the working directory " +
                          "has no AGENTS.md.</div>");
         }

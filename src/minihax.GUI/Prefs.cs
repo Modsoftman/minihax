@@ -112,7 +112,7 @@ class ModelPrefs
 }
 
 // The System Context menu: the names of the parts left out of every request (from
-// Agent.PartNames). Model guidance is used only when it is missing from the list and Fixed
+// SystemContext.PartNames). Model guidance is used only when it is missing from the list and Fixed
 // guidance is in it. Empty, the default, sends every part but Model guidance.
 class SystemContextPrefs
 {

@@ -122,11 +122,11 @@ public static class Memories
         it still exists.
         """;
 
-    // The Project Memory part of the system prompt (an Agent.PromptPart, hence the name): the
+    // The Project Memory part of the system prompt (a PromptPart, hence the name): the
     // guidance above, then the index as it is on disk now, or a note that there is none.
     // Step 1 calls this once per conversation and passes that conversation's id, which saved
     // memories record. It never throws: an index that cannot be read is reported in the part.
-    public static Agent.PromptPart PromptPart(string sessionId)
+    public static PromptPart PromptPart(string sessionId)
     {
         SessionId = sessionId;
         string text = "# Project Memory\n\n" + Guidance + "\n\n";
@@ -148,7 +148,7 @@ public static class Memories
             source = $"{ShownIndexPath}, which could not be read";
             text += $"The memory index could not be read: {ex.Message}";
         }
-        return new Agent.PromptPart("Project Memory", source, text);
+        return new PromptPart(SystemContext.ProjectMemory, source, text);
     }
 
     // The index with LF line endings, or null if there is none or it lists nothing. A missing
