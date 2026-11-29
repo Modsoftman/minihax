@@ -165,7 +165,7 @@ public class AgentLoopTests
                 .Reply(Sse.Message("Done."));
         Agent agent = t.CreateAgent();
         var copies = new List<JsonArray>();
-        agent.ContextChanged = (context, receivedIds) => copies.Add(context);
+        agent.ContextChanged = (context, places) => copies.Add(context);
 
         agent.Ask("Read it");
         agent.Clear();
@@ -177,6 +177,40 @@ public class AgentLoopTests
         Assert.Equal((string)t.Server.Requests[0].Body["instructions"], agent.Instructions);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(agent.ToolDefinitions),
                                         t.Server.Requests[0].Body["tools"]));
+    }
+
+    // ContextChanged also says where each item belongs, as the request timeline numbers it:
+    // a prompt or tool result by the request that first sends it, an output item by the one
+    // that returned it. Requests are numbered for the whole conversation, and Clear starts
+    // both numbers again.
+    [Fact]
+    public void ContextChanged_NumbersEachItemByTurnAndRequest()
+    {
+        using var t = new TestSetup();
+        string path = t.WriteFile("notes.txt", "text");
+        t.Server.Reply(Sse.Read("call_1", path))
+                .Reply(Sse.Message("Done."))
+                .Reply(Sse.Message("Again."))
+                .Reply(Sse.Message("After clearing."));
+        Agent agent = t.CreateAgent();
+        IReadOnlyList<Agent.ItemPlace> last = null;
+        agent.ContextChanged = (context, places) => last = places;
+
+        agent.Ask("Read it");
+        agent.Ask("Once more");
+
+        Assert.Equal(new[] {
+            new Agent.ItemPlace(1, 1), // the prompt
+            new Agent.ItemPlace(1, 1), // the read call
+            new Agent.ItemPlace(1, 2), // its result
+            new Agent.ItemPlace(1, 2), // "Done."
+            new Agent.ItemPlace(2, 3), // the second prompt
+            new Agent.ItemPlace(2, 3), // "Again."
+        }, last);
+
+        agent.Clear();
+        agent.Ask("Fresh");
+        Assert.Equal(new[] { new Agent.ItemPlace(1, 1), new Agent.ItemPlace(1, 1) }, last);
     }
 
     // Step 6: the read tool, driven through the loop. Paths are relative, so they resolve

@@ -122,20 +122,21 @@ class MainForm : Form
         .model { --c: var(--model); --bg: var(--model-bg); }
         .label { color: var(--c); font-weight: 600; font-size: 12px; }
         .label .index { color: #8b949e; font-weight: normal; margin-right: 4px; }
-        .body { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
-        pre.body { max-height: 240px; overflow: auto; margin-bottom: 2px; }
-        .fold > .label { display: list-item; list-style: disclosure-closed inside; }
-        .fold.open > .label { list-style-type: disclosure-open; }
-        .fold.tool:not(.open) > .body { display: none; }
-        .fold.message:not(.open) > .body { max-height: 4.5em; overflow: hidden; }
-        .more { display: none; color: #656d76; font-style: italic; font-size: 11px; }
-        .fold.message:not(.open) > .more { display: block; }
+        .body { white-space: pre-wrap; word-break: break-word; margin-top: 2px;
+                display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+                overflow: hidden; }
         summary { cursor: pointer; }
         .parts { margin-top: 6px; }
         .parts .item { background: rgba(255, 255, 255, 0.65); margin-bottom: 6px; }
         .note { color: #656d76; font-style: italic; }
-        .divider { color: #8b949e; font-size: 12px; margin: 14px 0 8px;
-                   border-bottom: 1px solid #e3e6ea; padding-bottom: 3px; }
+        .request { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px;
+                   color: #656d76; font-size: 11px; }
+        .request::before, .request::after { content: ""; flex: 1;
+                                            border-top: 1px dashed #c5cad1; }
+        .response { display: flex; align-items: center; gap: 8px; margin: 8px 0 6px;
+                    color: var(--model); font-size: 10px; font-style: italic; }
+        .response::before, .response::after { content: ""; width: 16px;
+                                              border-top: 2px dotted var(--model); }
         div.item[data-index] { cursor: pointer; }
         div.item[data-index]:hover { outline: 1px solid var(--c); }
         .sublabel { color: #656d76; font-size: 11px; font-weight: 600; }
@@ -343,9 +344,10 @@ class MainForm : Form
     bool busy;                 // true while a turn runs or the model list is being fetched
     string modelListNote = ""; // why there is no model list, for the status bar
 
-    // The context as the panel last showed it, so a click on an item can show its JSON.
+    // The context as the panel last showed it, so a click on an item can show its JSON, and
+    // where each item belongs, so the panel can be drawn again.
     JsonArray shownContext = new JsonArray();
-    IReadOnlyList<string> shownIds = new string[0];
+    IReadOnlyList<Agent.ItemPlace> shownPlaces = new Agent.ItemPlace[0];
 
     // The requests as the timeline last showed them, so a click on one can describe it.
     IReadOnlyList<RequestStats> shownRequests = new RequestStats[0];
@@ -599,7 +601,7 @@ class MainForm : Form
             Log($"Preferences: {ex.Message}", null);
         }
         Log($"Preferences: {agent.Settings.Model}, {agent.Settings.Requested}", Prefs.FilePath);
-        ShowContext(shownContext, shownIds); // the system prompt names the model
+        ShowContext(shownContext, shownPlaces); // the system prompt names the model
         UpdateStatus();
     }
 
@@ -1020,7 +1022,7 @@ class MainForm : Form
             if(agent.Stats.Prices.Error != null) {
                 Log(agent.Stats.Prices.Error, null); // costs will show as unknown
             }
-            ShowContext(new JsonArray(), new string[0]);
+            ShowContext(new JsonArray(), new Agent.ItemPlace[0]);
         } catch(Exception ex) {
             ShowError(ex);
             sendButton.Enabled = false;
@@ -1232,7 +1234,7 @@ class MainForm : Form
             ShowError(ex);
         }
         ShowTranscript();
-        ShowContext(shownContext, shownIds); // the system prompt names the model
+        ShowContext(shownContext, shownPlaces); // the system prompt names the model
         UpdateStatus();
     }
 
@@ -1322,7 +1324,7 @@ class MainForm : Form
             ShowTranscript();
             // /model and the other setting commands change what the status bar and the
             // context panel show.
-            ShowContext(shownContext, shownIds);
+            ShowContext(shownContext, shownPlaces);
             UpdateStatus();
             return;
         }
@@ -1730,40 +1732,20 @@ class MainForm : Form
         SetUsageHeight(height);
     }
 
-    // The context page scrolls to the newest item, and reports clicks on input items: a click
-    // anywhere on an item selects it, open or closed. Tool calls, tool results and messages
-    // fold, with the same triangle as the system prompt's: a click anywhere on one also opens
-    // or closes it, unless the click ended a drag that selected text. Tool calls and results
-    // always fold. A message, the user's or the model's, folds only if it is longer than its
-    // preview (measured, again when the panel is resized); a closed one ends with "(click for
-    // more)".
-    // The page remembers which are open when it replaces the items.
+    // The context page scrolls to the newest item, and reports clicks: a click anywhere on an
+    // item shows it in Selected entry, which is where an item's full text is read.
     Task LoadContextPage()
     {
         return LoadPage(contextView, ContextStyle,
             "<div class=\"legend\"><span class=\"user\">User</span>" +
             "<span class=\"scaffold\">Scaffold</span><span class=\"model\">Model</span></div>" +
             "<div id=\"items\"></div><script>" +
-            "const open = new Set();" +
             "window.chrome.webview.addEventListener('message', e => {" +
             " document.getElementById('items').innerHTML = e.data;" +
-            " measure();" +
-            " document.querySelectorAll('.fold').forEach(item =>" +
-            "  item.classList.toggle('open', open.has(item.dataset.index)));" +
             " window.scrollTo(0, document.body.scrollHeight); });" +
-            "function measure() {" +
-            " document.querySelectorAll('.message').forEach(item => {" +
-            "  const body = item.querySelector('.body');" +
-            "  const preview = parseFloat(getComputedStyle(body).fontSize) * 4.5;" +
-            "  item.classList.toggle('fold', body.scrollHeight > preview + 1); }); }" +
-            "window.addEventListener('resize', measure);" +
             "document.addEventListener('click', e => {" +
             " const item = e.target.closest('[data-index]');" +
-            " if(!item) { return; }" +
-            " if(item.classList.contains('fold') && window.getSelection().isCollapsed) {" +
-            "  if(item.classList.toggle('open')) { open.add(item.dataset.index); }" +
-            "  else { open.delete(item.dataset.index); } }" +
-            " window.chrome.webview.postMessage(item.dataset.index); });" +
+            " if(item) { window.chrome.webview.postMessage(item.dataset.index); } });" +
             "</script>");
     }
 
@@ -1771,13 +1753,13 @@ class MainForm : Form
     // thread running the loop. Hops to the UI thread, like Log. The usage figures are copied
     // here, on the loop's thread, before it can add to them: step 7 comes after step 5 has
     // counted the request.
-    void OnContextChanged(JsonArray context, IReadOnlyList<string> receivedIds)
+    void OnContextChanged(JsonArray context, IReadOnlyList<Agent.ItemPlace> places)
     {
         IReadOnlyList<RequestStats> conversation = agent.Stats.Conversation;
         BeginInvoke(new Action(() => {
             ShowUsage(conversation);
             ShowTimeline(conversation);
-            ShowContext(context, receivedIds);
+            ShowContext(context, places);
         }));
     }
 
@@ -1928,18 +1910,40 @@ class MainForm : Form
 
     // A click on an input item in the context panel shows that item's JSON in the Selected
     // entry box, exactly as minihax keeps it and sends it.
+    // A click on the system prompt, one of its parts or the tool definitions shows that text,
+    // as step 1 or 2 built it.
     void OnContextItemClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if(!int.TryParse(e.TryGetWebMessageAsString(), out int i) || i < 0 ||
-           i >= shownContext.Count) {
+        string key = e.TryGetWebMessageAsString();
+        string scaffold = ScaffoldEntry(key);
+        if(scaffold != null) {
+            logList.ClearSelected();
+            ShowEntry(scaffold);
+            return;
+        }
+        if(!int.TryParse(key, out int i) || i < 0 || i >= shownContext.Count) {
             return;
         }
         logList.ClearSelected();
-        string id = shownIds[i];
-        string about = $"Context item [{i}], as minihax keeps it and sends it in every " +
-            "request's input." + (id == null ? "" :
-            $" The server sent it with the id {id}, which step 7 removed.");
-        ShowEntry($"{about}\n\n{shownContext[i].ToJsonString(Readable)}");
+        ShowEntry(shownContext[i].ToJsonString(Readable));
+    }
+
+    // The Selected entry text for a block above the input items, or null if key names none.
+    string ScaffoldEntry(string key)
+    {
+        if(key == "instructions") {
+            // The whole block: the instructions as sent, then the tools sent beside them.
+            return agent.Instructions + "\n\n" + agent.ToolDefinitions;
+        }
+        if(key == "tools") {
+            return agent.ToolDefinitions;
+        }
+        if(key != null && key.StartsWith("part") &&
+           int.TryParse(key.Substring(4), out int i) && i >= 0 &&
+           i < agent.InstructionParts.Count) {
+            return agent.InstructionParts[i].Text;
+        }
+        return null;
     }
 
     // The timeline page replaces its table with what it is sent. It scrolls to the newest
@@ -2049,7 +2053,6 @@ class MainForm : Form
         logList.ClearSelected();
         RequestStats request = shownRequests[i];
         var text = new StringBuilder(
-            $"Request {i + 1} of the conversation, in turn {request.Turn}.\n\n" +
             $"{RequestStats.Describe(new[] { request })}\n\n" +
             $"{CostName}: {CostCell(new[] { request })}\n");
         foreach(Charge charge in request.Cost?.Charges ?? new Charge[0]) {
@@ -2065,31 +2068,70 @@ class MainForm : Form
     // scaffold sends every time, then each item of the context in order, colored by who wrote
     // it. The page shows the raw text of each item, not Markdown, because that is what the
     // model sees.
-    void ShowContext(JsonArray context, IReadOnlyList<string> receivedIds)
+    void ShowContext(JsonArray context, IReadOnlyList<Agent.ItemPlace> places)
     {
         shownContext = context;
-        shownIds = receivedIds;
-        var html = new StringBuilder();
-        html.Append(InstructionsDetails());
-        html.Append(Details("scaffold", "Scaffold · tool definitions (tools)",
-                            agent.ToolDefinitions));
-        html.Append($"<div class=\"divider\">input: {context.Count} items</div>");
+        shownPlaces = places;
+        // The items are grouped by request: a line naming the request, then what it sent,
+        // then another line and what it returned. The system prompt and tools go in with
+        // every request, but are shown once, as the first input to the first request.
+        var first = new Agent.ItemPlace(1, 1);
+        var html = new StringBuilder(RequestLine(first));
+        html.Append(InstructionsDetails(first));
         if(context.Count == 0) {
             html.Append("<div class=\"note\">The context is empty. A prompt adds the first " +
                         "item.</div>");
         }
+        Agent.ItemPlace previous = first;
+        bool returning = false;
         for(int i = 0; i < context.Count; i++) {
-            html.Append(ContextItem(context, i));
+            if(places[i].Request != previous.Request) {
+                html.Append(RequestLine(places[i]));
+                returning = false;
+            }
+            if(Returned(context[i]) && !returning) {
+                html.Append($"<div class=\"response\">Turn {places[i].Turn} · " +
+                            $"Response {places[i].Request}</div>");
+                returning = true;
+            }
+            html.Append(ContextItem(context, i, places[i]));
+            previous = places[i];
         }
         contextView.CoreWebView2.PostWebMessageAsString(html.ToString());
     }
 
-    // One context item as HTML: who wrote it and what type it is, then its text. Ids are left
+    // The line that starts a request's group in the context panel.
+    static string RequestLine(Agent.ItemPlace place)
+    {
+        return $"<div class=\"request\">Turn {place.Turn} · Request {place.Request}</div>";
+    }
+
+    // True for an item the model returned, false for one minihax sends it: a prompt or a
+    // tool result.
+    static bool Returned(JsonNode item)
+    {
+        string type = (string)item["type"];
+        return type != "function_call_output" &&
+               !(type == "message" && (string)item["role"] == "user");
+    }
+
+    // An item's place with an arrow for its direction: →[turn,request] for an input to that
+    // request, [turn,request]→ for an output from it.
+    static string PlaceLabel(Agent.ItemPlace place, bool returned)
+    {
+        string numbers = $"[{place.Turn},{place.Request}]";
+        return $"<span class=\"index\">{(returned ? numbers + "→" : "→" + numbers)}</span>";
+    }
+
+    // One context item as HTML: where it belongs, as →[turn,request] for an item that
+    // request sent (a prompt or tool result) or [turn,request]→ for one it returned (the
+    // model's), numbered as the request timeline numbers them; then who wrote it and what
+    // type it is, then a short preview. The full
+    // text is in Selected entry, a click away, so a tool call or result shows only its label:
+    // a save_memory call holds a whole memory, and a read result a whole file. Ids are left
     // out, as they mean nothing to a reader; a tool result is labelled with the call it
-    // answers instead. Selected entry shows an item with its ids. Tool calls and results fold:
-    // one shows only its label until opened, then its text in a scrolling box. A message
-    // too long for its preview folds the same way, showing its first lines until opened.
-    static string ContextItem(JsonArray context, int index)
+    // answers instead.
+    static string ContextItem(JsonArray context, int index, Agent.ItemPlace place)
     {
         JsonNode item = context[index];
         string type = (string)item["type"];
@@ -2105,31 +2147,19 @@ class MainForm : Form
             (who, label, text) = ("model", "Model · reasoning", "");
             bodyHtml = ReasoningBody(item);
         } else if(type == "function_call") {
-            // The label shows the call with long values shortened; opening the item shows its
-            // arguments in full, as the model wrote them. A save_memory call holds a whole
-            // memory, so showing all of it at once would crowd out the rest of the context.
-            string name = (string)item["name"];
-            string arguments = (string)item["arguments"];
-            (who, label, text) = ("model",
-                                  "Model · tool call · " + Toolbox.Summarize(name, arguments),
-                                  arguments);
+            (who, label, text) = ("model", "Model · tool call · " +
+                Toolbox.Summarize((string)item["name"], (string)item["arguments"]), null);
         } else if(type == "function_call_output") {
-            (who, label, text) = ("scaffold", ToolResultLabel(context, item),
-                                  (string)item["output"]);
+            (who, label, text) = ("scaffold", ToolResultLabel(context, item), null);
         } else {
             (who, label, text) = ("scaffold", type, item.ToJsonString());
         }
-        bool toolItem = type == "function_call" || type == "function_call_output";
-        string tag = toolItem ? "pre" : "div";
-        // A message gets "fold" from the page, only if it is longer than its preview.
-        string fold = toolItem ? " fold tool" : type == "message" ? " message" : "";
-        bodyHtml ??= $"<{tag} class=\"body\">{WebUtility.HtmlEncode(text)}</{tag}>";
-        if(type == "message") {
-            bodyHtml += "<div class=\"more\">(click for more)</div>";
+        if(bodyHtml == null && text != null) {
+            bodyHtml = $"<div class=\"body\">{WebUtility.HtmlEncode(text)}</div>";
         }
-        return $"<div class=\"item {who}{fold}\" data-index=\"{index}\"><div class=\"label\">" +
-               $"<span class=\"index\">[{index}]</span>{WebUtility.HtmlEncode(label)}</div>" +
-               $"{bodyHtml}</div>";
+        return $"<div class=\"item {who}\" data-index=\"{index}\"><div class=\"label\">" +
+               PlaceLabel(place, Returned(item)) +
+               $"{WebUtility.HtmlEncode(label)}</div>{bodyHtml}</div>";
     }
 
     // A tool result's label: a summary of the call it answers, found by their shared call_id.
@@ -2173,36 +2203,41 @@ class MainForm : Form
         return text.ToString();
     }
 
-    // The system prompt as a collapsed block that opens onto the parts step 1 joined to make
-    // it, each collapsed too and labelled with where its text came from, then the joined
-    // text exactly as each request sends it.
-    string InstructionsDetails()
+    // The system prompt as a collapsed block that opens onto a list of the parts step 1
+    // joined to make it, each labelled with where its text came from, then the tool
+    // definitions step 2 made. The tools are sent beside the instructions, not in them, but
+    // the scaffold sends both with every request, so they are listed together. The texts are
+    // shown in Selected entry: a click on a part shows that part, and a click elsewhere in
+    // the block shows the whole prompt, joined exactly as each request sends it, then the
+    // tool definitions. Its label starts with place, as an input to that request.
+    string InstructionsDetails(Agent.ItemPlace place)
     {
         var parts = new StringBuilder();
-        int number = 1;
-        foreach(Agent.PromptPart part in agent.InstructionParts) {
-            parts.Append(Details("scaffold",
-                                 $"Part {number++} · {part.Name} · from {part.Source}",
-                                 part.Text));
+        for(int i = 0; i < agent.InstructionParts.Count; i++) {
+            Agent.PromptPart part = agent.InstructionParts[i];
+            parts.Append(PartRow($"part{i}", $"Part {i + 1} · {part.Name} · from " +
+                                 $"{part.Source} · {part.Text.Length:N0} chars"));
         }
         if(!agent.InstructionParts.Any(part => part.Name == "Project Context")) {
             parts.Append("<div class=\"note\">No Project Context part: the working directory " +
                          "has no AGENTS.md.</div>");
         }
-        parts.Append(Details("scaffold", "Joined by blank lines: the instructions field as sent",
-                             agent.Instructions));
-        return "<details class=\"item scaffold\"><summary class=\"label\">" +
-               $"Scaffold · system prompt (instructions) · {agent.InstructionParts.Count} " +
-               $"parts · {agent.Instructions.Length:N0} chars</summary>" +
+        int count = agent.InstructionParts.Count + 1;
+        parts.Append(PartRow("tools", $"Part {count} · Tool definitions · sent as tools, " +
+                             "beside the instructions · " +
+                             $"{agent.ToolDefinitions.Length:N0} chars"));
+        return "<details class=\"item scaffold\" data-index=\"instructions\">" +
+               "<summary class=\"label\">" + PlaceLabel(place, false) +
+               $"Scaffold · system prompt · {count} parts</summary>" +
                $"<div class=\"parts\">{parts}</div></details>";
     }
 
-    // A collapsed block: the label shows, and a click opens the text.
-    static string Details(string who, string label, string text)
+    // One part of the system prompt block: a label that shows the part in Selected entry
+    // when clicked. The key tells OnContextItemClicked which part it is.
+    static string PartRow(string key, string label)
     {
-        return $"<details class=\"item {who}\"><summary class=\"label\">" +
-               $"{WebUtility.HtmlEncode(label)} · {text.Length:N0} chars</summary>" +
-               $"<pre class=\"body\">{WebUtility.HtmlEncode(text)}</pre></details>";
+        return $"<div class=\"item scaffold\" data-index=\"{key}\">" +
+               $"<div class=\"label\">{WebUtility.HtmlEncode(label)}</div></div>";
     }
 
     // A link clicked in an answer opens in the default browser instead of replacing the page.

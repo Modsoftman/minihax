@@ -85,10 +85,14 @@ public class Agent
     // Clear picks a new one.
     string conversationId = Guid.NewGuid().ToString();
 
-    // receivedIds[i] is the id context[i] had when the server sent it, or null for the items
-    // minihax wrote (prompts and tool results). Step 7 removes the ids from the context
-    // itself, so this list exists only to show them; it is never sent.
-    List<string> receivedIds = new List<string>();
+    // Where an item of the context belongs in the conversation: the turn it was added in, and
+    // the request, numbered from 1 for the whole conversation as the usage figures are. A
+    // prompt or a tool result belongs to the request that first sends it, an output item to
+    // the request that returned it.
+    public record ItemPlace(int Turn, int Request);
+
+    // places[i] is where context[i] belongs. It is never sent; it exists only to show.
+    List<ItemPlace> places = new List<ItemPlace>();
 
     // The system prompt and the tool definitions exactly as each request sends them, for a
     // front end to show. The tools are fixed once the constructor has run. The system prompt
@@ -104,11 +108,11 @@ public class Agent
     public IReadOnlyList<PromptPart> InstructionParts { get; private set; }
 
     // Called with a copy of the whole context each time it changes: after steps 3 and 7, and
-    // on Clear, along with the id each item had when it arrived (see receivedIds). The window
-    // uses it to show the context as it grows. Like log, it runs on the thread that runs the
-    // loop; the copies mean the caller can read them on any thread while the loop goes on
-    // changing the originals.
-    public Action<JsonArray, IReadOnlyList<string>> ContextChanged { get; set; }
+    // on Clear, along with where each item belongs (see places). The window uses it to show
+    // the context as it grows. Like log, it runs on the thread that runs the loop; the copies
+    // mean the caller can read them on any thread while the loop goes on changing the
+    // originals.
+    public Action<JsonArray, IReadOnlyList<ItemPlace>> ContextChanged { get; set; }
 
     // Called with each server-sent event of a reply as soon as it arrives, while step 4 waits
     // for the rest, so the window can show the model's reply as it is written. The agent does
@@ -192,7 +196,7 @@ public class Agent
     public void Clear()
     {
         context = new JsonArray();
-        receivedIds = new List<string>();
+        places = new List<ItemPlace>();
         conversationId = Guid.NewGuid().ToString();
         Stats.Clear();
         log("Context cleared", null);
@@ -253,7 +257,7 @@ public class Agent
     // Hands a copy of the context to ContextChanged, if anyone is listening.
     void ReportContext()
     {
-        ContextChanged?.Invoke(context.DeepClone().AsArray(), receivedIds.ToArray());
+        ContextChanged?.Invoke(context.DeepClone().AsArray(), places.ToArray());
     }
 
     // The agent loop for one prompt: steps 3-9. It blocks until the model has answered, so
@@ -269,7 +273,7 @@ public class Agent
             ["role"] = "user",
             ["content"] = userPrompt,
         });
-        receivedIds.Add(null);
+        places.Add(new ItemPlace(Stats.TurnNumber, Stats.Conversation.Count + 1));
         log($"3. User prompt appended; context has {context.Count} items", userPrompt);
         ReportContext();
 
@@ -351,7 +355,7 @@ public class Agent
                 JsonObject item = outputItem.DeepClone().AsObject();
                 item.Remove("id");
                 context.Add(item);
-                receivedIds.Add((string)outputItem["id"]);
+                places.Add(new ItemPlace(Stats.TurnNumber, Stats.Conversation.Count));
                 log($"5. Output item: {ModelSettings.DescribeItem(item)}",
                 item.ToJsonString(Readable));
 
@@ -373,7 +377,7 @@ public class Agent
             //    call by call_id.
             foreach(JsonObject toolResult in toolResults) {
                 context.Add(toolResult);
-                receivedIds.Add(null);
+                places.Add(new ItemPlace(Stats.TurnNumber, Stats.Conversation.Count + 1));
             }
             log($"7. Appended {output.Count} output items and {toolResults.Count} tool results; " +
                 $"context has {context.Count} items",

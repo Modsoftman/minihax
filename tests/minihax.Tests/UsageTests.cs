@@ -108,18 +108,15 @@ public class UsageTests
 
     // With store:false the model's encrypted reasoning must be sent back for it to keep its
     // train of thought. A reasoning item with a summary goes back exactly as it came, summary
-    // and encrypted content alike, less its id. The id is kept apart, for the window to show.
+    // and encrypted content alike, less its id.
     [Fact]
-    public void ReasoningWithASummary_IsSentBackWhole_AndItsIdKeptApart()
+    public void ReasoningWithASummary_IsSentBackWhole()
     {
         using var t = new TestSetup();
         JsonObject reasoning = Sse.Reasoning("SECRET-2", "Thought about it.");
-        string id = (string)reasoning["id"];
         t.Server.Reply(reasoning, Sse.Message("First."))
                 .Reply(Sse.Message("Second."));
         Agent agent = t.CreateAgent();
-        IReadOnlyList<string> ids = null;
-        agent.ContextChanged = (context, receivedIds) => ids = receivedIds;
 
         agent.Ask("One");
         agent.Ask("Two");
@@ -128,7 +125,6 @@ public class UsageTests
         JsonObject expected = reasoning.DeepClone().AsObject();
         expected.Remove("id");
         Assert.True(JsonNode.DeepEquals(expected, sent));
-        Assert.Equal(new[] { null, id }, ids.Take(2));
         Assert.Contains(t.Log, entry => entry.Summary ==
             "5. Output item: reasoning (summary 17 chars; encrypted content 8 chars)");
     }

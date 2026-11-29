@@ -181,6 +181,9 @@ public class UsageTotals
     public IReadOnlyList<RequestStats> Turn => requests.Skip(turnStart).ToList();
     public IReadOnlyList<RequestStats> Conversation => requests.ToList();
 
+    // The current turn's number, from 1; 0 before the first prompt and after Clear.
+    public int TurnNumber => turns;
+
     public void StartTurn()
     {
         turnStart = requests.Count;
