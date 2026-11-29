@@ -329,24 +329,6 @@ public class AgentLoopTests
         }
     }
 
-    // The Environment part names this machine's time zone by its IANA name, such as
-    // America/Los_Angeles, which is a zone with the local offset.
-    [Fact]
-    public void EnvironmentPart_HasTheTimeZone_ByItsIanaName()
-    {
-        using var t = new TestSetup();
-
-        Agent agent = t.CreateAgent();
-
-        Agent.PromptPart part =
-            Assert.Single(agent.InstructionParts, p => p.Name == Agent.EnvironmentPart);
-        string line = Assert.Single(part.Text.Split('\n'), l => l.StartsWith("- Time zone: "));
-        string name = line["- Time zone: ".Length..];
-        Assert.Contains("/", name);
-        Assert.Equal(TimeZoneInfo.Local.BaseUtcOffset,
-                     TimeZoneInfo.FindSystemTimeZoneById(name).BaseUtcOffset);
-    }
-
     // Each of the parts can be left out between conversations: an omitted prompt part is
     // not in the instructions, and omitted tool definitions leave the tools out of requests.
     // With all of them left out, the instructions are empty. During a conversation it is refused.

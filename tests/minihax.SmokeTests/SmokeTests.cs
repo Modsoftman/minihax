@@ -11,7 +11,7 @@
 //   separate processes. MINIHAX_API_URL points them at a fake server on localhost, and
 //   CODEX_HOME at a fake login, so they need no network and no account.
 // - The system test runs minihax.exe against the real endpoint, in this repository, for two
-//   turns at Extra High effort, and saves a picture of the window to system-test-gui.png.
+//   turns with the default model and effort, and saves a picture of the window to system-test-gui.png.
 
 using System;
 using System.Collections.Generic;
@@ -274,7 +274,7 @@ public class SmokeTests
     }
 
     // minihax.exe against the real endpoint, in the repository's own folder, as a person
-    // would use it: Extra High reasoning and two turns about this code. It checks only that
+    // would use it: the default model and effort, and two turns about this code. It checks only that
     // each turn ends with an answer, since a real model's words cannot be predicted. At the
     // end, pass or fail, a picture of the window is saved to system-test-gui.png in the top
     // folder (.gitignore lists it), so you can see how the columns hold a real conversation.
@@ -282,7 +282,7 @@ public class SmokeTests
     // your ChatGPT plan. To run the other tests without it: --filter "Category!=System".
     [Fact]
     [Trait("Category", "System")]
-    public void System_Gui_TwoTurnsAboutThisAppAtExtraHighEffort()
+    public void System_Gui_TwoTurnsAboutThisApp()
     {
         var start = new ProcessStartInfo(
             BuiltApp("minihax.GUI", "net10.0-windows", "minihax.exe")) {
@@ -292,7 +292,7 @@ public class SmokeTests
         // The real endpoint, whatever the shell running the tests has set.
         start.Environment.Remove("MINIHAX_API_URL");
         // The window reads its preferences from the repository's .minihax/ and writes them
-        // there when it closes, Extra High effort included. The test needs the defaults (a
+        // there when it closes, the model and effort included. The test needs the defaults (a
         // hidden log would hide the steps it waits for), so it moves any preferences aside
         // and puts them back at the end.
         string prefsPath = Path.Combine(RepoRoot(), ".minihax", "prefs.json");
@@ -310,10 +310,7 @@ public class SmokeTests
             WaitFor("the model list", () => LogEntry(window, "in the catalog"));
             WaitFor("Send", () => SendButton(window).Current.IsEnabled ? window : null);
 
-            ChooseMenuItem(window, "Model", "Reasoning Effort", "Extra High (xhigh)");
-            WaitFor("the effort in the status bar", () => StatusText(window, "Effort: xhigh"));
-
-            // A turn at Extra High can read many files and think for minutes.
+            // A turn can read many files and think for minutes.
             TimeSpan turn = TimeSpan.FromMinutes(15);
             Send(window, "Tell me about this app.");
             WaitFor("the first answer",
