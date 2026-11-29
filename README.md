@@ -4,6 +4,8 @@ A teaching program that shows how an agentic coding harness works inside. miniha
 
 A big thank you to Oleksandr Chekhovskyi who wrote the original hax in C and inspired me to port this minimalist version to C#.NET and a Windows UI for educational purposes.
 
+![minihax UI](system-test-gui.png)
+
 ## Set it up on Windows, step by step
 
 If you have never built a .NET program before, follow these steps in order. They use **PowerShell**, which comes with Windows: press the **Windows** key, type `PowerShell`, and press **Enter**. Type or paste each command and press **Enter** after it.
