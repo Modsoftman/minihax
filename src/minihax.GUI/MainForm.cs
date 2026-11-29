@@ -365,6 +365,8 @@ class MainForm : Form
     public MainForm()
     {
         Text = $"minihax - {Environment.CurrentDirectory}";
+        // The title bar and taskbar icon, embedded in the program (see the csproj).
+        Icon = new Icon(typeof(MainForm).Assembly.GetManifestResourceStream("minihax.ico"));
         Font = new Font("Segoe UI", 9.75f);
         BackColor = Backdrop;
         ForeColor = Ink;

@@ -1,4 +1,4 @@
-# minihax
+# ![minihax logo: the agent loop on a hexagon](src/minihax.GUI/minihax.svg) minihax
 
 A teaching program that shows how an agentic coding harness works inside. minihax is [hax](https://github.com/OleksandrChekhovskyi/hax) cut down to its agent loop, with a small Windows window around it so you can watch the loop work. It has one model endpoint (the Codex backend behind your ChatGPT account) and five read-only tools: `read`, `list`, `glob`, `grep` and `stat`, plus three tools that keep a project memory between conversations: `save_memory`, `recall_memory` and `delete_memory`. It can also offer the model the tools of MCP servers listed in `.minihax/mcp.json`; this repository lists a time server, [time.now](https://time.now/mcp). It is deliberately not production software.
 

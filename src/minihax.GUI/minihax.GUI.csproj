@@ -10,7 +10,16 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <!-- Nullable annotations would put a `!` on nearly every JSON access. -->
     <Nullable>disable</Nullable>
+    <!-- The icon of minihax.exe, also shown in the title bar and taskbar. It is drawn from
+         minihax.svg at sizes 16 to 256. -->
+    <ApplicationIcon>minihax.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- The window's own copy of the icon, so it shows even when the debugger starts minihax
+       as dotnet.exe minihax.dll, where the .exe's icon would be .NET's. -->
+  <ItemGroup>
+    <EmbeddedResource Include="minihax.ico" LogicalName="minihax.ico" />
+  </ItemGroup>
 
   <!-- The window. The agent loop itself is in the minihax.Agent library. -->
   <ItemGroup>
