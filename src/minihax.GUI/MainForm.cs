@@ -9,7 +9,7 @@
 //   server-sent events of a response. Selected entry also shows a context item you click, so
 //   it is shown on its own when only the log is hidden, at the column's full height.
 // - Context: everything the model receives, item by item, colored by who wrote it: the user,
-//   the scaffold (minihax itself) or the model.
+//   the harness (minihax itself) or the model.
 // - Usage and Cost above Request timeline. Usage and Cost tabulates the conversation's tokens
 //   and what they would cost at API prices. The timeline tabulates each request's tokens and
 //   cost, with a total for each turn, so you can watch the resent context grow and the prompt
@@ -57,7 +57,7 @@ class MainForm : Form
     };
 
     // The window's colors. The three "who wrote it" colors are shared with the pages below:
-    // blue for the user, amber for the scaffold, green for the model.
+    // blue for the user, amber for the harness, green for the model.
     static readonly Color Backdrop = Color.FromArgb(0xEE, 0xF0, 0xF3);
     static readonly Color CardBorder = Color.FromArgb(0xD9, 0xDD, 0xE3);
     static readonly Color Ink = Color.FromArgb(0x1F, 0x23, 0x28);
@@ -66,10 +66,10 @@ class MainForm : Form
     static readonly Color AccentDisabled = Color.FromArgb(0x9D, 0xB9, 0xD6);
     static readonly Color Selection = Color.FromArgb(0xDC, 0xEB, 0xFA);
 
-    // Shared by all the pages: fonts, and the user, scaffold and model colors.
+    // Shared by all the pages: fonts, and the user, harness and model colors.
     const string SharedStyle = """
-        :root { --user: #2563eb; --user-bg: #eef4ff; --scaffold: #b45309;
-                --scaffold-bg: #fff6e5; --model: #15803d; --model-bg: #ecf8ef; }
+        :root { --user: #2563eb; --user-bg: #eef4ff; --harness: #b45309;
+                --harness-bg: #fff6e5; --model: #15803d; --model-bg: #ecf8ef; }
         body { font-family: "Segoe UI", sans-serif; font-size: 14px; color: #1f2328;
                margin: 0; padding: 16px 18px; line-height: 1.45; }
         pre, code { font-family: Consolas, monospace; font-size: 13px; }
@@ -110,7 +110,7 @@ class MainForm : Form
         .item { border-left: 3px solid var(--c); background: var(--bg); border-radius: 6px;
                 padding: 6px 10px; margin: 0 0 8px; }
         .user { --c: var(--user); --bg: var(--user-bg); }
-        .scaffold { --c: var(--scaffold); --bg: var(--scaffold-bg); }
+        .harness { --c: var(--harness); --bg: var(--harness-bg); }
         .model { --c: var(--model); --bg: var(--model-bg); }
         .label { color: var(--c); font-weight: 600; font-size: 12px; }
         .label .index { color: #8b949e; font-weight: normal; margin-right: 4px; }
@@ -233,7 +233,7 @@ class MainForm : Form
     readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
         ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
     };
-    // The System Context menu: a check box for each part of what the scaffold sends with
+    // The System Context menu: a check box for each part of what the harness sends with
     // every request (SystemContext.PartNames). Changing one clears the conversation first.
     readonly ToolStripMenuItem systemContextMenu =
         new ToolStripMenuItem("&System Context") { Enabled = false };
@@ -327,7 +327,7 @@ class MainForm : Form
     // When Selected entry shows part of the system prompt block, which: "instructions" for the
     // whole block, "tools", or a part's name. ShowContext shows it again as it now is, so a
     // part added or left out, or a new model, shows there at once. Null for anything else.
-    string shownScaffold;
+    string shownHarness;
     // Whether the system prompt block in the context panel is open. The page tells the window
     // each time it opens or closes, and the preferences keep it.
     bool systemPromptOpen;
@@ -1685,7 +1685,7 @@ class MainForm : Form
         entryText = text;
         entryColumns = columns;
         if(again) {
-            shownScaffold = null; // OnContextItemClicked sets it after, for the scaffold
+            shownHarness = null; // OnContextItemClicked sets it after, for the harness
         }
         // A TextBox needs Windows line endings.
         logDetail.Text = EntryText.Format(text, columns).ReplaceLineEndings("\r\n");
@@ -1887,7 +1887,7 @@ class MainForm : Form
     {
         return LoadPage(contextView, ContextStyle,
             "<div class=\"legend\"><span class=\"user\">User</span>" +
-            "<span class=\"scaffold\">Scaffold</span><span class=\"model\">Model</span></div>" +
+            "<span class=\"harness\">Harness</span><span class=\"model\">Model</span></div>" +
             "<div id=\"items\"></div><script>" +
             $"let promptOpen = {(prefs.View.SystemPromptOpen ? "true" : "false")};" +
             "const promptBlock = () =>" +
@@ -2075,12 +2075,12 @@ class MainForm : Form
             systemPromptOpen = key == "open"; // the system prompt block was opened or closed
             return;
         }
-        string scaffold = ScaffoldEntry(key);
-        if(scaffold != null) {
+        string harness = HarnessEntry(key);
+        if(harness != null) {
             logList.ClearSelected();
-            ShowEntry(scaffold);
+            ShowEntry(harness);
             // A part is remembered by name, since its number changes as parts come and go.
-            shownScaffold = key.StartsWith("part")
+            shownHarness = key.StartsWith("part")
                 ? agent.InstructionParts[int.Parse(key.Substring(4))].Name
                 : key;
             return;
@@ -2094,22 +2094,22 @@ class MainForm : Form
 
     // Shows the part of the system prompt block that Selected entry shows, if it shows one,
     // as it is now. A part left out shows as nothing, and returns if the part does.
-    void RefreshScaffoldEntry()
+    void RefreshHarnessEntry()
     {
-        if(shownScaffold == null) {
+        if(shownHarness == null) {
             return;
         }
-        string key = shownScaffold;
+        string key = shownHarness;
         PromptPart part = agent.InstructionParts.FirstOrDefault(p => p.Name == key);
-        string text = part != null ? part.Text : ScaffoldEntry(key) ?? "";
+        string text = part != null ? part.Text : HarnessEntry(key) ?? "";
         if(text != entryText) {
             ShowEntry(text);
         }
-        shownScaffold = key;
+        shownHarness = key;
     }
 
     // The Selected entry text for a block above the input items, or null if key names none.
-    string ScaffoldEntry(string key)
+    string HarnessEntry(string key)
     {
         if(key == "instructions") {
             // The whole block: the instructions as sent, then the tools sent beside them.
@@ -2252,14 +2252,14 @@ class MainForm : Form
     }
 
     // Shows what the model receives on each request: the system prompt and tools, which the
-    // scaffold sends every time, then each item of the context in order, colored by who wrote
+    // harness sends every time, then each item of the context in order, colored by who wrote
     // it. The page shows the raw text of each item, not Markdown, because that is what the
     // model sees.
     void ShowContext(JsonArray context, IReadOnlyList<Agent.ItemPlace> places)
     {
         shownContext = context;
         shownPlaces = places;
-        RefreshScaffoldEntry();
+        RefreshHarnessEntry();
         // The items are grouped by request: a line naming the request, then what it sent,
         // then another line and what it returned. The system prompt and tools go in with
         // every request, but are shown once, as the first input to the first request.
@@ -2338,9 +2338,9 @@ class MainForm : Form
             (who, label, text) = ("model", "Model · tool call · " +
                 Toolbox.Summarize((string)item["name"], (string)item["arguments"]), null);
         } else if(type == "function_call_output") {
-            (who, label, text) = ("scaffold", ToolResultLabel(context, item), null);
+            (who, label, text) = ("harness", ToolResultLabel(context, item), null);
         } else {
-            (who, label, text) = ("scaffold", type, item.ToJsonString());
+            (who, label, text) = ("harness", type, item.ToJsonString());
         }
         if(bodyHtml == null && text != null) {
             bodyHtml = $"<div class=\"body\">{WebUtility.HtmlEncode(text)}</div>";
@@ -2357,8 +2357,8 @@ class MainForm : Form
         JsonNode call = context.FirstOrDefault(item =>
             (string)item["type"] == "function_call" && (string)item["call_id"] == callId);
         return call == null
-            ? "Scaffold · tool result"
-            : "Scaffold · result of " +
+            ? "Harness · tool result"
+            : "Harness · result of " +
               Toolbox.Summarize((string)call["name"], (string)call["arguments"]);
     }
 
@@ -2394,7 +2394,7 @@ class MainForm : Form
     // The system prompt as a collapsed block that opens onto a list of the parts step 1
     // joined to make it, each labelled with where its text came from, then the tool
     // definitions step 2 made. The tools are sent beside the instructions, not in them, but
-    // the scaffold sends both with every request, so they are listed together. The texts are
+    // the harness sends both with every request, so they are listed together. The texts are
     // shown in Selected entry: a click on a part shows that part, and a click elsewhere in
     // the block shows the whole prompt, joined exactly as each request sends it, then the
     // tool definitions. Its label starts with place, as an input to that request. It lists
@@ -2421,12 +2421,12 @@ class MainForm : Form
                                  $"{agent.ToolDefinitions.Length:N0} chars"));
         }
         if(count == 0) {
-            return "<div class=\"item scaffold\"><div class=\"label\">" +
-                   PlaceLabel(place, false) + "Scaffold · system prompt · 0 parts</div></div>";
+            return "<div class=\"item harness\"><div class=\"label\">" +
+                   PlaceLabel(place, false) + "Harness · system prompt · 0 parts</div></div>";
         }
-        return "<details class=\"item scaffold\" data-index=\"instructions\">" +
+        return "<details class=\"item harness\" data-index=\"instructions\">" +
                "<summary class=\"label\">" + PlaceLabel(place, false) +
-               $"Scaffold · system prompt · {count} parts</summary>" +
+               $"Harness · system prompt · {count} parts</summary>" +
                $"<div class=\"parts\">{parts}</div></details>";
     }
 
@@ -2434,7 +2434,7 @@ class MainForm : Form
     // when clicked. The key tells OnContextItemClicked which part it is.
     static string PartRow(string key, string label)
     {
-        return $"<div class=\"item scaffold\" data-index=\"{key}\">" +
+        return $"<div class=\"item harness\" data-index=\"{key}\">" +
                $"<div class=\"label\">{WebUtility.HtmlEncode(label)}</div></div>";
     }
 

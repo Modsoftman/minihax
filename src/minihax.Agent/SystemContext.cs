@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The system context: everything the scaffold sends with every request besides the
+// The system context: everything the harness sends with every request besides the
 // conversation. That is the system prompt, which step 1 of the loop (Agent.cs) builds from
 // the parts made here, and the tool definitions of step 2. Each part has a name, and each can
 // be left out, to see what the model does without it. A part left out of a request is simply
