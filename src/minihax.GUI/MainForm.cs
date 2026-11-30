@@ -279,6 +279,11 @@ class MainForm : Form
         Font = new Font("Segoe UI Semibold", 10),
         Cursor = Cursors.Hand,
     };
+    // The panel under the transcript that holds the prompt box and Send. ScaleInput sizes it
+    // and them to the transcript's zoom.
+    readonly Panel inputPanel = new Panel { Dock = DockStyle.Bottom, BackColor = Color.White };
+    readonly Panel promptFrame = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+    readonly Panel sendGap = new Panel { Dock = DockStyle.Right }; // between the box and Send
     readonly ListBox logList = new ListBox {
         Dock = DockStyle.Fill,
         IntegralHeight = false,
@@ -373,20 +378,9 @@ class MainForm : Form
 
         // Docked controls are laid out from the last one added to the first, so each Fill
         // control is added before the controls docked around it.
-        var promptFrame = new Panel {
-            Dock = DockStyle.Fill,
-            BackColor = Color.White,
-            Padding = new Padding(10, 8, 6, 8),
-        };
         promptFrame.Controls.Add(promptBox);
-        var inputPanel = new Panel {
-            Dock = DockStyle.Bottom,
-            Height = 96,
-            BackColor = Color.White,
-            Padding = new Padding(12, 0, 12, 12),
-        };
         inputPanel.Controls.Add(Bordered(promptFrame));
-        inputPanel.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 10 }); // a gap
+        inputPanel.Controls.Add(sendGap);
         inputPanel.Controls.Add(sendButton);
         var conversation = new Panel { Dock = DockStyle.Fill };
         conversation.Controls.Add(transcript);
@@ -489,12 +483,22 @@ class MainForm : Form
         entryMenuItem.CheckedChanged += (sender, e) => ShowLogColumn();
         usageMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
         contextMenuItem.CheckedChanged += (sender, e) => ShowSidePanels();
-        DpiChanged += (sender, e) => SetColumnMinimums();
+        DpiChanged += (sender, e) => {
+            SetColumnMinimums();
+            ScaleInput();
+        };
+        // The prompt box and Send zoom with the transcript: Ctrl+wheel over the page zooms it
+        // (WebView2 raises ZoomFactorChanged), and Ctrl+wheel over them zooms it too.
+        transcript.ZoomFactorChanged += (sender, e) => ScaleInput();
+        promptBox.MouseWheel += OnInputWheel;
+        sendButton.MouseWheel += OnInputWheel;
+        inputPanel.MouseWheel += OnInputWheel;
         sideSplit.DragLimits = SideSplitLimits;
         sideSplit.Drop = DropSideSplit;
         Load += OnLoad;
 
         systemDpi = DeviceDpi; // before the handle exists, the main display's
+        ScaleInput(); // FontScale needs systemDpi
         prefs = Prefs.Load(out prefsError);
         systemPromptOpen = prefs.View.SystemPromptOpen;
         ApplyViewPrefs();
@@ -951,6 +955,7 @@ class MainForm : Form
         foreach(WebView2 view in new[] { transcript, usageView, contextView, timelineView }) {
             view.ZoomFactor = 1;
         }
+        ScaleInput(); // setting ZoomFactor raises no ZoomFactorChanged
         SetLogFontPoints(logDetail, LogFontSize);
         if(LogFontPoints(logList) != LogFontSize) {
             SetLogFontPoints(logList, LogFontSize);
@@ -1107,6 +1112,7 @@ class MainForm : Form
         await contextView.EnsureCoreWebView2Async(webViewEnvironment);
         await timelineView.EnsureCoreWebView2Async(webViewEnvironment);
         transcript.ZoomFactor = PageZoom(prefs.View.ConversationZoom);
+        ScaleInput();
         usageView.ZoomFactor = PageZoom(prefs.View.UsageZoom);
         contextView.ZoomFactor = PageZoom(prefs.View.ContextZoom);
         timelineView.ZoomFactor = PageZoom(prefs.View.TimelineZoom);
@@ -1642,6 +1648,47 @@ class MainForm : Form
             logWrapWidth = 0; // RewrapLog only wraps again when it sees a change
             RewrapLog();
         }
+    }
+
+    // The zoom steps WebView2 takes on Ctrl+wheel, so the prompt box zooms the transcript by
+    // the same steps as the page does.
+    static readonly double[] ZoomSteps =
+        { 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5 };
+
+    // Ctrl+wheel over the prompt box or Send zooms the transcript a step a notch, as Ctrl+wheel
+    // over the page does, and the prompt box and Send follow it (ScaleInput).
+    void OnInputWheel(object sender, MouseEventArgs e)
+    {
+        if((ModifierKeys & Keys.Control) == 0 || e.Delta == 0) {
+            return;
+        }
+        if(e is HandledMouseEventArgs handled) {
+            handled.Handled = true; // zoom, don't also scroll
+        }
+        double zoom = transcript.ZoomFactor;
+        double next = e.Delta > 0
+            ? ZoomSteps.FirstOrDefault(step => step > zoom + 0.001, ZoomSteps[^1])
+            : ZoomSteps.LastOrDefault(step => step < zoom - 0.001, ZoomSteps[0]);
+        transcript.ZoomFactor = next;
+        ScaleInput(); // setting ZoomFactor raises no ZoomFactorChanged
+    }
+
+    // Sizes the prompt box, Send and the panel that holds them to the transcript's zoom, so
+    // they grow and shrink with the conversation. At zoom 1 they have the sizes they were
+    // designed at. Fonts are in the main display's points (see FontScale).
+    void ScaleInput()
+    {
+        float zoom = (float)PageZoom(transcript.ZoomFactor);
+        int Scaled(int pixels) => (int)Math.Round(pixels * zoom);
+        inputPanel.SuspendLayout();
+        promptBox.Font = new Font("Segoe UI", 11 * zoom * FontScale);
+        sendButton.Font = new Font("Segoe UI Semibold", 10 * zoom * FontScale);
+        sendButton.Width = Scaled(88);
+        sendGap.Width = Scaled(10);
+        promptFrame.Padding = new Padding(Scaled(10), Scaled(8), Scaled(6), Scaled(8));
+        inputPanel.Padding = new Padding(Scaled(12), 0, Scaled(12), Scaled(12));
+        inputPanel.Height = Scaled(96);
+        inputPanel.ResumeLayout();
     }
 
     // View > Clear Internal Log: empties the log and the Selected entry box. Only the window's
