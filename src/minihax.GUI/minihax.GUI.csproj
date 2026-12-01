@@ -3,6 +3,9 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- The window runs only on Windows, but the SDK can still build it on Linux, which lets
+         `dotnet build` and `dotnet test` work there. -->
+    <EnableWindowsTargeting Condition="'$(OS)' != 'Windows_NT'">true</EnableWindowsTargeting>
     <UseWindowsForms>true</UseWindowsForms>
     <!-- The project is minihax.GUI, but the app it builds is minihax.exe. -->
     <AssemblyName>minihax</AssemblyName>
