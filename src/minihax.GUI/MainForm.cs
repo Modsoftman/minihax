@@ -1089,13 +1089,13 @@ class MainForm : Form
             WindowState = FormWindowState.Maximized;
         }
         columnsPlaced = true;
-        // Usage and cost starts at the height of its empty page: one line of 12px text with 8px
-        // of padding above and below, 33 CSS pixels. It is set here, before the window first
+        // Usage and cost starts at the height of its empty page: one line of 11px text, 1.3
+        // lines high, with 6px of padding above and below, 26.3 CSS pixels. It is set here, before the window first
         // appears, so that nothing jumps when the page loads. WebView2 scales a page by the
         // display's scale and also by the Windows "Text size" setting, which WinForms leaves
         // out, so both are applied. It keeps its height when the window is resized, so the
         // timeline gets the rest.
-        SetUsageHeight((int)Math.Ceiling(33.0 * PageScale));
+        SetUsageHeight((int)Math.Ceiling(26.3 * PageScale));
         usageSplit.FixedPanel = FixedPanel.Panel1;
         promptBox.Focus();
 
@@ -1894,15 +1894,18 @@ class MainForm : Form
     }
 
     // The usage page shows what it is sent, and reports its height, in screen pixels, each
-    // time that changes, as when new numbers arrive or a narrow column wraps them.
+    // time that changes, as when new numbers arrive or a narrow column wraps them. The page
+    // keeps room for its scrollbar: otherwise dragging the panel shorter than the page brings
+    // the scrollbar in, which narrows the page, which reports its height, which moves the
+    // splitter straight back.
     Task LoadUsagePage()
     {
-        return LoadPage(usageView, UsageStyle,
+        return LoadPage(usageView, UsageStyle + "html { scrollbar-gutter: stable; }",
             "<div id=\"usage\"><div class=\"note\">No requests yet.</div></div><script>" +
             "window.chrome.webview.addEventListener('message', e => {" +
             " document.getElementById('usage').innerHTML = e.data; });" +
-            "new ResizeObserver(() => window.chrome.webview.postMessage(String(" +
-            " Math.ceil(document.body.offsetHeight * window.devicePixelRatio))))" +
+            "new ResizeObserver(() => window.chrome.webview.postMessage(String(Math.ceil(" +
+            " document.body.getBoundingClientRect().height * window.devicePixelRatio))))" +
             ".observe(document.body);" +
             "</script>");
     }

@@ -506,7 +506,7 @@ The panel shows the whole conversation, from `agent.Stats`. At the top is the **
 
 A figure that leaves something out is never shown as complete: the total reads `at least $…` or `unknown`, a warning says how many requests are not fully priced, partial cells end in `*`, and the savings and share say how many requests they cover. The cache writes row is labeled **Cache writes (est.)**, since its counts are inferred (see "Inferred cache writes").
 
-The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page before the window appears, so nothing jumps. After that the page reports its height whenever that changes, and `FitUsagePanel` moves the splitter to match, up to two thirds of the column. It keeps that height when the window is resized, so the request timeline gets the rest.
+The panel is only as tall as its contents. `OnLoad` gives it the height of its empty page before the window appears, so nothing jumps. After that the page reports its height whenever that changes, and `FitUsagePanel` moves the splitter to match, up to two thirds of the column. It keeps that height when the window is resized, so the request timeline gets the rest. You can drag it shorter, and the page then scrolls. The page always keeps room for its scrollbar. Without that room, the scrollbar appearing would make the page narrower, the page would report its size, and the splitter would jump straight back.
 
 The panel updates whenever the context does, so a request appears at step 7. `OnContextChanged` copies the figures on the loop's thread, before the loop can add to them.
 
