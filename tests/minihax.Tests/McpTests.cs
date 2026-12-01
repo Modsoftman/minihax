@@ -254,14 +254,7 @@ public class McpTests
     public void StdioServer_ToolIsListedAndCalled()
     {
         using var t = new TestSetup();
-        string script = t.WriteFile("fake-mcp.ps1", StdioServerScript);
-        t.WriteMcpConfig(new JsonObject {
-            ["shout"] = new JsonObject {
-                ["command"] = "powershell",
-                ["args"] = new JsonArray("-NoProfile", "-ExecutionPolicy", "Bypass",
-                                         "-File", script),
-            },
-        });
+        t.WriteMcpConfig(new JsonObject { ["shout"] = StdioServerCommand(t) });
 
         Agent agent = t.CreateAgent();
 
@@ -282,10 +275,15 @@ public class McpTests
     {
         using var t = new TestSetup();
         t.WriteMcpConfig(new JsonObject {
-            ["dies"] = new JsonObject {
-                ["command"] = "cmd",
-                ["args"] = new JsonArray("/c", "echo cannot start 1>&2 & exit 1"),
-            },
+            ["dies"] = OperatingSystem.IsWindows()
+                ? new JsonObject {
+                    ["command"] = "cmd",
+                    ["args"] = new JsonArray("/c", "echo cannot start 1>&2 & exit 1"),
+                  }
+                : new JsonObject {
+                    ["command"] = "sh",
+                    ["args"] = new JsonArray("-c", "echo cannot start >&2; exit 1"),
+                  },
         });
 
         McpServer server = t.CreateAgent().McpServers.Single();
@@ -320,5 +318,58 @@ public class McpTests
             [Console]::Out.WriteLine(($reply | ConvertTo-Json -Depth 10 -Compress))
             [Console]::Out.Flush()
         }
+        """;
+
+    // The command that starts the fake server on this machine. Windows runs the PowerShell
+    // above; other systems run the same server as a shell script, since they have no
+    // PowerShell on the PATH to run it.
+    static JsonObject StdioServerCommand(TestSetup t) =>
+        OperatingSystem.IsWindows()
+            ? new JsonObject {
+                ["command"] = "powershell",
+                ["args"] = new JsonArray("-NoProfile", "-ExecutionPolicy", "Bypass",
+                                         "-File", t.WriteFile("fake-mcp.ps1", StdioServerScript)),
+              }
+            : new JsonObject {
+                ["command"] = "sh",
+                ["args"] = new JsonArray(t.WriteFile("fake-mcp.sh", PosixStdioServerScript)),
+              };
+
+    // The same server as a shell script, for systems without PowerShell. Each message is one
+    // line, so the method, the id and the arguments are read out of it with sed.
+    const string PosixStdioServerScript = """
+        while IFS= read -r line; do
+            id=$(printf '%s\n' "$line" |
+                 sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\([^,}]*\).*/\1/p')
+            if [ -z "$id" ]; then
+                continue
+            fi
+            method=$(printf '%s\n' "$line" |
+                     sed -n 's/.*"method"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+            case "$method" in
+                initialize)
+                    result='{"protocolVersion":"2025-06-18"'
+                    result="$result"',"capabilities":{"tools":{}}'
+                    result="$result"',"serverInfo":{"name":"fake-stdio","version":"1.0"}}'
+                    ;;
+                tools/list)
+                    tool='{"name":"shout","description":"Upper-cases text"'
+                    tool="$tool"',"inputSchema":{"type":"object"'
+                    tool="$tool"',"properties":{"text":{"type":"string"}}}}'
+                    result="{\"tools\":[$tool]}"
+                    ;;
+                tools/call)
+                    text=$(printf '%s\n' "$line" |
+                           sed -n 's/.*"text"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+                    up=$(printf '%s' "$text" | tr '[:lower:]' '[:upper:]')
+                    result="{\"content\":[{\"type\":\"text\",\"text\":\"$up\"}]}"
+                    ;;
+                *)
+                    result='{}'
+                    ;;
+            esac
+            printf 'handled %s\n' "$method" >&2
+            printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+        done
         """;
 }
