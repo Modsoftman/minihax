@@ -4,6 +4,9 @@
        line and window run as separate processes against a fake server on localhost. -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Built on Linux too, so `dotnet build` works there; the smoke tests themselves need
+         Windows, since they start the window. -->
+    <EnableWindowsTargeting Condition="'$(OS)' != 'Windows_NT'">true</EnableWindowsTargeting>
     <!-- Only for UI Automation (System.Windows.Automation), which drives the window, and
          System.Drawing, which saves a picture of it. -->
     <UseWPF>true</UseWPF>

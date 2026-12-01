@@ -673,6 +673,8 @@ minihax leaves out things a real harness needs, to keep the loop easy to read. I
 
 From the top-level folder, `dotnet build` builds every project, `dotnet run --project src/minihax.GUI` starts the app, and `dotnet run --project src/minihax.CLI` starts the command line. A running copy of either locks its files in `bin\Debug`, so stop it before you rebuild.
 
+The SDK builds the window and the smoke tests on Linux too, so `dotnet build` works there. Only running them needs Windows: `src/minihax.CLI` runs on Linux, but the window does not, and `dotnet test` at the top level starts the smoke tests, which need `Microsoft.WindowsDesktop.App`.
+
 In VS Code with the C# extension (`ms-dotnettools.csharp`), pick a configuration in **Run and Debug** (`.vscode/launch.json`), then press **F5**. Both build the whole solution first, with the `build minihax` task in `.vscode/tasks.json`, and start in the repository root.
 
 - **Debug minihax GUI** starts the window.
