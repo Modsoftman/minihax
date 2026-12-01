@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Which MCP servers to connect to, read from .minihax/mcp.json under the working directory.
+// Which MCP servers to connect to, read from ~/.minihax/mcp.json (see MinihaxHome).
 // The file has the shape Claude Code's .mcp.json has, so a server's entry can be copied from
 // one to the other:
 //
@@ -38,12 +38,14 @@ public record McpServerConfig(
     // Where the server is, for people: its URL, or its command line.
     public string Where => Type == "http" ? Url
                          : Type == "stdio" ? string.Join(" ", new[] { Command }.Concat(Args))
-                         : McpConfig.FilePath;
+                         : McpConfig.DisplayPath;
 }
 
 public static class McpConfig
 {
-    public const string FilePath = "./.minihax/mcp.json";
+    // The file's full path, and as it is shown to people and the model: ~/.minihax/mcp.json.
+    public static string FilePath => Path.Combine(MinihaxHome.Folder, "mcp.json");
+    public static string DisplayPath => MinihaxHome.Display(FilePath);
 
     // A server's name becomes part of each of its tools' names, mcp__<server>__<tool>, and
     // the API allows only these characters in a tool's name.
@@ -52,8 +54,10 @@ public static class McpConfig
     // Reads the file. No file means no servers. Throws InvalidOperationException, with a
     // message that says what is wrong, for a file that cannot be used at all; an entry that
     // cannot be used comes back with its Error.
-    public static List<McpServerConfig> Load(string path = FilePath)
+    public static List<McpServerConfig> Load(string path = null)
     {
+        path ??= FilePath;
+        string shown = MinihaxHome.Display(path);
         var servers = new List<McpServerConfig>();
         if(!File.Exists(path)) {
             return servers;
@@ -62,10 +66,10 @@ public static class McpConfig
         try {
             root = JsonNode.Parse(File.ReadAllText(path))?.AsObject();
         } catch(Exception ex) when(ex is JsonException || ex is InvalidOperationException) {
-            throw new InvalidOperationException($"{path} is not a JSON object: {ex.Message}");
+            throw new InvalidOperationException($"{shown} is not a JSON object: {ex.Message}");
         }
         if(root?["mcpServers"] is not JsonObject entries) {
-            throw new InvalidOperationException($"{path} has no \"mcpServers\" object.");
+            throw new InvalidOperationException($"{shown} has no \"mcpServers\" object.");
         }
         foreach(var (name, value) in entries) {
             try {
@@ -80,7 +84,7 @@ public static class McpConfig
 
     static McpServerConfig Parse(string name, JsonObject entry)
     {
-        string where = $"Server \"{name}\" in {FilePath}";
+        string where = $"Server \"{name}\" in {DisplayPath}";
         if(!ServerName.IsMatch(name)) {
             throw new InvalidOperationException(
                 $"{where}: a name may have only letters, digits, - and _, at most 32.");
@@ -134,6 +138,6 @@ public static class McpConfig
         return Regex.Replace(value, @"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", match =>
             Environment.GetEnvironmentVariable(match.Groups[1].Value) ??
             throw new InvalidOperationException(
-                $"{FilePath} uses ${{{match.Groups[1].Value}}}, which is not set."));
+                $"{DisplayPath} uses ${{{match.Groups[1].Value}}}, which is not set."));
     }
 }

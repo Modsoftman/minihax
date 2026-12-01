@@ -69,7 +69,7 @@ public class McpServer : IDisposable
         this.log = log;
     }
 
-    // Connects to every server in .minihax/mcp.json, one after another. A server that cannot
+    // Connects to every server in ~/.minihax/mcp.json, one after another. A server that cannot
     // be reached is logged and left out, as is the whole file if it cannot be read: MCP
     // servers add tools, and minihax works without them. httpHandler is for tests.
     public static List<McpServer> ConnectAll(Action<string, string> log,
@@ -80,15 +80,17 @@ public class McpServer : IDisposable
         try {
             configs = McpConfig.Load();
         } catch(InvalidOperationException ex) {
-            log($"MCP: no servers, because {McpConfig.FilePath} cannot be used: {ex.Message}",
+            log($"MCP: no servers, because {McpConfig.DisplayPath} cannot be used: {ex.Message}",
                 null);
             return servers;
         }
         if(configs.Count == 0) {
-            log($"MCP: no servers, as there is no {McpConfig.FilePath}", null);
+            log(File.Exists(McpConfig.FilePath)
+                    ? $"MCP: no servers in {McpConfig.DisplayPath}"
+                    : $"MCP: no servers, as there is no {McpConfig.DisplayPath}", null);
             return servers;
         }
-        log($"MCP: {configs.Count} server(s) in {McpConfig.FilePath}: " +
+        log($"MCP: {configs.Count} server(s) in {McpConfig.DisplayPath}: " +
             string.Join(", ", configs.Select(config => config.Name)),
             File.ReadAllText(McpConfig.FilePath));
         foreach(McpServerConfig config in configs) {

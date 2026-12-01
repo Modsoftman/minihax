@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// MCP servers: reading .minihax/mcp.json, the handshake, the servers' tools in requests, and
+// MCP servers: reading ~/.minihax/mcp.json, the handshake, the servers' tools in requests, and
 // tool calls going to the server and their results back to the model, over both transports.
 // The HTTP server is FakeMcpServer, reached through the same fake network as the model. The
 // stdio server is a PowerShell script, a real process speaking MCP on its standard streams.
@@ -177,26 +177,73 @@ public class McpTests
         Assert.Contains(t.Log, entry => entry.Summary.StartsWith("MCP missing: not connected"));
         Assert.Contains("mcp__fake__echo", agent.ToolDefinitions);
         string reply = Commands.Run(agent, "/mcp").Reply;
-        Assert.Contains("nokey: ./.minihax/mcp.json\n  not connected:", reply);
+        Assert.Contains("nokey: ~/.minihax/mcp.json\n  not connected:", reply);
         Assert.Contains("mcp__fake__echo: Returns its text.", reply);
     }
 
-    // With no mcp.json there are no servers, no MCP part and no extra tools; a file that is
-    // not JSON is the same, and the log says why.
+    // With no servers in mcp.json there is no MCP part and no extra tools; a file that is not
+    // JSON is the same, and the log says why.
     [Fact]
-    public void NoOrBadConfig_MeansNoServers()
+    public void EmptyOrBadConfig_MeansNoServers()
     {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
         Assert.Empty(agent.McpServers);
+        Assert.Contains(t.Log, entry => entry.Summary == "MCP: no servers in ~/.minihax/mcp.json");
         Assert.Contains(t.Log, entry => entry.Summary.StartsWith(
             "1. No MCP Tools part"));
         Assert.Contains("No MCP servers", Commands.Run(agent, "/mcp").Reply);
 
-        t.WriteFile(Path.Combine(".minihax", "mcp.json"), "{ not json");
+        File.WriteAllText(Path.Combine(t.Home, "mcp.json"), "{ not json");
         Assert.Empty(t.CreateAgent().McpServers);
         Assert.Contains(t.Log, entry => entry.Summary.StartsWith(
-            "MCP: no servers, because ./.minihax/mcp.json cannot be used"));
+            "MCP: no servers, because ~/.minihax/mcp.json cannot be used"));
+    }
+
+    // With no mcp.json at all, the agent writes the default one, built into minihax, before
+    // it connects, so the very first run already has the time server.
+    [Fact]
+    public void NoConfig_WritesTheDefault_AndConnectsToIt()
+    {
+        using var t = new TestSetup();
+        string path = Path.Combine(t.Home, "mcp.json");
+        File.Delete(path);
+
+        Agent agent = t.CreateAgent();
+
+        Assert.Equal(File.ReadAllText(Path.Combine(RepoRoot(), "src", "minihax.Agent",
+                                                   "default-mcp.json")).Replace("\r\n", "\n"),
+                     File.ReadAllText(path).Replace("\r\n", "\n"));
+        Assert.Contains(t.Log, entry => entry.Summary ==
+                                        "MCP: wrote the default ~/.minihax/mcp.json");
+        Assert.Equal(new[] { "time" }, agent.McpServers.Select(s => s.Config.Name));
+        Assert.Equal("https://time.now/mcp", agent.McpServers[0].Config.Url);
+    }
+
+    // An mcp.json that is there is never changed: a server taken out of it stays out.
+    [Fact]
+    public void ExistingConfig_IsLeftAsItIs()
+    {
+        using var t = new TestSetup();
+        string path = Path.Combine(t.Home, "mcp.json");
+        const string mine = "{ \"mcpServers\": {} }  ";
+        File.WriteAllText(path, mine);
+
+        Agent agent = t.CreateAgent();
+
+        Assert.Equal(mine, File.ReadAllText(path));
+        Assert.Empty(agent.McpServers);
+        Assert.DoesNotContain(t.Log, entry => entry.Summary.StartsWith("MCP: wrote"));
+    }
+
+    // The top folder of the repository: the one holding minihax.slnx.
+    static string RepoRoot()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while(!File.Exists(Path.Combine(folder.FullName, "minihax.slnx"))) {
+            folder = folder.Parent;
+        }
+        return folder.FullName;
     }
 
     // A server minihax starts itself, speaking MCP as lines of JSON on its standard input and

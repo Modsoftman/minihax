@@ -3,7 +3,7 @@
 using System.Linq;
 using System.Text;
 
-// /mcp: lists the MCP servers in .minihax/mcp.json, whether each is connected, and its tools.
+// /mcp: lists the MCP servers in ~/.minihax/mcp.json, whether each is connected, and its tools.
 // The servers are connected when minihax starts; to change them, edit the file and restart.
 public class McpCommand : Command
 {
@@ -15,9 +15,9 @@ public class McpCommand : Command
     {
         if(agent.McpServers.Count == 0) {
             return new CommandResult(
-                $"No MCP servers. List them in {McpConfig.FilePath} and start minihax again.");
+                $"No MCP servers. List them in {McpConfig.DisplayPath} and start minihax again.");
         }
-        var text = new StringBuilder($"MCP servers in {McpConfig.FilePath}:\n");
+        var text = new StringBuilder($"MCP servers in {McpConfig.DisplayPath}:\n");
         foreach(McpServer server in agent.McpServers) {
             text.Append($"\n{server.Name}: {server.Config.Where}\n");
             if(!server.Connected) {

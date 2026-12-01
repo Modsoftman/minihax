@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Tests for project memory (Memories.cs and the three memory tools). The tools are driven
+// Tests for memory (Memories.cs and the three memory tools). The tools are driven
 // through the real loop, as the model would call them, in a temporary project folder; the
 // tests then look at the files on disk and at the system prompt later requests send. Each
 // starts in an empty project, with no memories, rather than TestSetup's standard one.
@@ -35,11 +35,11 @@ public class MemoryTests
         });
     }
 
-    static string Folder(TestSetup t) => Path.Combine(t.Folder, ".minihax", "memories");
+    static string Folder(TestSetup t) => Path.Combine(t.Home, "memories");
     static string IndexPath(TestSetup t) => Path.Combine(Folder(t), "MEMORY.md");
 
     static string MemoryPart(Agent agent) =>
-        agent.InstructionParts.Single(part => part.Name == "Project Memory").Text;
+        agent.InstructionParts.Single(part => part.Name == "Memory").Text;
 
     // The modified time changes with every save, so tests compare the rest of the file.
     static string WithoutTime(string file) =>
@@ -57,10 +57,10 @@ public class MemoryTests
         Agent agent = t.CreateAgent();
         agent.Ask("Hi");
 
-        Assert.Contains("# Project Memory", MemoryPart(agent));
+        Assert.Contains("# Memory", MemoryPart(agent));
         Assert.EndsWith("There are no memories yet.", MemoryPart(agent));
         Assert.StartsWith("no index yet", agent.InstructionParts[^1].Source);
-        Assert.False(Directory.Exists(Path.Combine(t.Folder, ".minihax")));
+        Assert.False(Directory.Exists(Folder(t)));
     }
 
     // A save writes the memory in Claude Code's format, with front matter the harness made,
@@ -103,7 +103,7 @@ public class MemoryTests
             "test when a change only touches Markdown/docs\n",
             File.ReadAllText(IndexPath(t)));
         Assert.StartsWith("Created memory 'no-tests-for-docs-changes' in " +
-                          ".minihax/memories/no-tests-for-docs-changes.md.", result);
+                          "~/.minihax/memories/no-tests-for-docs-changes.md.", result);
         Assert.Contains("MEMORY.md now:\n\n- [No tests for docs changes]", result);
         // Written as UTF-8 with no byte order mark, like the samples.
         Assert.NotEqual(0xEF, File.ReadAllBytes(IndexPath(t))[0]);
@@ -267,13 +267,13 @@ public class MemoryTests
         t.Server.Reply(Sse.Message("ok"));
         agent.Ask("New conversation");
         string afterClear = (string)t.Server.Requests[^1].Body["instructions"];
-        Assert.Contains("## Index (./.minihax/memories/MEMORY.md)\n\n" + line, afterClear);
+        Assert.Contains("## Index (~/.minihax/memories/MEMORY.md)\n\n" + line, afterClear);
         Assert.DoesNotContain("The secret body", afterClear);
 
         // A restart reads the same files.
         Agent restarted = t.CreateAgent();
         Assert.Equal(afterClear, restarted.Instructions);
-        Assert.Equal("./.minihax/memories/MEMORY.md", restarted.InstructionParts[^1].Source);
+        Assert.Equal("~/.minihax/memories/MEMORY.md", restarted.InstructionParts[^1].Source);
     }
 
     // An index with nothing in it counts as no memories, and one that is too long is cut.
@@ -314,8 +314,8 @@ public class MemoryTests
         string result = Save(t, t.CreateAgent(), name, description, content, type);
 
         Assert.StartsWith(expected, result);
-        Assert.Equal(new[] { t.AuthPath },
-                     Directory.GetFiles(t.Folder, "*", SearchOption.AllDirectories));
+        Assert.Equal(new[] { t.AuthPath, Path.Combine(t.Home, "mcp.json") },
+                     Directory.GetFiles(t.Folder, "*", SearchOption.AllDirectories).Order());
     }
 
     // The limits on a name, a description and the content.

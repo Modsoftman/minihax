@@ -229,6 +229,9 @@ class MainForm : Form
         Checked = true,
         ShortcutKeys = Keys.Control | Keys.K,
     };
+    readonly ToolStripMenuItem changeFolderItem = new ToolStripMenuItem("&Change Folder...") {
+        ShortcutKeys = Keys.Control | Keys.O, Enabled = false,
+    };
     readonly ToolStripMenuItem resetViewItem = new ToolStripMenuItem("&Reset");
     readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
         ShortcutKeys = Keys.Control | Keys.Shift | Keys.L,
@@ -360,7 +363,7 @@ class MainForm : Form
     // The requests as the timeline last showed them, so a click on one can describe it.
     IReadOnlyList<RequestStats> shownRequests = new RequestStats[0];
 
-    // The preferences read from ./.minihax/prefs.json when the window opened (see Prefs.cs),
+    // The preferences read from ~/.minihax/prefs.json when the window opened (see Prefs.cs),
     // and why they could not be read, for the log. OnFormClosing writes them back.
     readonly Prefs prefs;
     readonly string prefsError;
@@ -401,11 +404,14 @@ class MainForm : Form
             split.SplitterWidth = 8;
         }
 
-        // The menu: File > Exit, and View with a check box for each part that can be hidden,
-        // an item that resets zoom and column widths, and one that clears the log.
+        // The menu: File > Change Folder and Exit, and View with a check box for each part
+        // that can be hidden, an item that resets zoom and column widths, and one that clears
+        // the log.
         var exitItem = new ToolStripMenuItem("E&xit") { ShortcutKeyDisplayString = "Alt+F4" };
         exitItem.Click += (sender, e) => Close();
-        menu.Items.Add(new ToolStripMenuItem("&File", null, exitItem));
+        changeFolderItem.Click += (sender, e) => ChangeFolder();
+        menu.Items.Add(new ToolStripMenuItem("&File", null,
+            changeFolderItem, new ToolStripSeparator(), exitItem));
         menu.Items.Add(new ToolStripMenuItem("&View", null,
             logMenuItem, entryMenuItem, contextMenuItem, usageMenuItem,
             new ToolStripSeparator(),
@@ -1187,6 +1193,7 @@ class MainForm : Form
         sendButton.Enabled = !busy && agent != null;
         modelMenu.Enabled = !busy && agent != null;
         systemContextMenu.Enabled = !busy && agent != null;
+        changeFolderItem.Enabled = !busy && agent != null;
         UpdateStatus();
     }
 
@@ -1349,6 +1356,53 @@ class MainForm : Form
                        (included && other != null && otherGuidance ? $" {other} omitted." : "") +
                        (cleared ? " Conversation cleared." : "");
         transcriptHtml.Append($"<div class=\"command\">{WebUtility.HtmlEncode(reply)}</div>");
+        ShowTranscript();
+        ShowContext(shownContext, shownPlaces);
+        UpdateStatus();
+    }
+
+    // Changes the working directory, which relative tool paths resolve against, with the
+    // standard Windows folder picker. The system prompt gives the working directory and holds
+    // its ./AGENTS.md, and must stay the same for a whole conversation, so this starts a new
+    // one, as /clear does: step 1 then builds the prompt for the new folder. A conversation
+    // in progress is cleared only if you agree. MCP servers already started keep the folder
+    // they started in.
+    void ChangeFolder()
+    {
+        using var picker = new FolderBrowserDialog {
+            Description = "Choose the folder minihax works in",
+            UseDescriptionForTitle = true,
+            InitialDirectory = Environment.CurrentDirectory,
+            SelectedPath = Environment.CurrentDirectory,
+        };
+        if(picker.ShowDialog(this) != DialogResult.OK ||
+           string.Equals(picker.SelectedPath, Environment.CurrentDirectory,
+                         StringComparison.OrdinalIgnoreCase)) {
+            return;
+        }
+        if(agent.HasConversation) {
+            DialogResult answer = MessageBox.Show(this,
+                $"Changing the folder to {picker.SelectedPath} starts a new conversation, " +
+                "since the system prompt names the folder and holds its AGENTS.md.\n\n" +
+                "Clear the conversation and change the folder?",
+                "Change folder", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            if(answer != DialogResult.OK) {
+                return;
+            }
+        }
+        try {
+            Environment.CurrentDirectory = picker.SelectedPath;
+        } catch(Exception ex) when(ex is IOException || ex is UnauthorizedAccessException) {
+            ShowError(ex);
+            ShowTranscript();
+            return;
+        }
+        Text = $"minihax - {Environment.CurrentDirectory}";
+        Log($"Working directory: {Environment.CurrentDirectory}", null);
+        agent.Clear(); // step 1 again, for the new folder
+        transcriptHtml.Clear();
+        string note = $"Folder: {Environment.CurrentDirectory}. New conversation.";
+        transcriptHtml.Append($"<div class=\"command\">{WebUtility.HtmlEncode(note)}</div>");
         ShowTranscript();
         ShowContext(shownContext, shownPlaces);
         UpdateStatus();

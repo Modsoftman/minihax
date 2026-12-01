@@ -2,14 +2,14 @@
 
 using System.Text.Json.Nodes;
 
-// Saves a project memory (Memories.cs): writes its file, with front matter the harness makes,
+// Saves a memory (Memories.cs): writes its file, with front matter the harness makes,
 // and adds or updates its line in the index.
 public class SaveMemoryTool : Tool
 {
     public override string Name => "save_memory";
 
     public override string Description =>
-        "Save a project memory for later conversations, or replace the memory of the same " +
+        "Save a memory for later conversations, or replace the memory of the same " +
         "name. Give only the facts: the harness writes the file's front matter and its line " +
         "in the index, MEMORY.md, whose title is made from the name. Types: user (who the user " +
         "is), feedback (guidance on how to work, with the reason), project (decisions, goals " +

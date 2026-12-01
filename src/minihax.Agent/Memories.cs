@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
-// Project memory: facts the model keeps for later conversations in the same project, in the
-// format of Claude Code's auto-memory. Each memory is a Markdown file in ./.minihax/memories/
-// with YAML front matter, and MEMORY.md is an index with one line per memory:
+// Memory: facts the model keeps for later conversations, in whichever project, in the format
+// of Claude Code's auto-memory. Each memory is a Markdown file in ~/.minihax/memories/ (see
+// MinihaxHome) with YAML front matter, and MEMORY.md is an index with one line per memory:
 //
-//   .minihax/memories/
+//   ~/.minihax/memories/
 //       MEMORY.md               - [Build environment](build-environment.md) — Needs .NET 10
 //       build-environment.md    ---
 //                               name: build-environment
@@ -32,7 +32,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-// Reads and writes the project's memories, and builds the part of the system prompt that
+// Reads and writes the memories, and builds the part of the system prompt that
 // describes them.
 public static class Memories
 {
@@ -71,22 +71,23 @@ public static class Memories
     // read it are created by reflection, with no arguments to pass it in.
     public static string SessionId { get; private set; } = "";
 
-    // The memory folder, in the working directory, where the project's relative paths resolve.
-    // Each project therefore has memories of its own.
-    public static string Folder => Path.GetFullPath(Path.Combine(".minihax", "memories"));
+    // The memory folder, in minihax's own folder rather than the project's, so one memory
+    // serves every project.
+    public static string Folder => Path.Combine(MinihaxHome.Folder, "memories");
 
     static string IndexPath => Path.Combine(Folder, IndexName);
 
-    // The index as the prompt names it: relative to the working directory, which the
-    // Environment part gives in full, so that the prompt's lines stay short.
-    static string ShownIndexPath => "./" + Files.Display(IndexPath);
+    // The index as the prompt names it, ~/.minihax/memories/MEMORY.md, so that the prompt's
+    // lines stay short.
+    static string ShownIndexPath => MinihaxHome.Display(IndexPath);
 
     // How and when the model should use memory. Step 1 puts it in the system prompt, followed
     // by the index. Each paragraph is wrapped to fit the source width; the model reads a line
     // break inside a paragraph as a space.
     public const string Guidance = """
-        You have a persistent memory for this project, kept in .minihax/memories/. It is how
-        what you learn in one conversation reaches the next. The memory tools are the one
+        You have a persistent memory, kept in ~/.minihax/memories/. It is how what you learn
+        in one conversation reaches the next. It is the same memory in every project, so say
+        which project a project memory is about. The memory tools are the one
         exception to not editing files: use save_memory, recall_memory and delete_memory for
         it, never other tools. Each memory is a Markdown file; the harness writes its front
         matter and keeps the index, MEMORY.md, up to date. Changes are saved at once.
@@ -94,9 +95,9 @@ public static class Memories
         Only the index is included below. Before a task that a memory could help with, read
         that memory with recall_memory.
 
-        Save durable, project-specific knowledge that will be useful in later conversations,
-        without being asked: architectural decisions, coding conventions, the user's
-        preferences for this project, constraints of the environment, and lessons learned.
+        Save durable knowledge that will be useful in later conversations, without being
+        asked: architectural decisions, coding conventions, the user's preferences,
+        constraints of the environment, and lessons learned.
         When the user asks you to remember something, save it. Before saving, check the index
         for a memory on the same subject, and save under its name to update it rather than
         making a duplicate. When a memory turns out to be wrong or out of date, correct it or
@@ -122,14 +123,14 @@ public static class Memories
         it still exists.
         """;
 
-    // The Project Memory part of the system prompt (a PromptPart, hence the name): the
+    // The Memory part of the system prompt (a PromptPart, hence the name): the
     // guidance above, then the index as it is on disk now, or a note that there is none.
     // Step 1 calls this once per conversation and passes that conversation's id, which saved
     // memories record. It never throws: an index that cannot be read is reported in the part.
     public static PromptPart PromptPart(string sessionId)
     {
         SessionId = sessionId;
-        string text = "# Project Memory\n\n" + Guidance + "\n\n";
+        string text = "# Memory\n\n" + Guidance + "\n\n";
         string source;
         try {
             string index = ReadIndex();
@@ -148,7 +149,7 @@ public static class Memories
             source = $"{ShownIndexPath}, which could not be read";
             text += $"The memory index could not be read: {ex.Message}";
         }
-        return new PromptPart(SystemContext.ProjectMemory, source, text);
+        return new PromptPart(SystemContext.MemoryPart, source, text);
     }
 
     // The index with LF line endings, or null if there is none or it lists nothing. A missing
@@ -215,7 +216,7 @@ public static class Memories
         }
         WriteIndex(lines);
         return $"{(replaced ? "Replaced" : "Created")} memory '{name}' in " +
-               $"{Files.Display(file)}.\n\n{IndexReport()}";
+               $"{MinihaxHome.Display(file)}.\n\n{IndexReport()}";
     }
 
     // A memory's whole file, front matter included.
@@ -296,7 +297,7 @@ public static class Memories
             throw new ArgumentException($"'{name}' is a Windows device name; choose another");
         }
         // The pattern already rules out leaving the folder. This checks it again, in case the
-        // pattern is ever loosened. (A junction placed at .minihax/memories is not guarded
+        // pattern is ever loosened. (A junction placed at ~/.minihax/memories is not guarded
         // against: whoever can make one can write the files anyway.)
         string path = Path.GetFullPath(Path.Combine(Folder, name + ".md"));
         if(!string.Equals(Path.GetDirectoryName(path), Folder,

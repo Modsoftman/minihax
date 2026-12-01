@@ -34,11 +34,11 @@ public class SystemContext
     public const string ModelGuidance = "Model guidance";
     public const string EnvironmentPart = "Environment";
     public const string ProjectContext = "Project Context";
-    public const string ProjectMemory = "Project Memory";
+    public const string MemoryPart = "Memory";
     public const string McpToolsPart = "MCP Tools";
     public const string ToolDefinitionsPart = "Local Tools";
     public static readonly IReadOnlyList<string> PartNames = new[] {
-        FixedGuidance, ModelGuidance, EnvironmentPart, ProjectContext, ProjectMemory,
+        FixedGuidance, ModelGuidance, EnvironmentPart, ProjectContext, MemoryPart,
         McpToolsPart, ToolDefinitionsPart,
     };
 
@@ -124,7 +124,7 @@ public class SystemContext
     }
 
     // The parts of the system prompt, in order: guidance (Fixed or Model), facts about this
-    // machine, ./AGENTS.md if there is one, the project memory index (Memories.cs), then what
+    // machine, ./AGENTS.md if there is one, the memory index (Memories.cs), then what
     // the MCP servers asked the model to know, if any did. Each is logged, or logged as
     // omitted; only the included ones are returned. conversationId is the conversation the
     // memory tools save in.

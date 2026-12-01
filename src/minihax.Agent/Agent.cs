@@ -31,12 +31,13 @@
 // with the codex CLI's login, is CodexClient.cs.
 //
 // Besides its own tools, the agent can offer the model the tools of MCP servers, listed in
-// .minihax/mcp.json (the Mcp folder). It connects to them before step 1, so that what they
+// ~/.minihax/mcp.json (the Mcp folder). It connects to them before step 1, so that what they
 // say goes into steps 1 and 2. To the loop an MCP tool is a tool like any other.
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -52,7 +53,7 @@ public class Agent : IDisposable
     readonly Action<string, string> log; // (one-line summary, full detail or null)
     readonly CodexClient codex; // the login and the endpoint
     readonly Toolbox toolbox;
-    readonly List<McpServer> mcpServers; // from .minihax/mcp.json, connected or not
+    readonly List<McpServer> mcpServers; // from ~/.minihax/mcp.json, connected or not
     JsonArray tools; // the definitions of the tools offered, as each request sends them
     string systemPrompt;
     JsonArray context = new JsonArray();
@@ -110,7 +111,7 @@ public class Agent : IDisposable
     // The token counts and timing of each request, for the current turn and the conversation.
     public UsageTotals Stats { get; } = new UsageTotals();
 
-    // The MCP servers in .minihax/mcp.json, in its order, each connected or with the reason it
+    // The MCP servers in ~/.minihax/mcp.json, in its order, each connected or with the reason it
     // is not. Their tools are in every request, after minihax's own.
     public IReadOnlyList<McpServer> McpServers => mcpServers;
 
@@ -130,6 +131,13 @@ public class Agent : IDisposable
         Settings = new ModelSettings(log);
         codex = new CodexClient(httpHandler, authPath); // throws if there is no login
         log($"Credentials read from {codex.AuthPath}; requests go to {codex.ApiUrl}", null);
+
+        // ~/.minihax, with the default mcp.json if it has none, so a first run already has
+        // the default servers.
+        string created = MinihaxHome.EnsureCreated();
+        if(created != null) {
+            log(created, File.ReadAllText(McpConfig.FilePath));
+        }
 
         // Connect to the MCP servers first: their instructions are part of the system prompt,
         // and their tools are added in step 2. This can take a while, since a server may have

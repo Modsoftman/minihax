@@ -291,13 +291,13 @@ public class SmokeTests
         };
         // The real endpoint, whatever the shell running the tests has set.
         start.Environment.Remove("MINIHAX_API_URL");
-        // The window reads its preferences from the repository's .minihax/ and writes them
-        // there when it closes, the model and effort included. The test needs the defaults (a
-        // hidden log would hide the steps it waits for), so it moves any preferences aside
-        // and puts them back at the end.
-        string prefsPath = Path.Combine(RepoRoot(), ".minihax", "prefs.json");
-        string savedPrefs = File.Exists(prefsPath) ? File.ReadAllText(prefsPath) : null;
-        File.Delete(prefsPath);
+        // The window reads its preferences from ~/.minihax and writes them there when it
+        // closes, the model and effort included. The test needs the defaults (a hidden log
+        // would hide the steps it waits for), so it gives minihax an empty home of its own,
+        // where it writes the default mcp.json, and leaves yours alone.
+        string home = Path.Combine(Path.GetTempPath(), "minihax-tests",
+                                   "home-" + Guid.NewGuid().ToString("N"));
+        start.Environment["MINIHAX_HOME"] = home;
         using Process gui = Process.Start(start);
         try {
             AutomationElement window = WaitFor("the window", () => {
@@ -324,6 +324,16 @@ public class SmokeTests
                     () => SendButton(window).Current.IsEnabled ? window : null);
             WaitFor("the second turn in the timeline",
                     () => PageText(window, "timeline", "Turn 2"));
+
+            // Select the log entry for the second answer, so the picture's Selected entry box
+            // shows the model's answer in full rather than nothing.
+            SelectLastLogEntry(window, "8-9. No tool calls");
+            WaitFor("the answer in Selected entry", () => {
+                AutomationElement entry = SelectedEntry(window);
+                string text = entry == null ? "" :
+                    ((ValuePattern)entry.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
+                return text.Length > 0 ? entry : null;
+            });
         } finally {
             gui.Refresh();
             if(!gui.HasExited && gui.MainWindowHandle != IntPtr.Zero) {
@@ -341,10 +351,10 @@ public class SmokeTests
             if(!gui.WaitForExit(10_000)) {
                 gui.Kill(entireProcessTree: true);
             }
-            if(savedPrefs != null) {
-                File.WriteAllText(prefsPath, savedPrefs);
-            } else {
-                File.Delete(prefsPath);
+            try {
+                Directory.Delete(home, recursive: true);
+            } catch(IOException) {
+                // A leftover temporary folder is harmless.
             }
         }
     }
@@ -378,13 +388,13 @@ public class SmokeTests
         }
     }
 
-    // minihax.exe: the window opens as ./.minihax/prefs.json says, and writes the file back
+    // minihax.exe: the window opens as ~/.minihax/prefs.json says, and writes the file back
     // as it is when it closes.
     [Fact]
     public void Gui_OpensAndClosesWithItsPreferences()
     {
         using var t = new TestSetup();
-        string prefsPath = Path.Combine(t.Folder, ".minihax", "prefs.json");
+        string prefsPath = Path.Combine(t.Home, "prefs.json");
         Directory.CreateDirectory(Path.GetDirectoryName(prefsPath));
         File.WriteAllText(prefsPath, """
             {
@@ -572,6 +582,7 @@ public class SmokeTests
         };
         start.Environment["MINIHAX_API_URL"] = t.Server.Listen();
         start.Environment["CODEX_HOME"] = t.Folder; // TestSetup wrote auth.json there
+        start.Environment["MINIHAX_HOME"] = t.Home; // and memories, prefs and mcp.json here
         return start;
     }
 
@@ -665,6 +676,23 @@ public class SmokeTests
             .FindAll(TreeScope.Children, Condition.TrueCondition)
             .Cast<AutomationElement>()
             .FirstOrDefault(entry => entry.Current.Name.Contains(text));
+    }
+
+    // Selects the last internal log entry whose text contains this, as a click would, and
+    // scrolls it into view, so the Selected entry box shows its detail.
+    static void SelectLastLogEntry(AutomationElement window, string text)
+    {
+        AutomationElement logList = window.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List),
+            new PropertyCondition(AutomationElement.FrameworkIdProperty, "WinForm")));
+        AutomationElement entry = logList
+            .FindAll(TreeScope.Children, Condition.TrueCondition)
+            .Cast<AutomationElement>()
+            .Last(item => item.Current.Name.Contains(text));
+        if(entry.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object scroll)) {
+            ((ScrollItemPattern)scroll).ScrollIntoView();
+        }
+        ((SelectionItemPattern)entry.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
     }
 
     // The window's Selected entry box, or null if it is hidden.

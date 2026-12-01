@@ -17,4 +17,10 @@
     <Content Include="pricing.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The MCP servers minihax starts with, built into the library. MinihaxHome writes it to
+       ~/.minihax/mcp.json when there is no such file, and never touches one that is there. -->
+  <ItemGroup>
+    <EmbeddedResource Include="default-mcp.json" LogicalName="default-mcp.json" />
+  </ItemGroup>
+
 </Project>

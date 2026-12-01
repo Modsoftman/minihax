@@ -311,7 +311,7 @@ public class AgentLoopTests
         Agent agent = t.CreateAgent();
         agent.Ask("Hi");
 
-        Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context", "Project Memory" },
+        Assert.Equal(new[] { "Fixed guidance", "Environment", "Project Context", "Memory" },
                      agent.InstructionParts.Select(part => part.Name));
         // Named relative to the working directory, which Environment gives in full.
         PromptPart project =

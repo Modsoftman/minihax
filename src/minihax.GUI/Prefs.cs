@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The window's preferences, kept per project in ./.minihax/prefs.json, beside the project
+// The window's preferences, kept in ~/.minihax/prefs.json (see MinihaxHome), beside the
 // memory: which parts of the window are shown, each panel's zoom, the column widths, the
 // window's height and position, the model with its reasoning settings, and which parts of the
 // system context are left out. The window reads the file when
@@ -25,8 +25,8 @@ class Prefs
         WriteIndented = true,
     };
 
-    // Under the working directory, like the project memory (see Memories.Folder).
-    public static string FilePath => Path.GetFullPath(Path.Combine(".minihax", "prefs.json"));
+    // In minihax's own folder, like the memory, so it is the same in every project.
+    public static string FilePath => Path.Combine(MinihaxHome.Folder, "prefs.json");
 
     // Reads the file. With no file there is nothing to say; a file that cannot be read gives
     // the defaults and says why in error, for the log.

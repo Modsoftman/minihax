@@ -30,4 +30,4 @@ The next time minihax starts, step 2 of the loop logs your tool's name and the m
 - A class that derives from `Tool` is always loaded. To take a tool away, delete its class or make it abstract.
 - The exception is a class marked `[NotDiscovered]`, such as [`McpTool`](../Mcp/McpTool.cs), whose instances are made from what an MCP server says rather than by reflection. The agent hands those to the `Toolbox` constructor, which puts them after the tools it found.
 
-[`Files.cs`](Files.cs) is not a tool. It holds helpers the file tools share, such as walking a folder tree and matching glob patterns. Nor is [`Memories.cs`](../Memories.cs), outside this folder, which the three memory tools call to read and write the project memory.
+[`Files.cs`](Files.cs) is not a tool. It holds helpers the file tools share, such as walking a folder tree and matching glob patterns. Nor is [`Memories.cs`](../Memories.cs), outside this folder, which the three memory tools call to read and write the memory.
