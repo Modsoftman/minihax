@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 // Saves a memory (Memories.cs): writes its file, with front matter the harness makes,
 // and adds or updates its line in the index.
-public class SaveMemoryTool : Tool
+public class SaveMemoryTool : MemoryTool
 {
     public override string Name => "save_memory";
 

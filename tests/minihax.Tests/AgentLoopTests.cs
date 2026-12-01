@@ -341,6 +341,7 @@ public class AgentLoopTests
 
         agent.IncludePart(SystemContext.EnvironmentPart, false);
         agent.IncludePart(SystemContext.ToolDefinitionsPart, false);
+        agent.IncludePart(SystemContext.MemoryPart, false);
         agent.Ask("Hi");
 
         Assert.DoesNotContain(agent.InstructionParts, part => part.Name == SystemContext.EnvironmentPart);
@@ -361,6 +362,33 @@ public class AgentLoopTests
 
         Assert.Empty(agent.InstructionParts);
         Assert.Equal("", (string)t.Server.Requests[1].Body["instructions"]);
+    }
+
+    // The Memory part alone decides whether the memory tools are offered: leaving it out
+    // leaves out only them, and with Local Tools and MCP Tools left out they are still offered
+    // while Memory is in.
+    [Fact]
+    public void OmittedMemoryPart_LeavesOutTheMemoryTools()
+    {
+        using var t = new TestSetup();
+        t.Server.Reply(Sse.Message("One.")).Reply(Sse.Message("Two."));
+        Agent agent = t.CreateAgent();
+        string[] Offered(int request) => t.Server.Requests[request].Body["tools"].AsArray()
+            .Select(tool => (string)tool["name"]).ToArray();
+        string[] memoryTools = { "delete_memory", "recall_memory", "save_memory" };
+
+        agent.IncludePart(SystemContext.MemoryPart, false);
+        agent.Ask("Hi");
+        Assert.Equal(new[] { "glob", "grep", "list", "read", "stat" }, Offered(0));
+        Assert.Contains(t.Log, entry =>
+            entry.Summary == "2. Memory omitted: requests leave out the memory tools");
+
+        agent.Clear();
+        agent.IncludePart(SystemContext.MemoryPart, true);
+        agent.IncludePart(SystemContext.ToolDefinitionsPart, false);
+        agent.IncludePart(SystemContext.McpToolsPart, false);
+        agent.Ask("Hi again");
+        Assert.Equal(memoryTools, Offered(1));
     }
 
     // Model guidance is the catalog's base_instructions for the model, in place of Fixed

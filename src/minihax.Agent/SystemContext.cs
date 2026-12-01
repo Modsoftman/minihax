@@ -24,7 +24,7 @@ public class SystemContext
     // The seven parts: five that can be in the system prompt, MCP Tools, then the tool
     // definitions of step 2. MCP Tools is everything from the MCP servers: their instructions,
     // a part of the system prompt, and their tools' definitions. Local Tools is minihax's own
-    // tools.
+    // tools but for the memory tools, which go with Memory.
     //
     // Fixed guidance is minihax's own (FixedGuidanceText); Model guidance is the guidance the
     // catalog gives for the current model, written for the codex CLI. At most one of the two
@@ -86,10 +86,13 @@ public class SystemContext
     public bool IsAvailable(string name) =>
         name != ModelGuidance || settings.ModelInfo?.BaseInstructions != null;
 
-    // Whether requests offer this tool: an MCP server's while MCP Tools is included,
-    // minihax's own while Local Tools is.
+    // Whether requests offer this tool: an MCP server's while MCP Tools is included, a memory
+    // tool while Memory is, and minihax's other tools while Local Tools is. The memory tools go
+    // with the Memory part, which says how to use them and holds the index they keep.
     public bool Offers(Tool tool) =>
-        IsIncluded(tool is McpTool ? McpToolsPart : ToolDefinitionsPart);
+        IsIncluded(tool is McpTool ? McpToolsPart
+                   : tool is MemoryTool ? MemoryPart
+                   : ToolDefinitionsPart);
 
     // Puts one of PartNames in every request, or leaves it out. Including one guidance part
     // leaves the other out. Returns false if the part was already so. Throws if it would

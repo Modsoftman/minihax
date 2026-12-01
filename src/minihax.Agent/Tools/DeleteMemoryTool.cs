@@ -3,7 +3,7 @@
 using System.Text.Json.Nodes;
 
 // Deletes a memory (Memories.cs): its file and its line in the index.
-public class DeleteMemoryTool : Tool
+public class DeleteMemoryTool : MemoryTool
 {
     public override string Name => "delete_memory";
 

@@ -181,15 +181,17 @@ public class Agent : IDisposable
     // Puts one of SystemContext.PartNames in every request, or leaves it out. Only between
     // conversations, like SetModel: the prompt cache, and a fair experiment, need what is sent
     // to stay the same for a whole conversation. Builds the system prompt again, and the tool
-    // definitions if the part is one of the two that hold tools.
+    // definitions if the part is one of the three that decide which tools are offered.
     public void IncludePart(string name, bool included)
     {
         if(!SystemContext.Include(name, included, HasConversation)) {
             return; // it already was
         }
-        if(name == SystemContext.ToolDefinitionsPart || name == SystemContext.McpToolsPart) {
+        if(name == SystemContext.ToolDefinitionsPart || name == SystemContext.McpToolsPart ||
+           name == SystemContext.MemoryPart) {
             string which = name == SystemContext.McpToolsPart ? "the MCP servers' tools"
-                                                              : "minihax's own tools";
+                         : name == SystemContext.MemoryPart ? "the memory tools"
+                                                            : "minihax's read-only tools";
             DefineTools();
             log($"2. {name} {(included ? "included" : "omitted")}: requests " +
                 $"{(included ? "offer" : "leave out")} {which}", ToolDefinitions);

@@ -79,7 +79,7 @@ public class McpTests
     }
 
     // MCP Tools and Local Tools are separate: MCP Tools is the servers' instructions and
-    // tools, Local Tools minihax's own tools. Either can be left out without the other.
+    // tools, Local Tools minihax's read-only tools. Either can be left out without the other.
     [Fact]
     public void McpToolsPart_AndToolDefinitions_AreLeftOutSeparately()
     {
@@ -92,6 +92,7 @@ public class McpTests
 
         // Only the MCP servers' tools.
         agent.IncludePart(SystemContext.ToolDefinitionsPart, false);
+        agent.IncludePart(SystemContext.MemoryPart, false);
         agent.Ask("Hi");
         Assert.Equal(new[] { "mcp__fake__echo" }, Offered(0));
         Assert.Contains(FakeMcpServer.Instructions, agent.Instructions);
@@ -101,6 +102,7 @@ public class McpTests
         // Only minihax's own: no MCP instructions and no MCP tool.
         agent.Clear();
         agent.IncludePart(SystemContext.ToolDefinitionsPart, true);
+        agent.IncludePart(SystemContext.MemoryPart, true);
         agent.IncludePart(SystemContext.McpToolsPart, false);
         agent.Ask("Hi");
         Assert.DoesNotContain("mcp__fake__echo", Offered(1));
