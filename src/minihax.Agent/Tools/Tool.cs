@@ -10,8 +10,7 @@ using System.Text.Json.Nodes;
 
 // One tool the model can call. Subclasses say what the tool is and do the work in Run; this
 // class turns that into the definition the model receives and the text it reads back.
-public abstract class Tool
-{
+public abstract class Tool {
     // The name the model calls the tool by.
     public abstract string Name { get; }
 
@@ -28,8 +27,7 @@ public abstract class Tool
 
     // The tool's definition exactly as a request sends it. "strict": false keeps optional
     // parameters optional: in strict mode the API makes every parameter required.
-    public JsonObject Definition()
-    {
+    public JsonObject Definition() {
         return new JsonObject {
             ["type"] = "function",
             ["name"] = Name,
@@ -41,8 +39,7 @@ public abstract class Tool
 
     // Runs the tool on the model's JSON arguments. Errors are returned as text, not thrown:
     // the model reads them and can try something else, and the loop goes on.
-    public string Execute(string argumentsJson)
-    {
+    public string Execute(string argumentsJson) {
         try {
             return Run(JsonNode.Parse(argumentsJson).AsObject());
         } catch(Exception e) {
@@ -51,8 +48,7 @@ public abstract class Tool
     }
 
     // A string argument the model must pass. Throws with a message the model can act on.
-    protected static string Required(JsonObject args, string name)
-    {
+    protected static string Required(JsonObject args, string name) {
         return (string)args[name] ??
             throw new ArgumentException($"missing '{name}' argument");
     }

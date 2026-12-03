@@ -1,0 +1,38 @@
+# minihax's code style, as docs/conventions.md describes it, for editors and `dotnet format`.
+# Settings left out keep .NET's defaults. Lining things up in columns is not something a
+# formatter does, so the spacing settings marked "ignore" leave extra spaces alone rather
+# than collapse them.
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+trim_trailing_whitespace = true
+insert_final_newline = true
+# Shown as a guide by editors that read it. VS Code does not: see .vscode/settings.json.
+max_line_length = 100
+
+# An opening brace goes on the same line as what it opens, and else, catch and finally
+# follow the closing brace: } else {
+csharp_new_line_before_open_brace = none
+csharp_new_line_before_else = false
+csharp_new_line_before_catch = false
+csharp_new_line_before_finally = false
+
+# case labels line up with their switch.
+csharp_indent_switch_labels = false
+
+# if(, for(, foreach(, while(, catch(, using( with no space before the parenthesis.
+csharp_space_after_keywords_in_control_flow_statements = false
+
+# class Agent: IDisposable. A constructor's ): base( and ): this( are written the same way,
+# but no setting covers them, so a formatter puts the space back: take it out by hand.
+csharp_space_before_colon_in_inheritance_clause = false
+csharp_space_after_colon_in_inheritance_clause = true
+
+# Keep columns lined up by hand, and short statements on one line: if(x) y();
+csharp_space_around_binary_operators = ignore
+csharp_space_around_declaration_statements = ignore
+csharp_preserve_single_line_statements = true
+csharp_preserve_single_line_blocks = true

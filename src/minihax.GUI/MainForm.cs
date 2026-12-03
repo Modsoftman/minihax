@@ -16,9 +16,9 @@
 //   cache take over.
 //
 // The View menu shows and hides the log, the selected entry, context, and usage with the
-// timeline, and clears the log. The Model menu
-// chooses the model, its reasoning effort and its reasoning summary, and shows and reloads the
-// price list. The status bar at the bottom shows the settings with the token totals. None of the agent's logic is here; see Agent.cs.
+// timeline, and clears the log. The Model menu chooses the model, its reasoning effort and its
+// reasoning summary, and shows the price list. The status bar at the bottom shows the settings
+// with the token totals. None of the agent's logic is here; see Agent.cs.
 
 using System;
 using System.Collections.Generic;
@@ -39,8 +39,7 @@ using Microsoft.Win32;
 
 // The main window. It owns the Agent, runs each prompt on a background thread, and shows the
 // answers, the agent's log and the agent's context.
-class MainForm : Form
-{
+class MainForm: Form {
     // The transcript is one HTML page, changed as the turn goes on. Answers are Markdown turned
     // into HTML by Markdig. DisableHtml() escapes any raw HTML the model writes rather than
     // letting it run in the page.
@@ -49,11 +48,19 @@ class MainForm : Form
 
     // The menu's names for the reasoning settings. The values are what requests send.
     static readonly Dictionary<string, string> EffortNames = new Dictionary<string, string> {
-        ["none"] = "None", ["minimal"] = "Minimal", ["low"] = "Low", ["medium"] = "Medium",
-        ["high"] = "High", ["xhigh"] = "Extra High", ["max"] = "Maximum", ["ultra"] = "Ultra",
+        ["none"] = "None",
+        ["minimal"] = "Minimal",
+        ["low"] = "Low",
+        ["medium"] = "Medium",
+        ["high"] = "High",
+        ["xhigh"] = "Extra High",
+        ["max"] = "Maximum",
+        ["ultra"] = "Ultra",
     };
     static readonly Dictionary<string, string> SummaryNames = new Dictionary<string, string> {
-        ["auto"] = "Automatic", ["concise"] = "Concise", ["detailed"] = "Detailed",
+        ["auto"] = "Automatic",
+        ["concise"] = "Concise",
+        ["detailed"] = "Detailed",
     };
 
     // The window's colors. The three "who wrote it" colors are shared with the pages below:
@@ -230,7 +237,8 @@ class MainForm : Form
         ShortcutKeys = Keys.Control | Keys.K,
     };
     readonly ToolStripMenuItem changeFolderItem = new ToolStripMenuItem("&Change Folder...") {
-        ShortcutKeys = Keys.Control | Keys.O, Enabled = false,
+        ShortcutKeys = Keys.Control | Keys.O,
+        Enabled = false,
     };
     readonly ToolStripMenuItem resetViewItem = new ToolStripMenuItem("&Reset");
     readonly ToolStripMenuItem clearLogItem = new ToolStripMenuItem("Cl&ear Internal Log") {
@@ -246,10 +254,7 @@ class MainForm : Form
     readonly ToolStripMenuItem selectModelItem = new ToolStripMenuItem("Select &Model");
     readonly ToolStripMenuItem effortItem = new ToolStripMenuItem("Reasoning &Effort");
     readonly ToolStripMenuItem summaryItem = new ToolStripMenuItem("Reasoning &Summary");
-    readonly ToolStripMenuItem refreshItem = new ToolStripMenuItem("&Refresh Available Models");
     readonly ToolStripMenuItem viewPricingItem = new ToolStripMenuItem("&View Model Pricing");
-    readonly ToolStripMenuItem reloadPricingItem =
-        new ToolStripMenuItem("Reload Model &Pricing");
     readonly StatusStrip statusStrip = new StatusStrip { SizingGrip = false };
     readonly ToolStripStatusLabel statusLabel = new ToolStripStatusLabel {
         Spring = true,
@@ -370,8 +375,7 @@ class MainForm : Form
 
     // Builds the window's controls and wires up their events. The agent is created later, in
     // OnLoad, so that an error creating it can be shown in the window.
-    public MainForm()
-    {
+    public MainForm() {
         Text = $"minihax - {Environment.CurrentDirectory}";
         // The title bar and taskbar icon, embedded in the program (see the csproj).
         Icon = new Icon(typeof(MainForm).Assembly.GetManifestResourceStream("minihax.ico"));
@@ -423,11 +427,9 @@ class MainForm : Form
             list.DropDownItems.Add("(none)");
         }
         modelMenu.DropDownItems.AddRange(new ToolStripItem[] {
-            selectModelItem, effortItem, summaryItem, new ToolStripSeparator(), refreshItem,
-            new ToolStripSeparator(), viewPricingItem, reloadPricingItem,
+            selectModelItem, effortItem, summaryItem, new ToolStripSeparator(), viewPricingItem,
         });
         viewPricingItem.Click += (sender, e) => ViewPricing();
-        reloadPricingItem.Click += (sender, e) => ReloadPricing();
         foreach(string name in SystemContext.PartNames) {
             var item = new ToolStripMenuItem(name) { Checked = true };
             item.Click += (sender, e) => ChangeSystemContext(name, !item.Checked);
@@ -445,7 +447,6 @@ class MainForm : Form
         selectModelItem.DropDownOpening += (sender, e) => FillModelList();
         effortItem.DropDownOpening += (sender, e) => FillEffortList();
         summaryItem.DropDownOpening += (sender, e) => FillSummaryList();
-        refreshItem.Click += async (sender, e) => await RefreshModels(reportFailure: true);
         statusStrip.Items.Add(statusLabel);
         statusStrip.BackColor = Backdrop;
         statusStrip.ForeColor = Muted;
@@ -513,8 +514,7 @@ class MainForm : Form
     // Shows the parts of the window, sets the log's zoom and puts the window on its display as
     // the preferences say. The window is sized in OnLoad (SizeWindow), the pages' zoom waits for
     // WebView2 and the model's settings for the agent.
-    void ApplyViewPrefs()
-    {
+    void ApplyViewPrefs() {
         ViewPrefs view = prefs.View;
         // Each change runs ShowLogColumn or ShowSidePanels, which leave the window's size alone
         // until the columns have been placed.
@@ -562,8 +562,7 @@ class MainForm : Form
     // as far as need be to be all on that display. With no saved place, it is centred there.
     // Run by OnLoad, before the window first appears; OnLoad maximizes it, if it was, once the
     // columns are placed.
-    void SizeWindow()
-    {
+    void SizeWindow() {
         ViewPrefs view = prefs.View;
         int[] saved = { view.ConversationWidth, view.LogWidth, view.ContextWidth, view.UsageWidth };
         for(int i = 0; i < saved.Length; i++) {
@@ -591,8 +590,7 @@ class MainForm : Form
     }
 
     // The width each column starts at: the saved one, or else its preferred width.
-    int[] StartColumnWidths()
-    {
+    int[] StartColumnWidths() {
         int[] min = ColumnMinimums();
         int[] preferred = PreferredColumnWidths();
         return Enumerable.Range(0, 4)
@@ -601,8 +599,7 @@ class MainForm : Form
     }
 
     // Writes the preferences as the window now is, so it opens the same way next time.
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
+    protected override void OnFormClosing(FormClosingEventArgs e) {
         base.OnFormClosing(e);
         if(e.Cancel) {
             return;
@@ -670,18 +667,17 @@ class MainForm : Form
     // list and Fixed guidance is, so a file written before there was Model guidance keeps
     // Fixed guidance. If the model has no guidance, Fixed guidance is used instead. A name the
     // agent does not know is logged and skipped.
-    void ApplySystemContextPrefs()
-    {
+    void ApplySystemContextPrefs() {
         string[] omitted = prefs.SystemContext.Omitted ?? new string[0];
         foreach(string name in omitted.Where(name => !SystemContext.PartNames.Contains(name))) {
-            Log($"Preferences: there is no system context part called {name}.", null);
+            Log($"Preferences: there is no system context part called {name}.");
         }
         bool fixedGuidance = !omitted.Contains(SystemContext.FixedGuidance);
         if(!fixedGuidance && !omitted.Contains(SystemContext.ModelGuidance)) {
             try {
                 agent.IncludePart(SystemContext.ModelGuidance, true);
             } catch(InvalidOperationException ex) {
-                Log($"Preferences: Model guidance not included: {ex.Message}", null);
+                Log($"Preferences: Model guidance not included: {ex.Message}");
                 fixedGuidance = true;
             }
         }
@@ -698,8 +694,7 @@ class MainForm : Form
     // Sets the model and its reasoning settings as the preferences say, once the agent has
     // the model catalog, which says which efforts the model accepts. A setting the agent
     // refuses is logged, and it and the ones after it stay at minihax's defaults.
-    void ApplyModelPrefs()
-    {
+    void ApplyModelPrefs() {
         ModelPrefs model = prefs.Model;
         if(model.Model == null && model.Effort == null && model.Summary == null) {
             return;
@@ -715,7 +710,7 @@ class MainForm : Form
                 agent.Settings.SetSummary(model.Summary == "off" ? null : model.Summary);
             }
         } catch(ArgumentException ex) {
-            Log($"Preferences: {ex.Message}", null);
+            Log($"Preferences: {ex.Message}");
         }
         Log($"Preferences: {agent.Settings.Model}, {agent.Settings.Requested}", Prefs.FilePath);
         ShowContext(shownContext, shownPlaces); // the system prompt names the model
@@ -732,8 +727,7 @@ class MainForm : Form
 
     // How much WebView2 enlarges a page: by the display's scale, and also by the Windows
     // "Text size" setting, which WinForms leaves out.
-    double PageScale
-    {
+    double PageScale {
         get {
             int textSize = Registry.GetValue(
                 @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", null)
@@ -748,8 +742,7 @@ class MainForm : Form
     // The width each column opens at on this display, in pixels: conversation, log, context
     // and usage, each with its card's border. If nine tenths of the screen cannot hold them
     // all, they shrink in proportion.
-    int[] PreferredColumnWidths()
-    {
+    int[] PreferredColumnWidths() {
         const int border = 2;
         double page = PageScale;
         int[] widths = {
@@ -773,8 +766,7 @@ class MainForm : Form
 
     // The narrowest a splitter may drag each column on this display, in pixels. The same for
     // every column, and well below its preferred width.
-    int[] ColumnMinimums()
-    {
+    int[] ColumnMinimums() {
         int min = ColumnMinWidth * DeviceDpi / 96;
         return new[] { min, min, min, min };
     }
@@ -782,8 +774,7 @@ class MainForm : Form
     // Gives each split the minimum widths of the columns it holds, and the window the sum of
     // the columns shown. Hidden columns need no room, so this runs again whenever one is shown
     // or hidden. The window grows first, so the splits have room for their new minimums.
-    void SetColumnMinimums()
-    {
+    void SetColumnMinimums() {
         int[] min = ColumnMinimums();
         int gap = sideSplit.SplitterWidth;
         bool usageColumn = usageMenuItem.Checked;
@@ -814,16 +805,14 @@ class MainForm : Form
     // the context is shown, Selected Entry is greyed out and keeps its check, which says
     // whether it will be shown when one returns. With the log off, the selected entry has the
     // column's full height.
-    void ShowLogColumn()
-    {
+    void ShowLogColumn() {
         RememberColumnWidths();
         ShowLogPanels();
         SetColumnMinimums();
         FitWindowToColumns();
     }
 
-    void ShowLogPanels()
-    {
+    void ShowLogPanels() {
         entryMenuItem.Enabled = logMenuItem.Checked || contextMenuItem.Checked;
         conversationSplit.Panel2Collapsed = !LogColumnShown;
         ShowBoth(logSplit, logMenuItem.Checked, EntryShown);
@@ -832,8 +821,7 @@ class MainForm : Form
     // Shows the context and the usage column as the View menu says. A SplitContainer cannot
     // collapse both of its panels, so when both sides of a split are off, the split itself
     // goes, from the split that holds it.
-    void ShowSidePanels()
-    {
+    void ShowSidePanels() {
         RememberColumnWidths();
         bool context = contextMenuItem.Checked;
         bool usageColumn = usageMenuItem.Checked;
@@ -855,8 +843,7 @@ class MainForm : Form
     bool[] columnsWereShown = { true, true, true, true };
 
     // Reads the widths of the columns that were shown, before a View change hides any.
-    void RememberColumnWidths()
-    {
+    void RememberColumnWidths() {
         if(!columnsPlaced) {
             return;
         }
@@ -878,8 +865,7 @@ class MainForm : Form
     // other columns keep their widths. The left edge stays where it is and the right edge
     // moves. A maximized window keeps its size, and the columns share the change. The window
     // grows no wider than the screen; past that the conversation gives up the room.
-    void FitWindowToColumns()
-    {
+    void FitWindowToColumns() {
         bool[] shown = ColumnsShown();
         if(!columnsPlaced || shown.SequenceEqual(columnsWereShown)) {
             return;
@@ -905,8 +891,7 @@ class MainForm : Form
 
     // Puts the splitters so each column shown on the right of a split has its width, and the
     // conversation has the rest.
-    void PlaceColumns(int[] width, bool[] shown)
-    {
+    void PlaceColumns(int[] width, bool[] shown) {
         int gap = sideSplit.SplitterWidth;
         int right = shown[2] && shown[3] ? width[2] + gap + width[3]
                   : shown[2] ? width[2]
@@ -927,8 +912,7 @@ class MainForm : Form
     // log (or the conversation, with the log hidden) and the context (or the usage column). The
     // columns further out keep their widths, so it stops where a column beside it reaches its
     // minimum.
-    (int Least, int Most) SideSplitLimits()
-    {
+    (int Least, int Most) SideSplitLimits() {
         int gap = sideSplit.SplitterWidth;
         int least = LogColumnShown
             ? conversationSplit.SplitterDistance + gap + conversationSplit.Panel2MinSize
@@ -939,8 +923,7 @@ class MainForm : Form
         return (least, sideSplit.Width - gap - right);
     }
 
-    void DropSideSplit(int distance)
-    {
+    void DropSideSplit(int distance) {
         int conversation = conversationSplit.SplitterDistance;
         int usage = rightSplit.Panel2.Width;
         sideSplit.SplitterDistance = distance;
@@ -956,8 +939,7 @@ class MainForm : Form
     // to its preferred width, without showing or hiding any. The window takes the width it
     // starts at for the columns shown, and the conversation has whatever is left over. A
     // maximized window keeps its size.
-    void ResetView()
-    {
+    void ResetView() {
         foreach(WebView2 view in new[] { transcript, usageView, contextView, timelineView }) {
             view.ZoomFactor = 1;
         }
@@ -982,16 +964,14 @@ class MainForm : Form
     }
 
     // Moves a splitter, kept within its panels' minimums.
-    static void PlaceSplitter(SplitContainer split, int distance)
-    {
+    static void PlaceSplitter(SplitContainer split, int distance) {
         int most = split.Width - split.SplitterWidth - split.Panel2MinSize;
         split.SplitterDistance = Math.Max(split.Panel1MinSize, Math.Min(distance, most));
     }
 
     // Shows the panels of a split that are wanted. With neither wanted it changes nothing,
     // because the split holding this one hides it.
-    static void ShowBoth(SplitContainer split, bool first, bool second)
-    {
+    static void ShowBoth(SplitContainer split, bool first, bool second) {
         if(first && second) {
             split.Panel1Collapsed = false;
             split.Panel2Collapsed = false;
@@ -1003,8 +983,7 @@ class MainForm : Form
     }
 
     // A white card with a thin border and a heading, holding one control.
-    static Control Card(string title, Control content)
-    {
+    static Control Card(string title, Control content) {
         var heading = new Label {
             Text = title,
             Dock = DockStyle.Top,
@@ -1024,8 +1003,7 @@ class MainForm : Form
 
     // Wraps a control in a one-pixel border. WinForms panels have no border color of their
     // own, so the border is a panel of that color showing around the control.
-    static Control Bordered(Control content)
-    {
+    static Control Bordered(Control content) {
         var border = new Panel {
             Dock = DockStyle.Fill,
             BackColor = CardBorder,
@@ -1038,8 +1016,7 @@ class MainForm : Form
     // Dragging the window's right edge widens the last column shown, and dragging its left edge
     // widens the first. Any other resize, such as maximizing, scales all the columns. Windows
     // sends WM_SIZING during the drag, saying which edge moves, and WM_EXITSIZEMOVE when it ends.
-    protected override void WndProc(ref Message m)
-    {
+    protected override void WndProc(ref Message m) {
         const int WM_SIZING = 0x0214, WM_EXITSIZEMOVE = 0x0232;
         const int WMSZ_LEFT = 1, WMSZ_RIGHT = 2, WMSZ_TOPLEFT = 4, WMSZ_TOPRIGHT = 5,
                   WMSZ_BOTTOMLEFT = 7, WMSZ_BOTTOMRIGHT = 8;
@@ -1059,8 +1036,7 @@ class MainForm : Form
     // Sets which side of each column split keeps its width when the window is resized. The
     // splits are nested, so fixing every Panel1 sends the change to the rightmost column shown,
     // and fixing every Panel2 sends it to the conversation.
-    void FixColumns(FixedPanel fixedPanel)
-    {
+    void FixColumns(FixedPanel fixedPanel) {
         foreach(SplitContainer split in new[] { sideSplit, conversationSplit, rightSplit }) {
             if(split.FixedPanel == fixedPanel) {
                 continue;
@@ -1079,8 +1055,7 @@ class MainForm : Form
 
     // Runs once the window has its real size. Sets the splitter positions, starts WebView2 and
     // creates the agent. If the agent cannot be created, shows why and disables Send.
-    async void OnLoad(object sender, EventArgs e)
-    {
+    async void OnLoad(object sender, EventArgs e) {
         SizeWindow();
         // The log, context and usage columns start at their preferred widths, and the
         // conversation has the rest.
@@ -1138,17 +1113,18 @@ class MainForm : Form
         ShowUsage(new RequestStats[0]);
         ShowTimeline(new RequestStats[0]);
         if(prefsError != null) {
-            Log(prefsError, null);
+            Log(prefsError);
         }
         try {
-            // Steps 1 and 2: system prompt and tools. The agent connects to its MCP servers
-            // first, which can take seconds, so it is created on a background thread.
-            statusLabel.Text = "Starting the agent and its MCP servers...";
+            // Steps 1 and 2: system prompt and tools. The agent fetches the model catalog and
+            // connects to its MCP servers first, which can take seconds, so it is created on a
+            // background thread.
+            statusLabel.Text = "Starting the agent, its MCP servers and the model list...";
             agent = await Task.Run(() => new Agent(Log));
             agent.ContextChanged = OnContextChanged;
             agent.StreamEvent = OnStreamEvent;
             if(agent.Stats.Prices.Error != null) {
-                Log(agent.Stats.Prices.Error, null); // costs will show as unknown
+                Log(agent.Stats.Prices.Error); // costs will show as unknown
             }
             ShowContext(new JsonArray(), new Agent.ItemPlace[0]);
         } catch(Exception ex) {
@@ -1159,36 +1135,19 @@ class MainForm : Form
         ShowTranscript();
         if(agent != null) {
             // Without the catalog minihax still works, with only the default efforts, so a
-            // failure here goes to the log and the status bar, not the transcript.
-            await RefreshModels(reportFailure: false);
+            // failure to fetch it as the agent started is in the log and the status bar, not
+            // the transcript.
+            modelListNote = agent.Settings.AvailableModels == null
+                ? "no model list (see the log)" : "";
             ApplyModelPrefs();
             ApplySystemContextPrefs(); // after the model, whose guidance it may use
+            SetBusy(false); // the agent is ready: enable Send and the menus, update the status
         }
-    }
-
-    // Fetches the endpoint's model catalog on a background thread. Send and the Model menu
-    // wait for it, so the settings cannot change underneath it.
-    async Task RefreshModels(bool reportFailure)
-    {
-        SetBusy(true);
-        statusLabel.Text = "Listing the available models...";
-        try {
-            await Task.Run(() => agent.DiscoverModels());
-            modelListNote = "";
-        } catch(InvalidOperationException ex) {
-            modelListNote = "no model list (see the log)";
-            if(reportFailure) {
-                ShowError(ex);
-                ShowTranscript();
-            }
-        }
-        SetBusy(false);
     }
 
     // While a turn runs, or the catalog is fetched, nothing may be sent and no setting may
     // change. Settings changed between turns apply from the next request.
-    void SetBusy(bool isBusy)
-    {
+    void SetBusy(bool isBusy) {
         busy = isBusy;
         sendButton.Enabled = !busy && agent != null;
         modelMenu.Enabled = !busy && agent != null;
@@ -1199,8 +1158,7 @@ class MainForm : Form
 
     // The status bar: the settings the next request will use, and the token totals the API
     // reported for the last turn and for the whole conversation.
-    void UpdateStatus()
-    {
+    void UpdateStatus() {
         if(agent == null) {
             return;
         }
@@ -1232,8 +1190,7 @@ class MainForm : Form
     }
 
     // The total tokens the API reported for these requests, for the status bar.
-    static string Tokens(IReadOnlyList<RequestStats> requests)
-    {
+    static string Tokens(IReadOnlyList<RequestStats> requests) {
         return requests.Count == 0
             ? "no requests"
             : $"{RequestStats.TotalTokens(requests)} tokens";
@@ -1241,8 +1198,7 @@ class MainForm : Form
 
     // Select Model: minihax's default first, then each model the catalog lists, then a way
     // to type any id. The current model is checked.
-    void FillModelList()
-    {
+    void FillModelList() {
         ModelSettings settings = agent.Settings;
         ToolStripItemCollection items = selectModelItem.DropDownItems;
         items.Clear();
@@ -1251,7 +1207,7 @@ class MainForm : Form
                   () => ChangeModel(settings.DefaultModel));
         items.Add(new ToolStripSeparator());
         if(settings.AvailableModels == null) {
-            items.Add(new ToolStripMenuItem("(no model list: use Refresh Available Models)") {
+            items.Add(new ToolStripMenuItem("(no model list: see the log)") {
                 Enabled = false,
             });
         } else {
@@ -1283,8 +1239,7 @@ class MainForm : Form
 
     // Reasoning Effort: minihax's default and the model's own default first, then every
     // effort value, enabled only if the current model accepts it.
-    void FillEffortList()
-    {
+    void FillEffortList() {
         ModelSettings settings = agent.Settings;
         ToolStripItemCollection items = effortItem.DropDownItems;
         items.Clear();
@@ -1311,8 +1266,7 @@ class MainForm : Form
 
     // Reasoning Summary: off, or one of the three settings. The catalog does not say which
     // models write summaries, so all of them are offered.
-    void FillSummaryList()
-    {
+    void FillSummaryList() {
         ModelSettings settings = agent.Settings;
         ToolStripItemCollection items = summaryItem.DropDownItems;
         items.Clear();
@@ -1328,8 +1282,7 @@ class MainForm : Form
     // One item of a choice list. WinForms menus have no radio buttons, so the chosen item is
     // checked, and each list checks only one item.
     static ToolStripMenuItem AddChoice(ToolStripItemCollection items, string text, bool chosen,
-                                       bool enabled, Action choose)
-    {
+                                       bool enabled, Action choose) {
         var item = new ToolStripMenuItem(text) { Checked = chosen, Enabled = enabled };
         item.Click += (sender, e) => choose();
         items.Add(item);
@@ -1339,8 +1292,7 @@ class MainForm : Form
     // Puts a part of the system context in every request, or leaves it out. What is sent must
     // stay the same for a whole conversation (see Agent.IncludePart), so this clears the
     // conversation first, as /clear does, and says so in the transcript.
-    void ChangeSystemContext(string name, bool included)
-    {
+    void ChangeSystemContext(string name, bool included) {
         bool cleared = agent.HasConversation;
         if(cleared) {
             agent.Clear();
@@ -1367,8 +1319,7 @@ class MainForm : Form
     // one, as /clear does: step 1 then builds the prompt for the new folder. A conversation
     // in progress is cleared only if you agree. MCP servers already started keep the folder
     // they started in.
-    void ChangeFolder()
-    {
+    void ChangeFolder() {
         using var picker = new FolderBrowserDialog {
             Description = "Choose the folder minihax works in",
             UseDescriptionForTitle = true,
@@ -1398,7 +1349,7 @@ class MainForm : Form
             return;
         }
         Text = $"minihax - {Environment.CurrentDirectory}";
-        Log($"Working directory: {Environment.CurrentDirectory}", null);
+        Log($"Working directory: {Environment.CurrentDirectory}");
         agent.Clear(); // step 1 again, for the new folder
         transcriptHtml.Clear();
         string note = $"Folder: {Environment.CurrentDirectory}. New conversation.";
@@ -1411,8 +1362,7 @@ class MainForm : Form
     // Switches model. A new model needs a new conversation (see Agent.SetModel). If there is
     // no conversation yet, there is nothing to lose, so it just switches. Otherwise it asks
     // first, and clears the conversation only if you agree.
-    void ChangeModel(string id)
-    {
+    void ChangeModel(string id) {
         ModelSettings settings = agent.Settings;
         if(id == settings.Model) {
             return;
@@ -1441,8 +1391,7 @@ class MainForm : Form
         UpdateStatus();
     }
 
-    void ChangeEffort(string effort)
-    {
+    void ChangeEffort(string effort) {
         try {
             agent.Settings.SetEffort(effort);
         } catch(ArgumentException ex) {
@@ -1452,15 +1401,13 @@ class MainForm : Form
         UpdateStatus();
     }
 
-    void ChangeSummary(string summary)
-    {
+    void ChangeSummary(string summary) {
         agent.Settings.SetSummary(summary);
         UpdateStatus();
     }
 
     // Model > View Model Pricing: the prices now loaded, in a window of their own.
-    void ViewPricing()
-    {
+    void ViewPricing() {
         using var window = new Form {
             Text = "Model pricing",
             Size = new Size(Width / 2, Height * 3 / 4),
@@ -1483,27 +1430,10 @@ class MainForm : Form
         window.ShowDialog(this);
     }
 
-    // Model > Reload Model Pricing. Requests already made keep the cost they were given, so
-    // the usage panel does not change until the next request.
-    void ReloadPricing()
-    {
-        PriceList prices = agent.Stats.Prices;
-        if(prices.Reload()) {
-            string reply = "Model pricing reloaded. It applies from the next request.";
-            Log(reply, prices.Describe());
-            transcriptHtml.Append($"<div class=\"command\">{reply}</div>");
-        } else {
-            ShowError(new InvalidOperationException(
-                $"{prices.Error} The prices loaded before, if any, are still in use."));
-        }
-        ShowTranscript();
-    }
-
     // Send: runs a / command at once and shows its reply. Otherwise puts the prompt in the
     // transcript, runs the agent loop on a background thread, then shows the answer or the
     // error. Send is disabled while the loop runs.
-    async void OnSend(object sender, EventArgs e)
-    {
+    async void OnSend(object sender, EventArgs e) {
         string prompt = promptBox.Text.Trim();
         if(prompt.Length == 0) {
             return;
@@ -1559,16 +1489,14 @@ class MainForm : Form
 
     // Logs an exception in full and adds its message to the transcript in an error box. The
     // caller shows the transcript afterwards.
-    void ShowError(Exception ex)
-    {
+    void ShowError(Exception ex) {
         Log($"Error: {ex.Message}", ex.ToString());
         transcriptHtml.Append($"<div class=\"error\">{WebUtility.HtmlEncode(ex.Message)}</div>");
     }
 
     // Called by the agent, usually from its background thread. Controls may only be used
     // on the UI thread, so the call hops over to it first.
-    void Log(string summary, string detail)
-    {
+    void Log(string summary, string detail = null) {
         if(InvokeRequired) {
             BeginInvoke(new Action(() => Log(summary, detail)));
             return;
@@ -1594,16 +1522,14 @@ class MainForm : Form
     int LogLineWidth =>
         Math.Max(1, logList.Width - SystemInformation.VerticalScrollBarWidth - LogIndent - 8);
 
-    int MeasureLogText(string text, Font font = null)
-    {
+    int MeasureLogText(string text, Font font = null) {
         return TextRenderer.MeasureText(text, font ?? logList.Font, Size.Empty, LogTextFlags)
                            .Width;
     }
 
     // Splits a summary into lines no wider than width, breaking only between words. A word
     // too wide for a line of its own is kept whole, and the sideways scroll bar reaches it.
-    List<string> WrapLogText(string text, int width)
-    {
+    List<string> WrapLogText(string text, int width) {
         var lines = new List<string>();
         string line = null;
         foreach(string word in text.Split(' ')) {
@@ -1621,8 +1547,7 @@ class MainForm : Form
 
     // Gives a log entry the height of its wrapped lines. If one of its words is too wide for
     // the column, the sideways scroll range is widened to reach it.
-    void OnMeasureLogEntry(object sender, MeasureItemEventArgs e)
-    {
+    void OnMeasureLogEntry(object sender, MeasureItemEventArgs e) {
         string summary = ((string)logList.Items[e.Index]).Substring(10);
         List<string> lines = WrapLogText(summary, LogLineWidth);
         // A list box entry can be at most 255 pixels high, so a very long one is cut off.
@@ -1633,8 +1558,7 @@ class MainForm : Form
 
     // Draws one log entry: the time in grey, then the summary on as many lines as it needs,
     // on a highlight if selected.
-    void OnDrawLogEntry(object sender, DrawItemEventArgs e)
-    {
+    void OnDrawLogEntry(object sender, DrawItemEventArgs e) {
         if(e.Index < 0) {
             return;
         }
@@ -1658,8 +1582,7 @@ class MainForm : Form
 
     // Wraps the log entries again when the column's width changes. A list box measures an
     // entry only when it is added, so the entries are taken out and added again.
-    void RewrapLog()
-    {
+    void RewrapLog() {
         if(LogLineWidth == logWrapWidth) {
             return;
         }
@@ -1683,8 +1606,7 @@ class MainForm : Form
     // Ctrl+wheel over the log or the Selected entry box makes its text bigger or smaller, a
     // point a notch, as the web views do on their own. Each zooms by itself. Without Ctrl the
     // wheel scrolls as usual. A larger font wraps the log differently, so it is wrapped again.
-    void OnLogWheel(object sender, MouseEventArgs e)
-    {
+    void OnLogWheel(object sender, MouseEventArgs e) {
         if((ModifierKeys & Keys.Control) == 0 || e.Delta == 0) {
             return;
         }
@@ -1711,8 +1633,7 @@ class MainForm : Form
 
     // Ctrl+wheel over the prompt box or Send zooms the transcript a step a notch, as Ctrl+wheel
     // over the page does, and the prompt box and Send follow it (ScaleInput).
-    void OnInputWheel(object sender, MouseEventArgs e)
-    {
+    void OnInputWheel(object sender, MouseEventArgs e) {
         if((ModifierKeys & Keys.Control) == 0 || e.Delta == 0) {
             return;
         }
@@ -1730,8 +1651,7 @@ class MainForm : Form
     // Sizes the prompt box, Send and the panel that holds them to the transcript's zoom, so
     // they grow and shrink with the conversation. At zoom 1 they have the sizes they were
     // designed at. Fonts are in the main display's points (see FontScale).
-    void ScaleInput()
-    {
+    void ScaleInput() {
         float zoom = (float)PageZoom(transcript.ZoomFactor);
         int Scaled(int pixels) => (int)Math.Round(pixels * zoom);
         inputPanel.SuspendLayout();
@@ -1747,8 +1667,7 @@ class MainForm : Form
 
     // View > Clear Internal Log: empties the log and the Selected entry box. Only the window's
     // copy of the log goes; the agent and its context are unchanged.
-    void ClearLog()
-    {
+    void ClearLog() {
         logList.Items.Clear();
         logDetails.Clear();
         logList.HorizontalExtent = 0;
@@ -1756,8 +1675,7 @@ class MainForm : Form
     }
 
     // Shows the full detail of the log entry just selected.
-    void OnLogSelected(object sender, EventArgs e)
-    {
+    void OnLogSelected(object sender, EventArgs e) {
         if(rewrappingLog) {
             return; // the same entry is selected again, or none, as before
         }
@@ -1767,8 +1685,7 @@ class MainForm : Form
     }
 
     // How many characters fit on a line of the Selected entry box. Its font is monospaced.
-    int EntryColumns()
-    {
+    int EntryColumns() {
         double charWidth = TextRenderer.MeasureText(new string('0', 10), logDetail.Font,
                                                     Size.Empty, LogTextFlags).Width / 10.0;
         return (int)((logDetail.ClientSize.Width - 8) / charWidth);
@@ -1777,8 +1694,7 @@ class MainForm : Form
     // Shows text in the Selected entry box, laid out to read well at its width (EntryText.cs).
     // The log file keeps the exact text. After a resize or zoom, again is false, and the text
     // is laid out again only if the width in characters changed.
-    void ShowEntry(string text, bool again = true)
-    {
+    void ShowEntry(string text, bool again = true) {
         int columns = EntryColumns();
         if(!again && columns == entryColumns) {
             return;
@@ -1799,8 +1715,7 @@ class MainForm : Form
     // (#live). Each message names an op: "set" replaces #done, "append" adds to it, and
     // "draft" and "live" replace those parts. The page follows the bottom if the reader was
     // there.
-    Task LoadTranscriptPage()
-    {
+    Task LoadTranscriptPage() {
         return LoadPage(transcript, TranscriptStyle,
             "<div id=\"done\"></div><div id=\"draft\" class=\"answer\"></div>" +
             "<div id=\"live\" class=\"live\"></div><script>" +
@@ -1817,15 +1732,13 @@ class MainForm : Form
     }
 
     // Sends one change to the transcript page (see LoadTranscriptPage).
-    void PostTranscript(string op, string html)
-    {
+    void PostTranscript(string op, string html) {
         transcript.CoreWebView2.PostWebMessageAsJson(
             new JsonObject { ["op"] = op, ["html"] = html }.ToJsonString());
     }
 
     // Shows the whole of transcriptHtml, or a hint if there is nothing yet.
-    void ShowTranscript()
-    {
+    void ShowTranscript() {
         PostTranscript("set", transcriptHtml.Length > 0
             ? transcriptHtml.ToString()
             : "<div class=\"empty\">Ask a question about the code in the working folder.</div>");
@@ -1833,8 +1746,7 @@ class MainForm : Form
 
     // Called by the agent with each event of the model's reply as it arrives, from the
     // thread running the loop. Hops to the UI thread, like Log.
-    void OnStreamEvent(JsonNode streamEvent)
-    {
+    void OnStreamEvent(JsonNode streamEvent) {
         BeginInvoke(new Action(() => ShowStreamEvent(streamEvent)));
     }
 
@@ -1843,8 +1755,7 @@ class MainForm : Form
     // gets a line for each reasoning summary and tool call. Text deltas build up the message
     // being written, which replaces the transient area. When a message is done it joins the
     // transcript, and the transient area comes back below it, empty, in case the turn goes on.
-    void ShowStreamEvent(JsonNode streamEvent)
-    {
+    void ShowStreamEvent(JsonNode streamEvent) {
         string type = (string)streamEvent["type"];
         JsonNode item = streamEvent["item"];
         if(type == "response.output_text.delta") {
@@ -1887,8 +1798,7 @@ class MainForm : Form
 
     // Adds a line to the transient area: the first paragraph of a reasoning summary, without
     // its bold markers, or a tool call. The area shows each on one line, cut off at the edge.
-    void AddLiveLine(string text)
-    {
+    void AddLiveLine(string text) {
         string line = text.Split("\n\n")[0].Replace("**", "").Trim();
         if(line.Length == 0) {
             return;
@@ -1901,8 +1811,7 @@ class MainForm : Form
 
     // Shows the transient area, its lines and the spinner, or hides it. Either way, a spinner
     // waiting to come back after a message is no longer needed.
-    void ShowLive(bool show)
-    {
+    void ShowLive(bool show) {
         liveTimer.Stop();
         var html = new StringBuilder();
         if(show) {
@@ -1916,8 +1825,7 @@ class MainForm : Form
 
     // Draws the message being written again, if more of it has arrived. Markdown is turned
     // into HTML all over again each time, so this runs on a timer rather than at every delta.
-    void ShowDraft()
-    {
+    void ShowDraft() {
         if(!draftChanged) {
             return;
         }
@@ -1926,8 +1834,7 @@ class MainForm : Form
     }
 
     // Forgets the message being written and empties its part of the page.
-    void EndDraft()
-    {
+    void EndDraft() {
         draftTimer.Stop();
         draftText.Clear();
         draftChanged = false;
@@ -1937,8 +1844,7 @@ class MainForm : Form
     // The usage, context and timeline pages are each loaded once. Later updates replace their contents
     // with a web message instead of reloading them, because NavigateToString refuses pages
     // over 2 MB and a long context, full of file contents, can be bigger than that.
-    static Task LoadPage(WebView2 view, string style, string body)
-    {
+    static Task LoadPage(WebView2 view, string style, string body) {
         var loaded = new TaskCompletionSource();
         view.CoreWebView2.NavigationCompleted += (sender, e) => loaded.TrySetResult();
         view.NavigateToString(
@@ -1952,8 +1858,7 @@ class MainForm : Form
     // keeps room for its scrollbar: otherwise dragging the panel shorter than the page brings
     // the scrollbar in, which narrows the page, which reports its height, which moves the
     // splitter straight back.
-    Task LoadUsagePage()
-    {
+    Task LoadUsagePage() {
         return LoadPage(usageView, UsageStyle + "html { scrollbar-gutter: stable; }",
             "<div id=\"usage\"><div class=\"note\">No requests yet.</div></div><script>" +
             "window.chrome.webview.addEventListener('message', e => {" +
@@ -1966,16 +1871,14 @@ class MainForm : Form
 
     // Makes the usage panel just tall enough for a page of this height, in screen
     // pixels, but never more than two thirds of the column.
-    void SetUsageHeight(int pageHeight)
-    {
+    void SetUsageHeight(int pageHeight) {
         // The card's heading and border take the rest of the panel's height.
         int card = usageSplit.Panel1.Height - usageView.Height;
         usageSplit.SplitterDistance = Math.Min(pageHeight + card, usageSplit.Height * 2 / 3);
     }
 
     // Fits the usage panel to the height its page reports.
-    void FitUsagePanel(object sender, CoreWebView2WebMessageReceivedEventArgs e)
-    {
+    void FitUsagePanel(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
         if(!int.TryParse(e.TryGetWebMessageAsString(), out int height) || height <= 0) {
             return;
         }
@@ -1987,8 +1890,7 @@ class MainForm : Form
     // replaces every item, so the page keeps the system prompt block open or closed as the
     // reader left it, and tells the window, which saves it in the preferences. A block with
     // 0 parts cannot open, so the page keeps the state for when parts come back.
-    Task LoadContextPage()
-    {
+    Task LoadContextPage() {
         return LoadPage(contextView, ContextStyle,
             "<div class=\"legend\"><span class=\"user\">User</span>" +
             "<span class=\"harness\">Harness</span><span class=\"model\">Model</span></div>" +
@@ -2013,8 +1915,7 @@ class MainForm : Form
     // thread running the loop. Hops to the UI thread, like Log. The usage figures are copied
     // here, on the loop's thread, before it can add to them: step 7 comes after step 5 has
     // counted the request.
-    void OnContextChanged(JsonArray context, IReadOnlyList<Agent.ItemPlace> places)
-    {
+    void OnContextChanged(JsonArray context, IReadOnlyList<Agent.ItemPlace> places) {
         IReadOnlyList<RequestStats> conversation = agent.Stats.Conversation;
         BeginInvoke(new Action(() => {
             ShowUsage(conversation);
@@ -2024,8 +1925,7 @@ class MainForm : Form
     }
 
     // Shows the conversation's tokens and cost so far.
-    void ShowUsage(IReadOnlyList<RequestStats> conversation)
-    {
+    void ShowUsage(IReadOnlyList<RequestStats> conversation) {
         string html = conversation.Count == 0
             ? "<div class=\"note\">No requests yet.</div>"
             : UsageTable(conversation);
@@ -2035,8 +1935,7 @@ class MainForm : Form
     // The total cost, a bar dividing it by kind of token, a row for each kind, then what the cache saved, reasoning's
     // share and the number of requests. The figures are added up in Cost.cs. A figure that
     // leaves something out is marked, so it is never taken for the whole.
-    static string UsageTable(IReadOnlyList<RequestStats> requests)
-    {
+    static string UsageTable(IReadOnlyList<RequestStats> requests) {
         CostSummary summary = CostSummary.Of(requests);
         bool complete = summary.PricedRequests == summary.Requests;
         bool nothingPriced = !complete && summary.Cost == 0;
@@ -2103,8 +2002,7 @@ class MainForm : Form
     // their cost. It divides only the cost that is known, and there is none to draw if that is
     // nothing. Pointing at a segment names it.
     static string CostBar(CostSummary summary,
-                          (TokenCategory Category, string Name, string Color)[] kinds)
-    {
+                          (TokenCategory Category, string Name, string Color)[] kinds) {
         if(summary.Cost == 0) {
             return "";
         }
@@ -2125,22 +2023,19 @@ class MainForm : Form
 
     // US dollars to six decimal places, because one request may cost far less than a cent.
     // A negative amount, as when cache writes cost more than reads saved, has a minus sign.
-    static string Money(decimal amount)
-    {
+    static string Money(decimal amount) {
         string sign = amount < 0 ? "−" : "";
         return sign + "$" + Math.Abs(amount).ToString("N6", CultureInfo.InvariantCulture);
     }
 
     // A sum as the table shows it: as it is if nothing is missing, with * if it covers only
     // part, and "unknown" if there is nothing to show for it.
-    static string Partial(string sum, bool complete, bool any)
-    {
+    static string Partial(string sum, bool complete, bool any) {
         return complete ? sum : any ? $"{sum}*" : "unknown";
     }
 
     // The rate that applied, or the average weighted by tokens if there were several.
-    static string RateCell(CategoryTotal row)
-    {
+    static string RateCell(CategoryTotal row) {
         if(row.Rates.Count == 0) {
             return "unknown";
         }
@@ -2153,18 +2048,15 @@ class MainForm : Form
               $"tokens\">avg {PriceList.Rate(Math.Round(row.AverageRate.Value, 4))}</span>";
     }
 
-    static string From(int covered, int requests)
-    {
+    static string From(int covered, int requests) {
         return covered == requests ? "" : $" (from {covered} of {requests} requests)";
     }
 
-    static string Stat(string name, string value)
-    {
+    static string Stat(string name, string value) {
         return $"<div class=\"stats\"><span>{name}</span><span>{value}</span></div>";
     }
 
-    static string Plural(int count, string noun)
-    {
+    static string Plural(int count, string noun) {
         return $"{count} {noun}{(count == 1 ? "" : "s")}";
     }
 
@@ -2172,8 +2064,7 @@ class MainForm : Form
     // entry box, exactly as minihax keeps it and sends it.
     // A click on the system prompt, one of its parts or the tool definitions shows that text,
     // as step 1 or 2 built it.
-    void OnContextItemClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e)
-    {
+    void OnContextItemClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
         string key = e.TryGetWebMessageAsString();
         if(key == "open" || key == "closed") {
             systemPromptOpen = key == "open"; // the system prompt block was opened or closed
@@ -2198,8 +2089,7 @@ class MainForm : Form
 
     // Shows the part of the system prompt block that Selected entry shows, if it shows one,
     // as it is now. A part left out shows as nothing, and returns if the part does.
-    void RefreshHarnessEntry()
-    {
+    void RefreshHarnessEntry() {
         if(shownHarness == null) {
             return;
         }
@@ -2213,8 +2103,7 @@ class MainForm : Form
     }
 
     // The Selected entry text for a block above the input items, or null if key names none.
-    string HarnessEntry(string key)
-    {
+    string HarnessEntry(string key) {
         if(key == "instructions") {
             // The whole block: the instructions as sent, then the tools sent beside them.
             var sent = new List<string>();
@@ -2239,8 +2128,7 @@ class MainForm : Form
 
     // The timeline page replaces its table with what it is sent. It scrolls to the newest
     // request, and reports clicks on a request by its index in the conversation.
-    Task LoadTimelinePage()
-    {
+    Task LoadTimelinePage() {
         return LoadPage(timelineView, UsageStyle + TimelineStyle,
             "<div id=\"rows\"></div><script>" +
             "window.chrome.webview.addEventListener('message', e => {" +
@@ -2253,8 +2141,7 @@ class MainForm : Form
     }
 
     // Shows each request of the conversation, grouped by turn.
-    void ShowTimeline(IReadOnlyList<RequestStats> conversation)
-    {
+    void ShowTimeline(IReadOnlyList<RequestStats> conversation) {
         shownRequests = conversation;
         string html = conversation.Count == 0
             ? "<div class=\"note\">No requests yet.</div>"
@@ -2280,8 +2167,7 @@ class MainForm : Form
     // requests come in. Requests are numbered through the whole conversation. Every request is
     // sent the whole context again, so the input grows from row to row; from the second
     // request on, most of it should be cached.
-    static string TimelineHtml(IReadOnlyList<RequestStats> requests)
-    {
+    static string TimelineHtml(IReadOnlyList<RequestStats> requests) {
         var html = new StringBuilder("<table><tr><th>#</th>");
         foreach((string heading, string name, _) in TimelineColumns) {
             html.Append($"<th title=\"{name}\">{heading}</th>");
@@ -2309,8 +2195,7 @@ class MainForm : Form
 
     // The row that adds up one turn's requests. A sum that leaves out a count the API did not
     // report ends in *, as in the usage table.
-    static string TurnRow(int turn, IReadOnlyList<RequestStats> requests)
-    {
+    static string TurnRow(int turn, IReadOnlyList<RequestStats> requests) {
         var html = new StringBuilder($"<tr class=\"turn\"><td>Turn {turn}</td>");
         foreach((_, _, Func<Usage, long?> count) in TimelineColumns) {
             List<long> known = requests.Select(r => count(r.Usage)).Where(c => c != null)
@@ -2323,8 +2208,7 @@ class MainForm : Form
     }
 
     // What these requests cost, marked as the usage panel marks a partial figure.
-    static string CostCell(IReadOnlyList<RequestStats> requests)
-    {
+    static string CostCell(IReadOnlyList<RequestStats> requests) {
         List<Charge> charges = requests.SelectMany(r => r.Cost?.Charges ?? new Charge[0])
                                        .ToList();
         List<decimal> known = charges.Where(c => c.Cost != null).Select(c => c.Cost.Value)
@@ -2335,8 +2219,7 @@ class MainForm : Form
 
     // A click on a request in the timeline shows its figures, and each charge of its cost, in
     // the Selected entry box.
-    void OnTimelineRequestClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e)
-    {
+    void OnTimelineRequestClicked(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
         if(!int.TryParse(e.TryGetWebMessageAsString(), out int i) || i < 0 ||
            i >= shownRequests.Count) {
             return;
@@ -2359,8 +2242,7 @@ class MainForm : Form
     // harness sends every time, then each item of the context in order, colored by who wrote
     // it. The page shows the raw text of each item, not Markdown, because that is what the
     // model sees.
-    void ShowContext(JsonArray context, IReadOnlyList<Agent.ItemPlace> places)
-    {
+    void ShowContext(JsonArray context, IReadOnlyList<Agent.ItemPlace> places) {
         shownContext = context;
         shownPlaces = places;
         RefreshHarnessEntry();
@@ -2393,15 +2275,13 @@ class MainForm : Form
     }
 
     // The line that starts a request's group in the context panel.
-    static string RequestLine(Agent.ItemPlace place)
-    {
+    static string RequestLine(Agent.ItemPlace place) {
         return $"<div class=\"request\">Turn {place.Turn} · Request {place.Request}</div>";
     }
 
     // True for an item the model returned, false for one minihax sends it: a prompt or a
     // tool result.
-    static bool Returned(JsonNode item)
-    {
+    static bool Returned(JsonNode item) {
         string type = (string)item["type"];
         return type != "function_call_output" &&
                !(type == "message" && (string)item["role"] == "user");
@@ -2409,8 +2289,7 @@ class MainForm : Form
 
     // An item's place with an arrow for its direction: →[turn,request] for an input to that
     // request, [turn,request]→ for an output from it.
-    static string PlaceLabel(Agent.ItemPlace place, bool returned)
-    {
+    static string PlaceLabel(Agent.ItemPlace place, bool returned) {
         string numbers = $"[{place.Turn},{place.Request}]";
         return $"<span class=\"index\">{(returned ? numbers + "→" : "→" + numbers)}</span>";
     }
@@ -2423,8 +2302,7 @@ class MainForm : Form
     // a save_memory call holds a whole memory, and a read result a whole file. Ids are left
     // out, as they mean nothing to a reader; a tool result is labelled with the call it
     // answers instead.
-    static string ContextItem(JsonArray context, int index, Agent.ItemPlace place)
-    {
+    static string ContextItem(JsonArray context, int index, Agent.ItemPlace place) {
         JsonNode item = context[index];
         string type = (string)item["type"];
         string role = (string)item["role"];
@@ -2455,8 +2333,7 @@ class MainForm : Form
     }
 
     // A tool result's label: a summary of the call it answers, found by their shared call_id.
-    static string ToolResultLabel(JsonArray context, JsonNode result)
-    {
+    static string ToolResultLabel(JsonArray context, JsonNode result) {
         string callId = (string)result["call_id"];
         JsonNode call = context.FirstOrDefault(item =>
             (string)item["type"] == "function_call" && (string)item["call_id"] == callId);
@@ -2470,8 +2347,7 @@ class MainForm : Form
     // text the server wrote about the reasoning, for people. The encrypted content is the
     // reasoning itself, which only the server can decrypt, and which minihax sends back
     // unchanged so the model keeps its train of thought (see "include" in Agent.Ask).
-    static string ReasoningBody(JsonNode item)
-    {
+    static string ReasoningBody(JsonNode item) {
         string summary = ModelSettings.ReasoningSummary(item);
         string encrypted = (string)item["encrypted_content"] ?? "";
         string summaryHtml = summary.Length > 0
@@ -2483,8 +2359,7 @@ class MainForm : Form
     }
 
     // A message's text. A user message holds a string; a model message holds a list of parts.
-    static string MessageText(JsonNode content)
-    {
+    static string MessageText(JsonNode content) {
         if(content is JsonValue) {
             return (string)content;
         }
@@ -2504,8 +2379,7 @@ class MainForm : Form
     // tool definitions. Its label starts with place, as an input to that request. It lists
     // only the parts the System Context menu includes; with none, the block is still shown,
     // saying 0 parts, but has nothing to open.
-    string InstructionsDetails(Agent.ItemPlace place)
-    {
+    string InstructionsDetails(Agent.ItemPlace place) {
         var parts = new StringBuilder();
         for(int i = 0; i < agent.InstructionParts.Count; i++) {
             PromptPart part = agent.InstructionParts[i];
@@ -2536,15 +2410,13 @@ class MainForm : Form
 
     // One part of the system prompt block: a label that shows the part in Selected entry
     // when clicked. The key tells OnContextItemClicked which part it is.
-    static string PartRow(string key, string label)
-    {
+    static string PartRow(string key, string label) {
         return $"<div class=\"item harness\" data-index=\"{key}\">" +
                $"<div class=\"label\">{WebUtility.HtmlEncode(label)}</div></div>";
     }
 
     // A link clicked in an answer opens in the default browser instead of replacing the page.
-    void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
-    {
+    void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e) {
         if(e.Uri.StartsWith("http://") || e.Uri.StartsWith("https://")) {
             e.Cancel = true;
             Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
@@ -2561,8 +2433,7 @@ class MainForm : Form
     // see-through window of its own, which floats above everything and costs nothing to move.
     // A plain SplitContainer also takes the focus when clicked and then draws its splitter
     // hatched, so this one cannot be selected.
-    class PreviewSplitContainer : SplitContainer
-    {
+    class PreviewSplitContainer: SplitContainer {
         int grip = -1;  // where on the splitter the mouse took hold, or -1 when not dragging
         int target;     // where the splitter goes if the mouse is let go now
         readonly PreviewBar bar = new PreviewBar();
@@ -2572,16 +2443,14 @@ class MainForm : Form
         public Func<(int Least, int Most)> DragLimits;
         public Action<int> Drop;
 
-        public PreviewSplitContainer()
-        {
+        public PreviewSplitContainer() {
             SetStyle(ControlStyles.Selectable, false);
             TabStop = false;
         }
 
         // A press on the splitter starts a drag. The base class is not told, so it never
         // starts its own.
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
+        protected override void OnMouseDown(MouseEventArgs e) {
             if(e.Button != MouseButtons.Left || !SplitterRectangle.Contains(e.Location)) {
                 base.OnMouseDown(e);
                 return;
@@ -2593,8 +2462,7 @@ class MainForm : Form
 
         // While dragging, moves the bar with the mouse, keeping each panel at least its
         // minimum size. Otherwise the base class sets the cursor over the splitter.
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
+        protected override void OnMouseMove(MouseEventArgs e) {
             if(grip < 0) {
                 base.OnMouseMove(e);
                 return;
@@ -2613,8 +2481,7 @@ class MainForm : Form
         }
 
         // Letting go moves the splitter to where the bar is.
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
+        protected override void OnMouseUp(MouseEventArgs e) {
             if(grip < 0) {
                 base.OnMouseUp(e);
                 return;
@@ -2630,16 +2497,14 @@ class MainForm : Form
 
         // The drag ends whenever the mouse is released to another window. If that happens
         // in the middle of one, as when Alt+Tab switches away, the splitter stays where it was.
-        protected override void OnMouseCaptureChanged(EventArgs e)
-        {
+        protected override void OnMouseCaptureChanged(EventArgs e) {
             grip = -1;
             bar.Hide();
             base.OnMouseCaptureChanged(e);
         }
 
         // The mouse position along the direction the splitter moves.
-        int Along(MouseEventArgs e)
-        {
+        int Along(MouseEventArgs e) {
             return Orientation == Orientation.Vertical ? e.X : e.Y;
         }
     }
@@ -2647,10 +2512,8 @@ class MainForm : Form
     // The bar a PreviewSplitContainer shows while its splitter is dragged: a borderless,
     // half-transparent window in the accent color. It never takes the focus or the mouse,
     // so the drag carries on underneath it.
-    class PreviewBar : Form
-    {
-        public PreviewBar()
-        {
+    class PreviewBar: Form {
+        public PreviewBar() {
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -2660,8 +2523,7 @@ class MainForm : Form
 
         protected override bool ShowWithoutActivation => true;
 
-        protected override CreateParams CreateParams
-        {
+        protected override CreateParams CreateParams {
             get {
                 const int WS_EX_TRANSPARENT = 0x20; // clicks pass through
                 const int WS_EX_TOOLWINDOW = 0x80;  // not in Alt+Tab
@@ -2674,8 +2536,7 @@ class MainForm : Form
     }
 
     // Flat menu colors in place of the default gradients.
-    class MenuColors : ProfessionalColorTable
-    {
+    class MenuColors: ProfessionalColorTable {
         public override Color MenuStripGradientBegin => Backdrop;
         public override Color MenuStripGradientEnd => Backdrop;
         public override Color MenuItemSelected => Selection;

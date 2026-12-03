@@ -10,8 +10,7 @@ using System.Text.RegularExpressions;
 
 // Finds the lines that match a regular expression, in one file or in every file under a
 // folder.
-public class GrepTool : Tool
-{
+public class GrepTool: Tool {
     const int MaxMatches = 200;
     const int MaxLineChars = 300; // longer lines, such as minified code, are shortened
 
@@ -37,8 +36,7 @@ public class GrepTool : Tool
         }
         """;
 
-    protected override string Run(JsonObject args)
-    {
+    protected override string Run(JsonObject args) {
         // A badly written pattern can take practically forever on some lines. The loop cannot
         // cancel a tool, so each match gets a time limit instead.
         var pattern = new Regex(Required(args, "pattern"), RegexOptions.None,

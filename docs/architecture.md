@@ -26,7 +26,7 @@ minihax is a Windows desktop app, with a minimal command-line twin, that runs on
 | `pricing.json` | The API prices, as data edited by hand. Copied next to each program that is built. |
 | `Cost.cs` | Prices one request (`InvocationCost.Of`) and adds a conversation up (`CostSummary.Of`). |
 | `Tools/` | The tools the model can call: the `Tool` base class, one class per tool, the `Toolbox` that holds them and the `Files` helpers. No UI code. |
-| `Mcp/` | The MCP client: `McpConfig` reads `~/.minihax/mcp.json`, `McpServer` does the handshake and the tool calls, `McpHttpTransport` and `McpStdioTransport` carry the messages, and `McpTool` is a server's tool as the model sees it. No UI code. |
+| `Mcp/` | The MCP client: `McpConfig` reads `~/.minihax/mcp.json`, `McpServer` does the handshake and the tool calls, `McpServerConnections` holds all of them and gathers their tools and instructions, `McpHttpTransport` and `McpStdioTransport` carry the messages, and `McpTool` is a server's tool as the model sees it. No UI code. |
 | `Commands/` | The `/` commands that both front ends share: the `Command` base class, one class per command, and `Commands`, which finds and runs them. No UI code. |
 | `Discovery.cs` | Finds the tool and command classes by reflection. |
 | `PublicIp.cs` | Finds the public IP address for the Environment part, by asking a web service. |
@@ -38,7 +38,7 @@ minihax is a Windows desktop app, with a minimal command-line twin, that runs on
 | `minihax.svg`, `minihax.ico` | The app's icon: the agent loop, going clockwise, on a hexagon. The `.ico` is drawn from the `.svg` at sizes 16 to 256 built into `minihax.exe`, and embedded in the program for the window, which shows it even when the debugger runs `dotnet minihax.dll`. |
 | `minihax.CLI/Program.cs` | The command line: prompt loop and log file. No agent logic. |
 
-The split between the agent and its front ends is the main design rule, and the projects enforce it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any other Windows-only API. `Agent` reports everything it does through a single callback, `Action<string, string> log`, which takes a one-line summary and the full detail (or null). `MainForm` passes its own `Log` method as that callback, the CLI passes one that appends to `minihax.log`, and the tests pass one of their own. The window also sets the agent's `ContextChanged` property to see the context itself (see "The window" below), and its `StreamEvent` property to see the model's reply while it is still being written (see "The transcript").
+The split between the agent and its front ends is the main design rule, and the projects enforce it. The library targets plain `net10.0`, so it cannot use WinForms, WebView2 or any other Windows-only API. `Agent` reports everything it does through a single callback, `Logger log` (`Logger.cs`), which takes a one-line summary and the full detail; the detail defaults to null, so `log("…")` is enough when there is none. The agent hands the same callback to every part that logs. `MainForm` passes its own `Log` method as that callback, the CLI passes one that appends to `minihax.log`, and the tests pass one of their own. The window also sets the agent's `ContextChanged` property to see the context itself (see "The window" below), and its `StreamEvent` property to see the model's reply while it is still being written (see "The transcript").
 
 ```
  ┌─────────────────────────── MainForm (UI thread) ───────────────────────────┐
@@ -68,8 +68,8 @@ The split between the agent and its front ends is the main design rule, and the 
 1. `Program.Main` enables per-monitor DPI and visual styles, then runs `MainForm`.
 2. The `MainForm` constructor builds every control in code (there are no designer files) and wires up the events. It then reads `~/.minihax/prefs.json`, if there is one, and shows the parts of the window and sizes it as the file says (see "The window").
 3. `MainForm.OnLoad` creates the WebView2 environment, with its user data folder at `%LOCALAPPDATA%\minihax\WebView2`, and starts its four pages in it: the transcript, the usage panel, the context panel and the request timeline. The default location sits next to the host executable, which is `C:\Program Files\dotnet` when the app runs as `dotnet minihax.dll` under the VS Code debugger, and that folder is not writable.
-4. `OnLoad` then constructs the `Agent`, on a background thread, because the constructor connects to the MCP servers (see "MCP servers"), which can take seconds. The constructor reads credentials, connects to the servers, then does the two setup steps of the loop (below). If it throws, for example because there is no login, the error appears in the transcript and **Send** is disabled.
-5. Finally `OnLoad` fetches the model catalog in the background (see "Models and reasoning settings" below). **Send** starts disabled, so nothing can be sent before the agent exists, and it and the **Model** menu wait for the catalog. If it fails, the log says why, the status bar says there is no model list, and minihax works on with its defaults. Then it sets the model, effort and summary that the preferences give.
+4. `OnLoad` then constructs the `Agent`, on a background thread, because the constructor fetches the model catalog and connects to the MCP servers (see "MCP servers"), which can take seconds. The constructor reads credentials, fetches the catalog, connects to the servers, then does the two setup steps of the loop (below). If it throws, for example because there is no login, the error appears in the transcript and **Send** is disabled.
+5. **Send** starts disabled, so nothing can be sent before the agent exists. If the agent could not fetch the model catalog (see "Models and reasoning settings" below), the log says why, the status bar says there is no model list, and minihax works on with its defaults. Finally `OnLoad` sets the model, effort and summary that the preferences give.
 
 ## The agent loop
 
@@ -77,23 +77,23 @@ The split between the agent and its front ends is the main design rule, and the 
 
 ### In the constructor, and again between conversations
 
-Before step 1 the constructor creates `~/.minihax` if need be, writing the default `mcp.json` if there is none (`MinihaxHome.EnsureCreated`), then connects to the MCP servers it lists, if there are any, because their instructions go into step 1 and their tools into step 2 (see "MCP servers" below). That is setup, like reading the login, so its log entries begin `MCP`, not a step number.
+Before step 1 the constructor fetches the model catalog (see "Models and reasoning settings"), because Model guidance comes from it; a failure is only logged. It creates `~/.minihax` if need be, writing the default `mcp.json` if there is none (`MinihaxHome.EnsureCreated`), then connects to the MCP servers it lists, if there are any, because their instructions go into step 1 and their tools into step 2 (see "MCP servers" below). That is setup, like reading the login, so its log entries begin `MCP`, not a step number.
 
 **1. System prompt.** Up to five parts, each a `PromptPart` with a name, the source of its text and the text, joined by blank lines. `SystemContext.Build` makes and logs them, one small method per part, and returns those included; the agent joins them:
 
 - guidance: either **Fixed guidance**, the `FixedGuidanceText` constant in `SystemContext.cs`, adapted from hax for a read-only agent, or **Model guidance**, the model's own `base_instructions` from the catalog (see "Model guidance" below). At most one of the two is included; Fixed guidance is the default;
-- an `# Environment` section: the harness (minihax by Dave Penny), working directory, OS description, public IP address and model name. Windows cannot give the public address: behind a router the adapters have only local ones, such as 192.168.0.100. So `PublicIp.Find` asks `https://api.ipify.org`, which answers with the address the request came from. It is asked once, in the constructor after the MCP servers, with a 5 s limit; offline, the address is `unknown (reason)` and the agent starts anyway. Its log entry begins `Public IP address`, not a step number;
+- an `# Environment` section: the harness (minihax by Dave Penny), working directory, OS description, public IP address and model name. Windows cannot give the public address: behind a router the adapters have only local ones, such as 192.168.0.100. So `PublicIp.Find` asks `https://api.ipify.org`, which answers with the address the request came from. It is asked once, by the `SystemContext` constructor, which the agent's constructor calls after connecting to the MCP servers, with a 5 s limit; offline, the address is `unknown (reason)` and the agent starts anyway. Its log entry begins `Public IP address`, not a step number;
 - a `# Project Context` section holding `./AGENTS.md`, if the working directory has one. It tells the model that this is the file's full text, because otherwise models tend to spend their first tool call reading AGENTS.md again;
 - a `# Memory` section, always: how and when to use the memory tools, then the memory index, `MEMORY.md`, if there is one (see "Memory" below). `Memories.PromptPart` builds it; the agent only adds it;
 - a `# MCP Server Instructions` section, if any MCP server gave instructions: a line saying that tools named `mcp__<server>__<tool>` are MCP servers', then each server's instructions under its name. Otherwise the log says there is none (`1. No MCP Tools part: …`). This part is named **MCP Tools**, because it also stands for the MCP servers' tool definitions (see below).
 
 The prompt names the files it loads in short, as `./AGENTS.md`, relative to the working directory, and `~/.minihax/memories/MEMORY.md`, and so does each part's source. The Environment section already gives the working directory in full, so repeating it in every heading would only make the lines long in the Context panel.
 
-Any of these parts, and the tool definitions of step 2, can be left out between conversations with `agent.IncludePart(name, false)`, which checks the conversation, has `SystemContext.Include` change the set, then builds the prompt and the tool definitions again; `SystemContext.PartNames` lists the seven (both guidance parts among them), and the window's **System Context** menu has a check box for each. A part left out is logged as omitted (`1. System prompt part omitted: …`) and is simply not in the prompt; with all of them out, the instructions are empty. The tools follow three of the parts: **Local Tools** is minihax's five read-only tools, **Memory** is the three memory tools as well as the memory guidance and index, and **MCP Tools** is the MCP servers' tools as well as their instructions. So leaving out MCP Tools removes everything the servers add, leaving out Memory removes everything the memory adds, and leaving out only Local Tools offers just the memory tools and the MCP servers' tools. `SystemContext.Offers` tells the memory tools apart by their base class, `MemoryTool`. Each change is logged as a step 2 entry (`2. MCP Tools omitted: requests leave out the MCP servers' tools`, `2. Memory omitted: requests leave out the memory tools`), with the definitions now offered as its detail. `agent.SystemContext.IsIncluded(name)` says whether a part is in, and `SystemContext.Offers(tool)` which tools step 2 sends. With every tool left out, requests have no `tools` or `tool_choice`, so the model can only answer. Like `SetModel`, `IncludePart` throws during a conversation, because what is sent must stay the same for the whole of one. The Memory part is still built when it is left out, since building it tells the memory tools which conversation they save in.
+Any of these parts, and the tool definitions of step 2, can be left out between conversations with `agent.IncludePart(name, false)`, which checks the conversation, has `SystemContext.Include` change the set, then builds the prompt again (the tool definitions need nothing rebuilt, since every request asks the toolbox for them); `SystemContext.PartNames` lists the seven (both guidance parts among them), and the window's **System Context** menu has a check box for each. A part left out is logged as omitted (`1. System prompt part omitted: …`) and is simply not in the prompt; with all of them out, the instructions are empty. The tools follow three of the parts: **Local Tools** is minihax's five read-only tools, **Memory** is the three memory tools as well as the memory guidance and index, and **MCP Tools** is the MCP servers' tools as well as their instructions. So leaving out MCP Tools removes everything the servers add, leaving out Memory removes everything the memory adds, and leaving out only Local Tools offers just the memory tools and the MCP servers' tools. `SystemContext.Offers` tells the memory tools apart by their base class, `MemoryTool`. Each change is logged as a step 2 entry (`2. MCP Tools omitted: requests leave out the MCP servers' tools`, `2. Memory omitted: requests leave out the memory tools`), with the definitions now offered as its detail. `agent.SystemContext.IsIncluded(name)` says whether a part is in, and `SystemContext.Offers(tool)` which tools step 2 sends. With every tool left out, requests have no `tools` or `tool_choice`, so the model can only answer. Like `SetModel`, `IncludePart` throws during a conversation, because what is sent must stay the same for the whole of one. The Memory part is still built when it is left out, since building it tells the memory tools which conversation they save in.
 
-The result is sent as the request's `instructions` field on every request. The agent exposes the parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs one entry per part, giving its name, source and size with its text as the detail, a note if there is no AGENTS.md, then the joined prompt. Step 1 is `BuildSystemPrompt()`. The constructor runs it, `SetModel` runs it again because the Environment part names the model (and Model guidance is the model's), `DiscoverModels` runs it again when Model guidance is included, because the catalog holds it, and `Clear` runs it again so that each new conversation reads the memory index as it is on disk then. All of them happen only between conversations, so the system prompt never changes during one, and the prompt cache stays valid.
+The result is sent as the request's `instructions` field on every request. The agent exposes the parts as `InstructionParts` and the joined text as `Instructions`. Step 1 logs one entry per part, giving its name, source and size with its text as the detail, a note if there is no AGENTS.md, then the joined prompt. Step 1 is `BuildSystemPrompt()`. The constructor runs it, `SetModel` runs it again because the Environment part names the model (and Model guidance is the model's), and `Clear` runs it again so that each new conversation reads the memory index as it is on disk then. All of them happen only between conversations, so the system prompt never changes during one, and the prompt cache stays valid.
 
-**2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection (see "The tools" below), and asks it for their `Definitions()`: the tool list exactly as the model receives it, five read-only functions and three memory tools, then the MCP servers' tools, which the agent hands the toolbox. The agent keeps that list to send with every request, and exposes it as `ToolDefinitions`. Step 2 logs the tools' names with the list as the detail.
+**2. Tools.** The constructor creates a `Toolbox`, which finds every tool class by reflection (see "The tools" below) and adds the MCP servers' tools, which the agent hands it: five read-only functions and three memory tools, then the MCP servers' tools. The toolbox logs step 2 itself, with the tools' names and every definition as the detail. Each request asks it for the `Definitions()` of the tools the system context offers, exactly as the model receives them; the agent exposes those as `ToolDefinitions`.
 
 ### Every prompt, in `Ask()`
 
@@ -111,7 +111,7 @@ One prompt is one **turn**. A turn makes one **request** to the model, then anot
 | `reasoning.effort` | the effort setting, `medium` at first | How hard the model thinks before it answers. Left out when the setting is "model default", so the model picks. |
 | `reasoning.summary` | the summary setting, `auto` at first | Asks the server for a readable summary of the reasoning. Left out when the setting is "off". With both settings left out there is no `reasoning` object. |
 | `include` | `reasoning.encrypted_content` | With `store:false`, the model's reasoning comes back encrypted and must be resent so the model keeps its train of thought across tool calls. Always sent, whatever the settings. |
-| `text.verbosity` | `low` | |
+| `text.verbosity` | `low` | Asks for short final answers: fewer words, less explanation, no recaps (the default is `medium`). A hint, not a limit on tokens, and it does not change how hard the model reasons or which tools it calls. Fixed: no menu item or command changes it. |
 
 The log entry gives the effort and summary asked for, and its detail is the request body exactly as sent. `CodexClient.Post()` sends it with a synchronous `HttpClient.Send` that returns as soon as the headers arrive (`HttpCompletionOption.ResponseHeadersRead`), then reads the body a line at a time. Each event of a successful reply goes to the agent's `StreamEvent` callback, if one is set, the moment its line arrives; the agent itself does nothing with them. `Post` still returns the entire body, after the last event, and a `Stopwatch` times it. With `ResponseHeadersRead`, `HttpClient.Timeout` covers only the wait for the headers, so `Post` keeps its ten-minute limit on the whole reply with a `CancellationTokenSource` of its own.
 
@@ -134,7 +134,7 @@ Step 5 logs, in order:
 
 Beside `context` the agent keeps `places`, where each item belongs: an `ItemPlace` with the turn it was added in and the request, numbered for the whole conversation as the usage figures and the request timeline number them. A prompt or a tool result belongs to the request that first sends it, an output item to the request that returned it. The list is handed to `ContextChanged` with the context, and never sent.
 
-**8. Repeat.** If the response had any tool calls, go back to step 4 so the model can see the results. `MaxRequests` (20) stops a model that never stops calling tools.
+**8. Repeat.** If the response had any tool calls, go back to step 4 so the model can see the results; otherwise `break` out of the loop to step 9. `MaxRequests` (20) stops a model that never stops calling tools: when the loop ends with tool calls still in the last response, the agent logs it as a step 8 entry, then throws.
 
 **9. Return.** A response with no tool calls is the final answer. `Ask()` joins the `output_text` parts of its `message` items and returns them as Markdown. It logs the token totals for this turn and for the whole conversation (`9. Usage: this turn` and `9. Usage: this conversation`, with the figures in the entry's detail).
 
@@ -157,7 +157,7 @@ A follow-up question is appended after the last item, and the whole array is sen
 
 ### Finding the models
 
-The public OpenAI Models API (`GET https://api.openai.com/v1/models`) needs an API key, which minihax does not have, and it lists ids without saying what each model can do. So minihax asks where the codex CLI asks: `Agent.DiscoverModels()` sends `GET https://chatgpt.com/backend-api/codex/models?client_version=0.171.0`, next to the responses URL and with the same headers. It is not part of the loop and sends nothing to a model.
+The public OpenAI Models API (`GET https://api.openai.com/v1/models`) needs an API key, which minihax does not have, and it lists ids without saying what each model can do. So minihax asks where the codex CLI asks: `ModelSettings.Discover` sends `GET https://chatgpt.com/backend-api/codex/models?client_version=0.171.0`, next to the responses URL and with the same headers. It is not part of the loop and sends nothing to a model.
 
 The catalog is not publicly documented. Each entry has many fields for the codex CLI's own features; `Models.Parse` reads only these:
 
@@ -174,9 +174,9 @@ The catalog is not publicly documented. Each entry has many fields for the codex
 
 minihax keeps no table of model capabilities of its own: the catalog describes this endpoint's models better than any table could, and a table would go out of date. The catalog says nothing about reasoning summaries, so every summary setting is offered for every model, and the API refuses one it cannot use. Nothing ever sends a test request to find out.
 
-`DiscoverModels` is on `Agent`, because it builds the system prompt again when Model guidance is in use; it calls `Settings.Discover`, which logs the fetch and turns a failure into an error message. `CodexClient.GetModels` does the GET, with the same login and headers. `Discover` hands the body to `UseCatalog`, which parses it with `Models.Parse`, logs what it found and keeps it in `Settings.AvailableModels`.
+The `ModelSettings` constructor calls `Discover` once, with the agent's `CodexClient`, and the `Agent` constructor creates its `Settings` before step 1, so the first system prompt can already use Model guidance. Nothing fetches it again: a new catalog would mean restarting minihax. `Discover` logs the fetch, and a failure too, without throwing: each failure is logged with its detail where it happens, then summed up in one line (`Models: no catalog, …`), and `AvailableModels` stays null. `CodexClient.GetModels` does the GET, with the same login and headers. `Discover` hands the body to `UseCatalog`, which parses it with `Models.Parse`, logs what it found and keeps it in `Settings.AvailableModels`.
 
-Both front ends fetch the catalog at startup. The window's **Model > Refresh Available Models** and `/models refresh` fetch it again. If it fails, the agent keeps any earlier catalog and works on without one.
+Neither front end has to fetch the catalog: the agent has it once constructed, or `Settings.AvailableModels` is null, and then minihax works on without one.
 
 ### Model guidance
 
@@ -255,13 +255,13 @@ minihax estimates what each conversation's tokens would cost at OpenAI's API pri
 
 `src/minihax.Agent/pricing.json` holds the prices, in US dollars per million tokens, with the date they were verified, the pages they came from, and each model's effective date (its release or latest price change, from OpenAI's changelog, since the pricing page gives no dates). A model has one or more tiers: input, cached input, cache write (30 minutes and 12 hours) and output rates. A tier with `aboveInputTokens` applies to the whole of a request whose input is more than that, as OpenAI's long-context rates do above 272,000 tokens.
 
-Nothing fetches prices: someone reads the official pages, edits the file and updates `verified`. The build copies it next to each program, and the copy is the file the program reads; **Model > View Model Pricing** shows its path, along with every loaded price. To try a change, edit that copy and choose **Model > Reload Model Pricing**. To keep it, edit the file in the source folder, because a build replaces the copy once the source file is newer.
+Nothing fetches prices: someone reads the official pages, edits the file and updates `verified`. The build copies it next to each program, and the copy is the file the program reads; **Model > View Model Pricing** shows its path, along with every loaded price. To try a change, edit that copy and start minihax again. To keep it, edit the file in the source folder, because a build replaces the copy once the source file is newer.
 
 A model is looked up by its exact id. A model that is not listed, or a rate left out, makes the cost unknown, never 0. A file that cannot be read, or that has a misspelled name or a negative rate, is refused: a reload keeps the earlier prices, and at startup every cost is unknown, which the log explains.
 
 ### How a request is priced
 
-`agent.Stats.Add` calls `InvocationCost.Of` as each request completes, with the usage the API reported and the price of the model that was asked for. The result is kept with the request. Reloading prices therefore changes only later requests, and `/clear` forgets all of it. The one exception is an inferred cache write (see "Inferred cache writes"), which prices the earlier request again at its own rates.
+`agent.Stats.Add` calls `InvocationCost.Of` as each request completes, with the usage the API reported and the price of the model that was asked for. The result is kept with the request. Reloading prices (`PriceList.Reload`) would therefore change only later requests, and `/clear` forgets all of it. The one exception is an inferred cache write (see "Inferred cache writes"), which prices the earlier request again at its own rates.
 
 | Charge | Tokens | Rate |
 |---|---|---|
@@ -315,7 +315,7 @@ The eight tools:
 
 Each tool's limits are constants in its own class, such as `ReadTool.MaxLines`. `GrepTool` gives each match a two-second time limit, because the loop cannot cancel a tool and some patterns take practically forever.
 
-`Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by reflection" below). Nothing else in the code lists the tools, so adding a tool means only writing its class. They come out sorted by name: `delete_memory`, `glob`, `grep`, `list`, `read`, `recall_memory`, `save_memory`, `stat`. The constructor also takes more tools, which go after those in the order given: the agent passes it the MCP servers' tools (see "MCP servers"). Two tools with the same name throw. Step 2 asks the toolbox for `Definitions()` and `Names`, and step 6 calls `Execute(name, arguments)`. The agent knows the tools only through the toolbox.
+`Toolbox` finds the tools itself, with `Discovery.CreateAll<Tool>()` (see "Finding classes by reflection" below). Nothing else in the code lists the tools, so adding a tool means only writing its class. They come out sorted by name: `delete_memory`, `glob`, `grep`, `list`, `read`, `recall_memory`, `save_memory`, `stat`. The constructor also takes more tools, which go after those in the order given: the agent passes it the MCP servers' tools (see "MCP servers"). Two tools with the same name throw. The constructor logs step 2: the toolbox's `Names`, with every definition as the detail. Every request asks it for `Definitions(SystemContext.Offers)`, the tools the system context offers, and step 6 calls `Execute(name, arguments)`. The agent knows the tools only through the toolbox.
 
 `Toolbox.Summarize(name, arguments)` describes a call for people, such as `read(path: Program.cs, offset: 10)`, cutting each value to 40 characters from the middle. The context panel labels tool calls and tool results with it. It is never sent to the model.
 
@@ -411,7 +411,7 @@ A server's name must be letters, digits, `-` and `_`, at most 32, because it bec
 
 ### Connecting
 
-The `Agent` constructor calls `McpServer.ConnectAll` after reading the login and before step 1, one server after another, because what the servers say goes into steps 1 and 2. That can take seconds, so the window creates the agent on a background thread. Each `McpServer` makes a transport and does MCP's handshake, which has numbers of its own, not the loop's:
+The `Agent` constructor calls `McpServerConnections.ConnectAll` after reading the login and before step 1, one server after another, because what the servers say goes into steps 1 and 2. The agent keeps the result, an `McpServerConnections`, as its `McpServers` property, beside its `Toolbox`: the toolbox holds every tool, the servers' included, and `McpServerConnections` holds the connections those tools use. It also gives step 2 all the servers' tools (`Tools`), step 1 their instructions (`Instructions`), `/mcp` the servers one by one, and `Dispose` a way to end them all. That can take seconds, so the window creates the agent on a background thread. Each `McpServer` makes a transport and does MCP's handshake, which has numbers of its own, not the loop's:
 
 1. `initialize`: minihax offers protocol version `2025-06-18` and no client capabilities. The reply gives the version the server chose, its name and version, whether it has tools, and perhaps `instructions` for the model.
 2. `notifications/initialized`: the handshake is done.
@@ -431,7 +431,7 @@ A server can ask the client something while it works. A `ping` is answered with 
 
 ### Tools and results
 
-Each listed tool becomes an `McpTool`, a subclass of `Tool` whose `Run` calls `McpServer.CallTool`. Its name is `mcp__<server>__<tool>`, as in Claude Code, so that two servers may each have a `search`, and so that the log says where a call went. The API allows only letters, digits, `_` and `-`, at most 64, so other characters become `_`, and a tool whose name would still be too long is left out and logged. `tools/call` sends the server's own name. The description is the server's, and its `inputSchema`, a JSON schema like the API's `parameters`, is sent as that, with `$schema` dropped and an empty `properties` added if it has none. `Discovery` does not create `McpTool`, which is marked `[NotDiscovered]`, because it is made from what a server says; the agent passes the servers' tools to `Toolbox`, which puts them after minihax's own.
+Each listed tool becomes an `McpTool`, a subclass of `Tool` whose `Run` calls `McpServer.CallTool`. Its name is `mcp__<server>__<tool>`, as in Claude Code, so that two servers may each have a `search`, and so that the log says where a call went. The API allows only letters, digits, `_` and `-`, at most 64, so other characters become `_`, and a tool whose name would still be too long is left out and logged. `tools/call` sends the server's own name. The description is the server's, and its `inputSchema`, a JSON schema like the API's `parameters`, is sent as that, with `$schema` dropped and an empty `properties` added if it has none. `Discovery` does not create `McpTool`, which is marked `[NotDiscovered]`, because it is made from what a server says; the agent passes the servers' tools (`McpServerConnections.Tools`) to `Toolbox`, which puts them after minihax's own.
 
 A result is a list of content items. The model is given the text items, joined by line breaks, the text of embedded resources, and a note in brackets for anything else, such as an image, which minihax does not pass on. A result with no content but `structuredContent` is sent as that JSON. A result with `isError` is a failure of the tool itself, such as time.now's `Unknown IANA timezone: Nowhere/Bogus`, and the model reads `error: ` and the text, as it does for minihax's own tools. A JSON-RPC error, a timeout or a lost connection throws, and `Tool.Execute` turns that into `error: ` too, so the turn goes on.
 
@@ -467,9 +467,7 @@ The **Model** menu has six items:
 - **Select Model**: minihax's default model, then each model the catalog lists, then **Other model...**, which asks for any id. The current model is checked.
 - **Reasoning Effort**: minihax's default (Medium), **Model default** (left out of requests), then None to Ultra. Efforts the current model does not accept are greyed out.
 - **Reasoning Summary**: **Disabled** (left out), Automatic (minihax's default), Concise and Detailed.
-- **Refresh Available Models** fetches the catalog again.
 - **View Model Pricing** opens a window with the loaded prices, their dates, sources and file path.
-- **Reload Model Pricing** reads the price file again (see "Cost" above).
 
 The **System Context** menu, the last one, after Model, has a check box for each of the seven parts the harness sends with every request: Fixed guidance, Model guidance, Environment, Project Context, Memory, MCP Tools and Local Tools (see step 1). All but Model guidance start checked, unless the preferences say otherwise (see below). Checking one guidance part unchecks the other, and the transcript says so. Model guidance is greyed out while `agent.SystemContext.IsAvailable` says the model has none. Changing one clears the conversation first, as `/clear` does and without asking, then calls `agent.IncludePart` (`ChangeSystemContext`), and the transcript says what changed. The context panel's system prompt block then lists only the parts included, and stays open or closed as it was: the context page keeps whether the block is open, from its `toggle` events, and sets it so after each update. It also posts `open` or `closed` to the window, which saves it in the preferences (`systemPromptOpen`). With 0 parts the block cannot open, so the state is kept for when a part returns. If Selected entry shows the block or one of its parts, it shows it again as it now is (`RefreshHarnessEntry`, run by `ShowContext`): a part is remembered by name, shows as nothing while it is left out, and comes back when it returns. Like the Model menu, it is disabled while a turn runs.
 
@@ -587,7 +585,7 @@ Every command receives its parameter string. `/clear`, `/exit` and `/help` ignor
 | `HelpCommand` | `/help` | Replies with `HelpText`. |
 | `McpCommand` | `/mcp` | Lists the MCP servers in `~/.minihax/mcp.json`: where each is, whether it is connected or why not, its server name and protocol version, and its tools. |
 | `ModelCommand` | `/model` | Shows the model and its settings. `/model <id>` switches, and `/model default` goes back. Refused while there is a conversation: `/clear` first. |
-| `ModelsCommand` | `/models` | Lists the catalog, fetching it if there is none yet, and marks the current model. `/models refresh` fetches it again. |
+| `ModelsCommand` | `/models` | Lists the catalog the agent fetched at startup, or says there is none, and marks the current model. |
 | `SummaryCommand` | `/summary` | Shows the summary setting. `/summary concise` sets one, `/summary off` leaves it out, and `/summary default` goes back to auto. |
 
 A name that no command has, such as `/quit`, gets the reply "Unknown command. Type /help." The commands are not part of the loop, so they are not in `Agent.cs`. They are in the library because both front ends use it, so the two cannot drift apart. Quitting is left to the front end, because only it knows how.
@@ -608,7 +606,7 @@ Each folder has a README that says the same for its own kind of class, with the 
 
 ## The command line
 
-`minihax.CLI` is the same agent with the window taken away. `Main` creates the `Agent` (steps 1 and 2; if that throws, it prints the error and exits with code 1), and fetches the model catalog; if that fails, it says so and goes on. Then it applies its options, which take the same words as the commands of the same name:
+`minihax.CLI` is the same agent with the window taken away. `Main` creates the `Agent` (steps 1 and 2; if that throws, it prints the error and exits with code 1), which fetches the model catalog; if there is none, `Run` says so and goes on. Then it applies its options, which take the same words as the commands of the same name:
 
 | Option | Like | Effect |
 |---|---|---|
@@ -621,7 +619,7 @@ An option it cannot use is refused with the reason and exit code 2: nothing is p
 
 ## Credentials and the endpoint
 
-minihax has no API key. `CodexClient` (`CodexClient.cs`) reads `access_token` and `account_id` from `auth.json` in the codex CLI's home folder, which the ChatGPT app for Windows writes when you sign in to it. Like codex, it takes that folder from the `CODEX_HOME` environment variable if it is set, and otherwise uses `%USERPROFILE%\.codex`. It sends them as the `Authorization` and `chatgpt-account-id` headers. It also sends the `originator` and `User-Agent` headers that the codex CLI sends; the version in `User-Agent` is `CodexClientVersion`. `CodexClient.AddHeaders` adds them to both kinds of request, and they are never logged, so the login never appears in the log or the window. It never refreshes the token. The ChatGPT app does that.
+minihax has no API key. `CodexClient` (`CodexClient.cs`) reads `access_token` and `account_id` from `auth.json` in the codex CLI's home folder, which the ChatGPT app for Windows writes when you sign in to it. Like codex, it takes that folder from the `CODEX_HOME` environment variable if it is set, and otherwise uses `%USERPROFILE%\.codex`. It sends them as the `Authorization` and `chatgpt-account-id` headers. It also sends the `originator` and `User-Agent` headers that the codex CLI sends; the version in `User-Agent` is `CodexClientVersion`. `CodexClient.AddHeaders` adds them to both kinds of request, and they are never logged, so the login never appears in the log or the window. It never refreshes the token. The ChatGPT app does that. Its constructor logs where the login came from and where requests go; with no login, or one it cannot read, it logs why and throws, so there is no agent.
 
 The endpoint is the one the codex CLI uses, and hax's `codex` provider uses it too. It speaks the OpenAI Responses API, but it is not publicly documented and could change. Requests count against your ChatGPT plan's usage limits. The saved access token lasts several days.
 
@@ -659,31 +657,19 @@ minihax leaves out things a real harness needs, to keep the loop easy to read. I
 | 3. User prompt | `AddToContext` in `Ask` | `agent_session_add_user` (src/agent_core.c) |
 | 4. Submit | `BuildRequest` + `Submit` → `CodexClient.Post` (synchronous `HttpClient.Send`) | `responses_build_body`, `http_provider_stream`, `http_sse_post` (with retries) |
 | 5. Receive | `CodexClient.SseToResponse`: the whole SSE body → `output` items; `StreamEvent` shows the events as they arrive | `responses_events_feed`, `turn_consume` (assemble events as they arrive) |
-| 6. Execute tools | `RunToolCall` → `Toolbox.Execute` → `Tool.Execute` → `ReadTool.Run` and the others | `loop_run_tool`, `TOOL_READ` (src/tools/read.c); minihax's other seven tools are its own |
-| 7. Append | `AppendOutput` (the output items), then `AppendToolResults` (each `function_call_output`) | `agent_session_absorb`, `agent_tool_result_make` |
-| 8. Repeat | `if(toolResults.Count > 0) continue` | `if (!absorbed.had_tool_call)` in `loop_run_active` (src/agent_loop.c) |
+| 6. Execute tools | `RunToolCalls` → `RunToolCall` → `Toolbox.Execute` → `Tool.Execute` → `ReadTool.Run` and the others | `loop_run_tool`, `TOOL_READ` (src/tools/read.c); minihax's other seven tools are its own |
+| 7. Append | `AppendOutputAndResults`: the output items, then each `function_call_output` | `agent_session_absorb`, `agent_tool_result_make` |
+| 8. Repeat | `if(toolResults.Count == 0) break`, so the loop leaves for step 9 | `if (!absorbed.had_tool_call)` in `loop_run_active` (src/agent_loop.c) |
 | 9. Final answer | `FinalAnswer`: the `output_text` parts | `print_assistant_messages` (src/oneshot.c) |
 | Credentials | `CodexClient` reads `~/.codex/auth.json` | `load_codex_cli`, `codex_auth_headers` (src/providers/codex_auth.c) |
-| Models | `DiscoverModels` + `ModelSettings.Discover` + `Models.Parse`: the Codex catalog | minihax's own; the codex CLI fetches the same catalog |
+| Models | `ModelSettings.Discover` (from its constructor) + `Models.Parse`: the Codex catalog | minihax's own; the codex CLI fetches the same catalog |
 | UI | `MainForm` (WinForms + WebView2) | the terminal REPL: src/terminal/, src/render/ |
 
 ## Working on minihax
 
 ### Build and debug
 
-From the top-level folder, `dotnet build` builds every project, `dotnet run --project src/minihax.GUI` starts the app, and `dotnet run --project src/minihax.CLI` starts the command line. A running copy of either locks its files in `bin\Debug`, so stop it before you rebuild.
-
-In VS Code with the C# extension (`ms-dotnettools.csharp`), pick a configuration in **Run and Debug** (`.vscode/launch.json`), then press **F5**. Both build the whole solution first, with the `build minihax` task in `.vscode/tasks.json`, and start in the repository root.
-
-- **Debug minihax GUI** starts the window.
-- **Debug minihax CLI** starts the command line in VS Code's integrated terminal, where you type prompts and commands. It cannot use the Debug Console, which does not pass input to `Console.ReadLine`. Its log goes to `minihax.log` in the repository root.
-
-Build errors appear in the Problems panel, and the program does not start. Breakpoints in `Agent.Ask` stop on the thread that runs the loop: a background thread in the window, the main thread in the CLI. `Ask` reads as the steps, each a method of its own (`BuildRequest`, `Submit`, `RecordUsage`, `AppendOutput`, `RunToolCall`, `AppendToolResults`, `FinalAnswer`), so step into one (F11) to see its detail. Useful locals:
-
-- `requestBody`, in `Ask`: the exact JSON sent;
-- `responseBody`, in `Submit`: the raw stream received;
-- `response`, in `Ask`: the response pieced together from it, with `usage` and `reasoning`;
-- `context`: the conversation, as a JSON tree you can expand.
+The [README](../README.md) walks through building, running and debugging minihax, from the command line and in VS Code: the `.vscode` folder, the two **Run and Debug** configurations, where to put breakpoints in the loop and which variables to look at. In short, `dotnet build` from the top-level folder builds every project, `dotnet run --project src/minihax.GUI` starts the window and `dotnet run --project src/minihax.CLI` the command line.
 
 ### Tests
 
@@ -712,14 +698,4 @@ There are two test projects. Run both with `dotnet test` from the top-level fold
 
 ### Conventions
 
-- Keep it small and readable. Don't add retries, abstractions or extra files unless the change is the point of the lesson.
-- Agent logic goes in `minihax.Agent`, and UI code goes in `minihax.GUI`. Keep the library free of Windows-only packages, and keep it targeting plain `net10.0`.
-- `ImplicitUsings` and `Nullable` are disabled on purpose. Write explicit `using` lines and don't add nullable annotations.
-- Code style: 4-space indent. Braces go on their own line for types and methods, and on the same line for statements and initializers. Write `if(`, `for(`, `foreach(` and `catch(` with no space before the parenthesis. Use braces even around a single statement.
-- The loop's steps are numbered 1–9. The numbers in `Agent.cs` comments, the log summaries and this document must stay in step.
-- Comments explain why, in plain sentences, for a reader learning how agents work.
-- Every source file starts with `// SPDX-License-Identifier: MIT`.
-- When behavior changes, add or update a test, and update this document. Update the README only if setup changes.
-- Keep lines in source files to 100 characters. Markdown files are the exception: write each paragraph and each list item on one line, and let the editor or viewer wrap it, so it reflows when the window is resized. Code blocks, tables and diagrams in them keep their own lines.
-- Lines end with LF, in the repository and on disk. `.gitattributes` makes Git keep them so.
-- Files are committed as mode 644, and `bin/` and `obj/` are not committed.
+How the code is written, from principles to brace placement, is in [conventions.md](conventions.md).

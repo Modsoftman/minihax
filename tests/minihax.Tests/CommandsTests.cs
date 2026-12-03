@@ -9,12 +9,10 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Xunit;
 
-public class CommandsTests
-{
+public class CommandsTests {
     // Commands finds every Command class by reflection, in name order, and /help lists them.
     [Fact]
-    public void EveryCommandClass_IsFound_AndListedInHelp()
-    {
+    public void EveryCommandClass_IsFound_AndListedInHelp() {
         using var t = new TestSetup();
 
         CommandResult result = Commands.Run(t.CreateAgent(), "/help");
@@ -36,8 +34,7 @@ public class CommandsTests
     [Theory]
     [InlineData("What does Agent.cs do?")]
     [InlineData("Explain this:\n/clear")]
-    public void Prompt_IsNotACommand(string text)
-    {
+    public void Prompt_IsNotACommand(string text) {
         using var t = new TestSetup();
 
         Assert.Null(Commands.Run(t.CreateAgent(), text));
@@ -49,8 +46,7 @@ public class CommandsTests
     [Theory]
     [InlineData("/quit")]
     [InlineData("/ clear")]
-    public void UnknownCommand_PointsToHelp(string line)
-    {
+    public void UnknownCommand_PointsToHelp(string line) {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
 

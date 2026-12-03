@@ -21,8 +21,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 
-public class McpHttpTransport : McpTransport
-{
+public class McpHttpTransport: McpTransport {
     readonly HttpClient http;
     readonly string url;
     readonly IReadOnlyDictionary<string, string> headers; // from mcp.json, such as a key
@@ -33,8 +32,7 @@ public class McpHttpTransport : McpTransport
 
     // httpHandler is for tests, as in CodexClient: it answers in place of the network.
     public McpHttpTransport(string url, IReadOnlyDictionary<string, string> headers,
-                            HttpMessageHandler httpHandler)
-    {
+                            HttpMessageHandler httpHandler) {
         this.url = url;
         this.headers = headers;
         // The agent's other HttpClient shares a test's handler, so this one must not dispose
@@ -44,8 +42,7 @@ public class McpHttpTransport : McpTransport
         http.Timeout = Timeout.InfiniteTimeSpan;
     }
 
-    HttpRequestMessage NewRequest(HttpMethod method)
-    {
+    HttpRequestMessage NewRequest(HttpMethod method) {
         var message = new HttpRequestMessage(method, url);
         foreach(var (name, value) in headers) {
             message.Headers.TryAddWithoutValidation(name, value);
@@ -61,8 +58,7 @@ public class McpHttpTransport : McpTransport
 
     // POSTs one message, and returns as soon as the reply's headers arrive, so that an event
     // stream can be read as it comes. The client must accept both kinds of reply.
-    HttpResponseMessage Post(JsonObject message, CancellationToken token)
-    {
+    HttpResponseMessage Post(JsonObject message, CancellationToken token) {
         HttpRequestMessage post = NewRequest(HttpMethod.Post);
         post.Content = new StringContent(message.ToJsonString(), Encoding.UTF8,
                                          "application/json");
@@ -88,8 +84,7 @@ public class McpHttpTransport : McpTransport
     }
 
     public override JsonObject Request(JsonObject request, TimeSpan timeout,
-                                       Action<JsonObject> other)
-    {
+                                       Action<JsonObject> other) {
         using var limit = new CancellationTokenSource(timeout);
         try {
             using HttpResponseMessage reply = Post(request, limit.Token);
@@ -134,16 +129,14 @@ public class McpHttpTransport : McpTransport
         }
     }
 
-    public override void Send(JsonObject message)
-    {
+    public override void Send(JsonObject message) {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         Post(message, limit.Token).Dispose(); // 202 Accepted, with no body
     }
 
     // A server that gave a session id is told the session is over. If it does not answer,
     // or refuses, there is nothing more to do: the session expires on its own.
-    public override void Dispose()
-    {
+    public override void Dispose() {
         if(sessionId != null) {
             try {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -156,8 +149,7 @@ public class McpHttpTransport : McpTransport
     }
 
     // Enough of an error reply to say what went wrong, on one line.
-    static string Shorten(string text)
-    {
+    static string Shorten(string text) {
         text = text.ReplaceLineEndings(" ").Trim();
         return text.Length <= 300 ? text : text.Substring(0, 300) + "…";
     }

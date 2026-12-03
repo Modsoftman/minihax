@@ -12,8 +12,7 @@
 public record CommandResult(string Reply, bool Cleared = false, bool Exit = false);
 
 // One / command.
-public abstract class Command
-{
+public abstract class Command {
     // What the user types, / included, such as "/clear".
     public abstract string Name { get; }
 

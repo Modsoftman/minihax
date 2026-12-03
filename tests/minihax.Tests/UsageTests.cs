@@ -9,13 +9,11 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Xunit;
 
-public class UsageTests
-{
+public class UsageTests {
     // Cached tokens are part of the input, and reasoning tokens part of the output. minihax
     // subtracts to get the rest, and never adds the parts on top.
     [Fact]
-    public void FromResponse_ReadsTheCounts_AndWorksOutTheRest()
-    {
+    public void FromResponse_ReadsTheCounts_AndWorksOutTheRest() {
         var response = new JsonObject { ["usage"] = Sse.Usage(6378, 4096, 163, 100) };
 
         Usage usage = Usage.FromResponse(response);
@@ -27,8 +25,7 @@ public class UsageTests
 
     // A count the API did not report is null, not 0, and so is anything worked out from it.
     [Fact]
-    public void MissingCounts_StayMissing()
-    {
+    public void MissingCounts_StayMissing() {
         Usage none = Usage.FromResponse(new JsonObject());
         Usage some = Usage.FromResponse(
             new JsonObject { ["usage"] = Sse.Usage(100, null, 20, null) });
@@ -43,8 +40,7 @@ public class UsageTests
     // A sum over requests where some did not report a count says so, rather than passing off
     // what is known as the total. One where none did is n/a.
     [Fact]
-    public void Describe_OfSeveralRequests_SumsOnlyWhatWasReported()
-    {
+    public void Describe_OfSeveralRequests_SumsOnlyWhatWasReported() {
         var requests = new List<RequestStats> {
             new RequestStats(new Usage(1000, 200, 50, 10, 1050), 1.0, 2),
             new RequestStats(new Usage(1500, null, 60, null, 1560), 2.0, 0),
@@ -67,8 +63,7 @@ public class UsageTests
     // Through the loop: each request's usage is logged, then the turn's and the conversation's
     // totals. Clear starts the conversation's totals again.
     [Fact]
-    public void Loop_LogsEachRequest_ThenTheTurnAndConversationTotals()
-    {
+    public void Loop_LogsEachRequest_ThenTheTurnAndConversationTotals() {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "text");
         t.Server.ReplyWith(new JsonObject { ["usage"] = Sse.Usage(1000, 0, 50, 30) },
@@ -118,8 +113,7 @@ public class UsageTests
     // train of thought. A reasoning item with a summary goes back exactly as it came, summary
     // and encrypted content alike, less its id.
     [Fact]
-    public void ReasoningWithASummary_IsSentBackWhole()
-    {
+    public void ReasoningWithASummary_IsSentBackWhole() {
         using var t = new TestSetup();
         JsonObject reasoning = Sse.Reasoning("SECRET-2", "Thought about it.");
         t.Server.Reply(reasoning, Sse.Message("First."))

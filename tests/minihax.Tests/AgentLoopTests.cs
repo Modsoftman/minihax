@@ -13,13 +13,11 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Xunit;
 
-public class AgentLoopTests
-{
+public class AgentLoopTests {
     // Steps 3, 4, 5 and 9: a prompt goes out with everything the endpoint needs, and an answer
     // with no tool calls comes straight back.
     [Fact]
-    public void AnswerWithoutToolCalls_IsReturnedAfterOneRequest()
-    {
+    public void AnswerWithoutToolCalls_IsReturnedAfterOneRequest() {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("Hello there."));
 
@@ -46,8 +44,7 @@ public class AgentLoopTests
     // Steps 6, 7 and 8: a tool call is run, its result goes back in a second request, and the
     // answer to that one is returned.
     [Fact]
-    public void ToolCall_IsRunAndItsResultSentBack()
-    {
+    public void ToolCall_IsRunAndItsResultSentBack() {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "first line\nsecond line\n");
         t.Server.Reply(Sse.Read("call_1", path))
@@ -68,9 +65,27 @@ public class AgentLoopTests
 
     // Step 4: each event of each reply reaches StreamEvent, in the order it was sent, before
     // Ask returns, and the agent's own result is unchanged by the deltas it ignores.
+    // A model that never stops calling tools is stopped after 20 requests (MaxRequests), and
+    // the log says so as step 8 before the error reaches the caller.
     [Fact]
-    public void StreamEvents_AreReportedAsTheyArrive()
-    {
+    public void ModelThatKeepsCallingTools_IsStopped_AndTheLogSaysSo() {
+        using var t = new TestSetup();
+        string path = t.WriteFile("notes.txt", "one line\n");
+        for(int i = 1; i <= 20; i++) {
+            t.Server.Reply(Sse.Read($"call_{i}", path));
+        }
+        Agent agent = t.CreateAgent();
+
+        var error = Assert.Throws<InvalidOperationException>(() => agent.Ask("Read it forever."));
+
+        Assert.Contains("after 20 requests", error.Message);
+        Assert.Equal(20, t.Server.Requests.Count);
+        Assert.Contains(t.Log, entry =>
+            entry.Summary.StartsWith("8. The model was still calling tools after 20 requests"));
+    }
+
+    [Fact]
+    public void StreamEvents_AreReportedAsTheyArrive() {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "one line\n");
         t.Server.Reply(Sse.Read("call_1", path))
@@ -98,8 +113,7 @@ public class AgentLoopTests
     // Step 7: when one response asks for several tools, all its items go into the context
     // first, then all the results.
     [Fact]
-    public void SeveralToolCalls_AreAllAnsweredInTheNextRequest()
-    {
+    public void SeveralToolCalls_AreAllAnsweredInTheNextRequest() {
         using var t = new TestSetup();
         string a = t.WriteFile("a.txt", "alpha");
         string b = t.WriteFile("b.txt", "beta");
@@ -123,8 +137,7 @@ public class AgentLoopTests
     // requests of one conversation share a prompt cache key, which is what lets the server find
     // their common prefix in its cache. /clear empties the context and starts a new key.
     [Fact]
-    public void LaterPrompts_ResendTheConversation_WithOneCacheKey_UntilCleared()
-    {
+    public void LaterPrompts_ResendTheConversation_WithOneCacheKey_UntilCleared() {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("Blue."))
                 .Reply(Sse.Message("Your favourite colour."))
@@ -157,8 +170,7 @@ public class AgentLoopTests
     // front end can show it. The copies are the context as each request sent it, and the agent
     // changing its own context afterwards leaves them as they were.
     [Fact]
-    public void ContextChanged_ReportsACopyAfterEachChange()
-    {
+    public void ContextChanged_ReportsACopyAfterEachChange() {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "text");
         t.Server.Reply(Sse.Read("call_1", path))
@@ -184,8 +196,7 @@ public class AgentLoopTests
     // that returned it. Requests are numbered for the whole conversation, and Clear starts
     // both numbers again.
     [Fact]
-    public void ContextChanged_NumbersEachItemByTurnAndRequest()
-    {
+    public void ContextChanged_NumbersEachItemByTurnAndRequest() {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "text");
         t.Server.Reply(Sse.Read("call_1", path))
@@ -222,8 +233,7 @@ public class AgentLoopTests
                 "so pass offset/limit to read more]")]
     [InlineData("read", """{"path":"missing.txt"}""", "error: Could not find file")]
     [InlineData("write", """{"path":"five.txt"}""", "error: unknown tool")]
-    public void ReadTool_ReturnsWhatTheModelSees(string tool, string arguments, string expected)
-    {
+    public void ReadTool_ReturnsWhatTheModelSees(string tool, string arguments, string expected) {
         using var t = new TestSetup();
         t.WriteFile("five.txt", "a\nb\nc\nd\ne\n");
         Environment.CurrentDirectory = t.Folder;
@@ -256,8 +266,7 @@ public class AgentLoopTests
                 "path: data.bin\ntype: file\nsize: 5 bytes\nlines: none, it is binary\n")]
     [InlineData("stat", """{"path":"src"}""",
                 "path: src\ntype: folder\nfiles: 1\nfolders: 1\nmodified: ")]
-    public void SearchTools_ReturnWhatTheModelSees(string tool, string arguments, string expected)
-    {
+    public void SearchTools_ReturnWhatTheModelSees(string tool, string arguments, string expected) {
         using var t = new TestSetup();
         string project = Path.Combine(t.Folder, "project");
         Directory.CreateDirectory(Path.Combine(project, "bin"));
@@ -282,8 +291,7 @@ public class AgentLoopTests
 
     // Step 6: grep stops at 200 matching lines and says how to see the rest.
     [Fact]
-    public void Grep_StopsAfter200Matches()
-    {
+    public void Grep_StopsAfter200Matches() {
         using var t = new TestSetup();
         t.WriteFile("many.txt", string.Concat(Enumerable.Repeat("match\n", 250)));
         Environment.CurrentDirectory = t.Folder;
@@ -301,8 +309,7 @@ public class AgentLoopTests
     // full, and each part is logged with where it came from, for the window to show how the
     // prompt was built.
     [Fact]
-    public void SystemPrompt_IsItsPartsJoined_AndEachPartIsLogged()
-    {
+    public void SystemPrompt_IsItsPartsJoined_AndEachPartIsLogged() {
         using var t = new TestSetup();
         t.WriteFile("AGENTS.md", "Always answer in French.");
         Environment.CurrentDirectory = t.Folder;
@@ -333,8 +340,7 @@ public class AgentLoopTests
     // not in the instructions, and omitted tool definitions leave the tools out of requests.
     // With all of them left out, the instructions are empty. During a conversation it is refused.
     [Fact]
-    public void OmittedParts_AreLeftOutOfRequests_OnlyBetweenConversations()
-    {
+    public void OmittedParts_AreLeftOutOfRequests_OnlyBetweenConversations() {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("One.")).Reply(Sse.Message("Two."));
         Agent agent = t.CreateAgent();
@@ -368,8 +374,7 @@ public class AgentLoopTests
     // leaves out only them, and with Local Tools and MCP Tools left out they are still offered
     // while Memory is in.
     [Fact]
-    public void OmittedMemoryPart_LeavesOutTheMemoryTools()
-    {
+    public void OmittedMemoryPart_LeavesOutTheMemoryTools() {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("One.")).Reply(Sse.Message("Two."));
         Agent agent = t.CreateAgent();
@@ -396,18 +401,20 @@ public class AgentLoopTests
     // Without a catalog, or for a model with no guidance, it cannot be included, and a
     // switch to such a model goes back to Fixed guidance.
     [Fact]
-    public void ModelGuidance_ReplacesFixedGuidance_WhenTheModelHasSome()
-    {
+    public void ModelGuidance_ReplacesFixedGuidance_WhenTheModelHasSome() {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("One."));
-        Agent agent = t.CreateAgent();
+        t.Server.ModelsStatus = HttpStatusCode.InternalServerError;
+        Agent noCatalog = t.CreateAgent();
 
-        Assert.False(agent.SystemContext.IsIncluded(SystemContext.ModelGuidance));
-        Assert.False(agent.SystemContext.IsAvailable(SystemContext.ModelGuidance)); // no catalog yet
+        Assert.False(noCatalog.SystemContext.IsIncluded(SystemContext.ModelGuidance));
+        Assert.False(noCatalog.SystemContext.IsAvailable(SystemContext.ModelGuidance));
         Assert.Throws<InvalidOperationException>(
-            () => agent.IncludePart(SystemContext.ModelGuidance, true));
+            () => noCatalog.IncludePart(SystemContext.ModelGuidance, true));
 
-        agent.DiscoverModels();
+        t.Server.ModelsStatus = HttpStatusCode.OK;
+        Agent agent = t.CreateAgent();
+        Assert.False(agent.SystemContext.IsIncluded(SystemContext.ModelGuidance));
         Assert.True(agent.SystemContext.IsAvailable(SystemContext.ModelGuidance));
         agent.IncludePart(SystemContext.ModelGuidance, true);
         Assert.False(agent.SystemContext.IsIncluded(SystemContext.FixedGuidance));
@@ -439,8 +446,7 @@ public class AgentLoopTests
     // The log is how the window shows the loop. Its entries are numbered by step, and the
     // logged request is exactly what was sent.
     [Fact]
-    public void Log_ReportsEachStepInOrder()
-    {
+    public void Log_ReportsEachStepInOrder() {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "text");
         t.Server.Reply(Sse.Read("call_1", path))
@@ -464,8 +470,7 @@ public class AgentLoopTests
 
     // The context panel labels a tool result with a summary of its call instead of an id.
     [Fact]
-    public void ToolCallSummary_NamesTheParameters_AndShortensLongValues()
-    {
+    public void ToolCallSummary_NamesTheParameters_AndShortensLongValues() {
         Assert.Equal("read(path: a.txt, offset: 10)",
                      Toolbox.Summarize("read", "{\"path\":\"a.txt\",\"offset\":10}"));
         Assert.Equal("list()", Toolbox.Summarize("list", "{}"));
@@ -481,8 +486,7 @@ public class AgentLoopTests
     }
 
     [Fact]
-    public void MissingLogin_Throws()
-    {
+    public void MissingLogin_Throws() {
         using var t = new TestSetup();
         File.Delete(t.AuthPath);
 
@@ -492,8 +496,7 @@ public class AgentLoopTests
     }
 
     [Fact]
-    public void ExpiredLogin_Throws()
-    {
+    public void ExpiredLogin_Throws() {
         using var t = new TestSetup();
         t.Server.ReplyRaw(HttpStatusCode.Unauthorized, "{\"error\":\"expired\"}");
 
@@ -503,8 +506,7 @@ public class AgentLoopTests
     }
 
     [Fact]
-    public void FailedResponse_Throws()
-    {
+    public void FailedResponse_Throws() {
         using var t = new TestSetup();
         t.Server.ReplyRaw(HttpStatusCode.OK, Sse.Stream("failed"));
 
@@ -515,8 +517,7 @@ public class AgentLoopTests
 
     // Step 8 has a limit, so a model that never stops calling tools cannot loop forever.
     [Fact]
-    public void ModelThatNeverStopsCallingTools_IsStoppedAfter20Requests()
-    {
+    public void ModelThatNeverStopsCallingTools_IsStoppedAfter20Requests() {
         using var t = new TestSetup();
         string path = t.WriteFile("notes.txt", "text");
         for(int i = 0; i < 25; i++) {

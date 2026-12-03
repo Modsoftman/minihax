@@ -28,8 +28,7 @@ using System.Threading.Tasks;
 // One request as the agent sent it.
 record RecordedRequest(string Url, Dictionary<string, string> Headers, JsonNode Body);
 
-class FakeCodexServer : HttpMessageHandler
-{
+class FakeCodexServer: HttpMessageHandler {
     readonly Queue<(HttpStatusCode Status, string Body)> replies = new();
     HttpListener listener; // only once Listen() is called
 
@@ -49,21 +48,18 @@ class FakeCodexServer : HttpMessageHandler
 
     // Queues a successful reply: a server-sent-event stream that delivers these output items,
     // then reports the response as completed.
-    public FakeCodexServer Reply(params JsonObject[] outputItems)
-    {
+    public FakeCodexServer Reply(params JsonObject[] outputItems) {
         return ReplyRaw(HttpStatusCode.OK, Sse.Stream("completed", outputItems));
     }
 
     // Queues a successful reply whose completed response also carries these fields, such as
     // "usage" or "reasoning".
-    public FakeCodexServer ReplyWith(JsonObject responseFields, params JsonObject[] outputItems)
-    {
+    public FakeCodexServer ReplyWith(JsonObject responseFields, params JsonObject[] outputItems) {
         return ReplyRaw(HttpStatusCode.OK, Sse.Stream("completed", responseFields, outputItems));
     }
 
     // Queues a reply with any status and body.
-    public FakeCodexServer ReplyRaw(HttpStatusCode status, string body)
-    {
+    public FakeCodexServer ReplyRaw(HttpStatusCode status, string body) {
         replies.Enqueue((status, body));
         return this;
     }
@@ -71,8 +67,7 @@ class FakeCodexServer : HttpMessageHandler
     // Both ways in end here: record the request and take the next reply. A GET is a request
     // for the model catalog.
     (HttpStatusCode Status, string Body) Answer(string method, string url,
-                                                Dictionary<string, string> headers, string body)
-    {
+                                                Dictionary<string, string> headers, string body) {
         if(method == "GET") {
             ModelRequests.Add(new RecordedRequest(url, headers, null));
             return (ModelsStatus, ModelsBody);
@@ -87,8 +82,7 @@ class FakeCodexServer : HttpMessageHandler
     // In process. Agent.Post uses the synchronous HttpClient.Send, which calls this. The base
     // class's version throws NotSupportedException.
     protected override HttpResponseMessage Send(HttpRequestMessage request,
-                                                CancellationToken cancellationToken)
-    {
+                                                CancellationToken cancellationToken) {
         if(request.RequestUri.ToString().StartsWith(FakeMcpServer.Url)) {
             return Mcp.Handle(request);
         }
@@ -107,15 +101,13 @@ class FakeCodexServer : HttpMessageHandler
     }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
-                                                           CancellationToken cancellationToken)
-    {
+                                                           CancellationToken cancellationToken) {
         return Task.FromResult(Send(request, cancellationToken));
     }
 
     // Over HTTP. Starts answering on a free localhost port and returns the URL to put in
     // MINIHAX_API_URL. HttpListener needs no administrator rights for a localhost address.
-    public string Listen()
-    {
+    public string Listen() {
         // Ask the OS for a port nothing is listening on, then let it go for HttpListener.
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
@@ -130,8 +122,7 @@ class FakeCodexServer : HttpMessageHandler
     }
 
     // Answers HTTP requests one at a time until the listener is closed.
-    void Serve()
-    {
+    void Serve() {
         while(true) {
             HttpListenerContext context;
             try {
@@ -158,27 +149,23 @@ class FakeCodexServer : HttpMessageHandler
         }
     }
 
-    protected override void Dispose(bool disposing)
-    {
+    protected override void Dispose(bool disposing) {
         listener?.Close();
         base.Dispose(disposing);
     }
 }
 
 // Builders for the pieces of a Responses API stream.
-static class Sse
-{
+static class Sse {
     // A complete stream. Like the real endpoint, it sends an incremental delta event before
     // each finished item; the agent should ignore the deltas.
-    public static string Stream(string status, params JsonObject[] outputItems)
-    {
+    public static string Stream(string status, params JsonObject[] outputItems) {
         return Stream(status, null, outputItems);
     }
 
     // The same, with more fields in the final response, such as "usage" and "reasoning".
     public static string Stream(string status, JsonObject responseFields,
-                                params JsonObject[] outputItems)
-    {
+                                params JsonObject[] outputItems) {
         var text = new StringBuilder();
         text.Append(Event(new JsonObject { ["type"] = "response.created" }));
         foreach(JsonObject item in outputItems) {
@@ -204,8 +191,7 @@ static class Sse
 
     // A "usage" object as the endpoint reports it. A null count is left out, as if the API had
     // not reported it.
-    public static JsonObject Usage(long? input, long? cached, long? output, long? reasoning)
-    {
+    public static JsonObject Usage(long? input, long? cached, long? output, long? reasoning) {
         var usage = new JsonObject();
         if(input != null) {
             usage["input_tokens"] = input;
@@ -228,11 +214,9 @@ static class Sse
     // A model catalog like the endpoint's, cut down to the fields minihax reads plus one it
     // does not. gpt-6-luna is minihax's default; gpt-6-sol also accepts ultra; gpt-hidden is
     // left out of model pickers and is the only one without guidance (ModelGuidanceFor).
-    public static string Catalog()
-    {
+    public static string Catalog() {
         static JsonObject Model(string slug, string visibility, string defaultEffort,
-                                params string[] efforts)
-        {
+                                params string[] efforts) {
             var levels = new JsonArray();
             foreach(string effort in efforts) {
                 levels.Add(new JsonObject { ["effort"] = effort, ["description"] = effort });
@@ -263,8 +247,7 @@ static class Sse
     public static string ModelGuidanceFor(string slug) => $"You are {slug}, guided by its maker.";
 
     // A finished assistant message holding one piece of text.
-    public static JsonObject Message(string text)
-    {
+    public static JsonObject Message(string text) {
         return new JsonObject {
             ["id"] = "msg_" + Guid.NewGuid().ToString("N"),
             ["type"] = "message",
@@ -279,8 +262,7 @@ static class Sse
     // A finished reasoning item. With store:false the server returns the reasoning encrypted,
     // and the agent must send it back unchanged. Each summary is one readable summary_text
     // part, as the server writes when a request asks for a reasoning summary.
-    public static JsonObject Reasoning(string encryptedContent, params string[] summaries)
-    {
+    public static JsonObject Reasoning(string encryptedContent, params string[] summaries) {
         var summary = new JsonArray();
         foreach(string text in summaries) {
             summary.Add(new JsonObject { ["type"] = "summary_text", ["text"] = text });
@@ -294,8 +276,7 @@ static class Sse
     }
 
     // A finished tool call. arguments is the JSON text the model would send.
-    public static JsonObject ToolCall(string callId, string name, string arguments)
-    {
+    public static JsonObject ToolCall(string callId, string name, string arguments) {
         return new JsonObject {
             ["id"] = "fc_" + Guid.NewGuid().ToString("N"),
             ["type"] = "function_call",
@@ -306,13 +287,11 @@ static class Sse
     }
 
     // A call to the read tool for one whole file.
-    public static JsonObject Read(string callId, string path)
-    {
+    public static JsonObject Read(string callId, string path) {
         return ToolCall(callId, "read", new JsonObject { ["path"] = path }.ToJsonString());
     }
 
-    static string Event(JsonObject data)
-    {
+    static string Event(JsonObject data) {
         return $"event: {(string)data["type"]}\ndata: {data.ToJsonString()}\n\n";
     }
 }

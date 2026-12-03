@@ -15,8 +15,7 @@
 using System;
 using System.Text.Json.Nodes;
 
-public abstract class McpTransport : IDisposable
-{
+public abstract class McpTransport: IDisposable {
     // Sends a request and waits for its response: the message with the same id. A server may
     // send other messages first, such as a progress notification or a ping of its own, and
     // each of those goes to other. Throws TimeoutException if no response comes in time.
@@ -31,14 +30,12 @@ public abstract class McpTransport : IDisposable
 
     // True if message is the response to request: it has the same id, and no method, since a
     // message with a method is a request or notification from the server.
-    protected static bool IsResponseTo(JsonObject message, JsonObject request)
-    {
+    protected static bool IsResponseTo(JsonObject message, JsonObject request) {
         return message["method"] == null && JsonNode.DeepEquals(message["id"], request["id"]);
     }
 
     // One message read from the server, or null if the text is not a JSON object.
-    protected static JsonObject Parse(string text)
-    {
+    protected static JsonObject Parse(string text) {
         try {
             return JsonNode.Parse(text) as JsonObject;
         } catch(System.Text.Json.JsonException) {

@@ -16,8 +16,7 @@ using Xunit.v3;
 // Some tests change the process's working directory, so tests run one at a time.
 [assembly: Parallelization(Mode = ParallelMode.None)]
 
-sealed class TestSetup : IDisposable
-{
+sealed class TestSetup: IDisposable {
     public const string AccessToken = "test-access-token";
     public const string AccountId = "test-account-id";
 
@@ -48,8 +47,7 @@ sealed class TestSetup : IDisposable
 
     // standardProject false leaves the folder empty but for the login and an mcp.json with no
     // servers, for a test about a project with no AGENTS.md or memories.
-    public TestSetup(bool standardProject = true)
-    {
+    public TestSetup(bool standardProject = true) {
         Environment.CurrentDirectory = Folder;
         Environment.SetEnvironmentVariable("MINIHAX_HOME", Home);
         // Without it the agent would write the default mcp.json and reach the real network.
@@ -67,8 +65,7 @@ sealed class TestSetup : IDisposable
 
     // AGENTS.md, and in Home one memory with its index line and preferences at every default
     // (an empty object, so each setting keeps the default the window gives it).
-    void WriteStandardProject()
-    {
+    void WriteStandardProject() {
         WriteFile("AGENTS.md", ProjectInstructions + "\n");
         string memories = Directory.CreateDirectory(
             Path.Combine(Home, "memories")).FullName;
@@ -81,29 +78,25 @@ sealed class TestSetup : IDisposable
     }
 
     // Writes Home's mcp.json with these servers, given as its "mcpServers" object.
-    public void WriteMcpConfig(JsonObject servers)
-    {
+    public void WriteMcpConfig(JsonObject servers) {
         Directory.CreateDirectory(Home);
         File.WriteAllText(Path.Combine(Home, "mcp.json"),
                           new JsonObject { ["mcpServers"] = servers }.ToJsonString());
     }
 
     // An agent that talks to Server and records its log in Log.
-    public Agent CreateAgent()
-    {
+    public Agent CreateAgent() {
         return new Agent((summary, detail) => Log.Add((summary, detail)), Server, AuthPath);
     }
 
     // Writes a file in Folder and returns its full path.
-    public string WriteFile(string name, string contents)
-    {
+    public string WriteFile(string name, string contents) {
         string path = Path.Combine(Folder, name);
         File.WriteAllText(path, contents);
         return path;
     }
 
-    public void Dispose()
-    {
+    public void Dispose() {
         Server.Dispose(); // stops it listening, if a smoke test started it
         Environment.CurrentDirectory = originalDirectory;
         Environment.SetEnvironmentVariable("MINIHAX_HOME", originalHome);

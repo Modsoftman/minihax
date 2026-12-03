@@ -13,9 +13,9 @@
 //                                 perhaps over several pages
 //   4. tools/call                 runs one tool on the model's arguments, as often as needed
 //
-// These numbers are MCP's, not the loop's. Connecting is done when the agent is created,
-// before step 1, so that the servers' instructions can be in the system prompt and their
-// tools in step 2's list. Every message sent and received is logged, as "MCP <server>: ...".
+// These numbers are MCP's, not the loop's. Connecting is done when the agent is created
+// (McpServerConnections.ConnectAll), before step 1, so that the servers' instructions can be
+// in the system prompt and their tools in step 2's list. Every message sent and received is logged, as "MCP <server>: ...".
 
 using System;
 using System.Collections.Generic;
@@ -25,8 +25,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text.Json.Nodes;
 
-public class McpServer : IDisposable
-{
+public class McpServer: IDisposable {
     // The version of MCP minihax speaks. A server may answer with another; minihax uses only
     // tools, which every version since the first has had in the same shape.
     public const string ProtocolVersion = "2025-06-18";
@@ -38,7 +37,7 @@ public class McpServer : IDisposable
     // A server's instructions go into every request's system prompt, so a long one is cut.
     public const int MaxInstructions = 2048;
 
-    readonly Action<string, string> log;
+    readonly Logger log;
     McpTransport transport; // null until connected, and again if connecting failed
     int nextId = 1; // JSON-RPC ids, so that each response can be matched to its request
 
@@ -63,54 +62,20 @@ public class McpServer : IDisposable
     // The server's tools, as the model will see them.
     public IReadOnlyList<McpTool> Tools { get; private set; } = new McpTool[0];
 
-    public McpServer(McpServerConfig config, Action<string, string> log)
-    {
+    public McpServer(McpServerConfig config, Logger log) {
         Config = config;
         this.log = log;
     }
 
-    // Connects to every server in ~/.minihax/mcp.json, one after another. A server that cannot
-    // be reached is logged and left out, as is the whole file if it cannot be read: MCP
-    // servers add tools, and minihax works without them. httpHandler is for tests.
-    public static List<McpServer> ConnectAll(Action<string, string> log,
-                                             HttpMessageHandler httpHandler)
-    {
-        var servers = new List<McpServer>();
-        List<McpServerConfig> configs;
-        try {
-            configs = McpConfig.Load();
-        } catch(InvalidOperationException ex) {
-            log($"MCP: no servers, because {McpConfig.DisplayPath} cannot be used: {ex.Message}",
-                null);
-            return servers;
-        }
-        if(configs.Count == 0) {
-            log(File.Exists(McpConfig.FilePath)
-                    ? $"MCP: no servers in {McpConfig.DisplayPath}"
-                    : $"MCP: no servers, as there is no {McpConfig.DisplayPath}", null);
-            return servers;
-        }
-        log($"MCP: {configs.Count} server(s) in {McpConfig.DisplayPath}: " +
-            string.Join(", ", configs.Select(config => config.Name)),
-            File.ReadAllText(McpConfig.FilePath));
-        foreach(McpServerConfig config in configs) {
-            var server = new McpServer(config, log);
-            server.Connect(httpHandler);
-            servers.Add(server);
-        }
-        return servers;
-    }
-
     // Starts the server or opens its URL, does the handshake and lists the tools. Never
     // throws: if anything fails, Error says why and the server has no tools.
-    public void Connect(HttpMessageHandler httpHandler)
-    {
+    public void Connect(HttpMessageHandler httpHandler) {
         if(Config.Error != null) {
             Fail(Config.Error);
             return;
         }
         try {
-            log($"MCP {Name}: connecting to {Config.Where} ({Config.Type})", null);
+            log($"MCP {Name}: connecting to {Config.Where} ({Config.Type})");
             transport = Config.Type == "http"
                 ? new McpHttpTransport(Config.Url, Config.Headers, httpHandler)
                 : new McpStdioTransport(Config.Command, Config.Args, Config.Env);
@@ -147,8 +112,7 @@ public class McpServer : IDisposable
         }
     }
 
-    void Fail(string message, string detail = null)
-    {
+    void Fail(string message, string detail = null) {
         transport?.Dispose();
         transport = null;
         Tools = new McpTool[0];
@@ -159,8 +123,7 @@ public class McpServer : IDisposable
 
     // A server can have more tools than fit in one reply, and then gives a cursor for the
     // next page.
-    List<McpTool> ListTools()
-    {
+    List<McpTool> ListTools() {
         var tools = new List<McpTool>();
         string cursor = null;
         for(int page = 0; page < 100; page++) {
@@ -189,8 +152,7 @@ public class McpServer : IDisposable
     //    server says a failure of the tool itself with isError, and the model is told it as
     //    an error, as it is told one of minihax's own. A failure to reach the server throws,
     //    and Tool.Execute turns that into an error too.
-    public string CallTool(string toolName, JsonObject arguments)
-    {
+    public string CallTool(string toolName, JsonObject arguments) {
         if(!Connected) {
             throw new InvalidOperationException($"MCP server {Name} is not connected: {Error}");
         }
@@ -205,8 +167,7 @@ public class McpServer : IDisposable
     // A tool's result is a list of content items. The model reads only text here, so other
     // kinds, such as images, are described rather than sent. A result with no text may still
     // have structuredContent, a JSON value, which is sent as JSON.
-    static string ContentText(JsonObject result)
-    {
+    static string ContentText(JsonObject result) {
         var parts = new List<string>();
         foreach(JsonNode item in result["content"] as JsonArray ?? new JsonArray()) {
             string type = (string)item?["type"];
@@ -227,8 +188,7 @@ public class McpServer : IDisposable
 
     // Sends a JSON-RPC request and returns its result. A JSON-RPC error, which says the
     // request itself failed, such as an unknown tool, throws.
-    JsonObject Call(string method, JsonObject parameters, TimeSpan timeout)
-    {
+    JsonObject Call(string method, JsonObject parameters, TimeSpan timeout) {
         var request = new JsonObject {
             ["jsonrpc"] = "2.0",
             ["id"] = nextId++,
@@ -246,8 +206,7 @@ public class McpServer : IDisposable
         return response["result"] as JsonObject ?? new JsonObject();
     }
 
-    void Notify(string method)
-    {
+    void Notify(string method) {
         var notification = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method };
         log($"MCP {Name}: sent {method}", notification.ToJsonString(Json.Readable));
         transport.Send(notification);
@@ -257,8 +216,7 @@ public class McpServer : IDisposable
     // the client something, and must get an answer: ping gets an empty result, and anything
     // else, such as sampling, is refused, since minihax offered none of it. Notifications,
     // such as progress or log messages, need no answer and are only logged.
-    void OnServerMessage(JsonObject message)
-    {
+    void OnServerMessage(JsonObject message) {
         string method = (string)message["method"];
         log($"MCP {Name}: received {method ?? "a reply nobody is waiting for"}",
             message.ToJsonString(Json.Readable));
@@ -277,8 +235,7 @@ public class McpServer : IDisposable
         transport.Send(answer);
     }
 
-    static string Cut(string text)
-    {
+    static string Cut(string text) {
         if(string.IsNullOrWhiteSpace(text)) {
             return null;
         }
@@ -287,8 +244,7 @@ public class McpServer : IDisposable
             : text.Substring(0, MaxInstructions) + "\n[cut: longer than minihax allows]";
     }
 
-    public void Dispose()
-    {
+    public void Dispose() {
         transport?.Dispose();
         transport = null;
     }

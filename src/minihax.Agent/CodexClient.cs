@@ -18,13 +18,14 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 
 // The Codex endpoint, reached with the codex CLI's saved login. Every call is synchronous.
-// Nothing here logs: the headers hold the login, and the agent logs what it sends and receives.
-public class CodexClient
-{
+// Only the constructor logs, and never the login itself: the headers hold the login, and the
+// agent logs what it sends and receives.
+public class CodexClient {
     // Override with MINIHAX_API_URL.
     public const string DefaultApiUrl = "https://chatgpt.com/backend-api/codex/responses";
 
@@ -48,11 +49,12 @@ public class CodexClient
     public string ModelsUrl => ApiUrl.Substring(0, ApiUrl.LastIndexOf('/')) +
                                "/models?client_version=" + CodexClientVersion;
 
-    // Reads the codex CLI's saved login. Throws if there is none. Tests pass both arguments:
-    // httpHandler answers requests in place of the network, and authPath replaces the codex
-    // login file. Null means the real ones.
-    public CodexClient(HttpMessageHandler httpHandler, string authPath)
-    {
+    // Reads the codex CLI's saved login, and logs where it came from and where requests go.
+    // Logs and throws if there is no login, or it cannot be read: minihax cannot work without
+    // one. Tests pass the last two arguments: httpHandler answers requests in place of the
+    // network, and authPath replaces the codex login file. Null means the real ones.
+    public CodexClient(Logger log, HttpMessageHandler httpHandler,
+                       string authPath) {
         // The smoke tests point the built apps at a fake server on localhost with this.
         ApiUrl = Environment.GetEnvironmentVariable("MINIHAX_API_URL") ?? DefaultApiUrl;
 
@@ -67,15 +69,28 @@ public class CodexClient
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                          ".codex");
         AuthPath = authPath ?? Path.Combine(codexHome, "auth.json");
-        JsonNode tokens = File.Exists(AuthPath)
-            ? JsonNode.Parse(File.ReadAllText(AuthPath))["tokens"]
-            : null;
-        accessToken = (string)tokens?["access_token"];
-        accountId = (string)tokens?["account_id"];
+        try {
+            JsonNode tokens = File.Exists(AuthPath)
+                ? JsonNode.Parse(File.ReadAllText(AuthPath))?["tokens"]
+                : null;
+            accessToken = (string)tokens?["access_token"];
+            accountId = (string)tokens?["account_id"];
+        } catch(Exception ex) when(ex is JsonException || ex is InvalidOperationException) {
+            // Not JSON, or not in the shape the codex CLI writes.
+            throw LoginError(log, $"The ChatGPT login in {AuthPath} cannot be read: " +
+                                  $"{ex.Message} Sign in to the ChatGPT app again.");
+        }
         if(accessToken == null || accountId == null) {
-            throw new InvalidOperationException(
+            throw LoginError(log,
                 $"No ChatGPT login in {AuthPath}. Sign in to the ChatGPT app first.");
         }
+        log($"Credentials read from {AuthPath}; requests go to {ApiUrl}");
+    }
+
+    // Logs why there is no login, and returns the error for the constructor to throw.
+    static InvalidOperationException LoginError(Logger log, string message) {
+        log(message);
+        return new InvalidOperationException(message);
     }
 
     // POST a JSON body and return the entire response body, once its last event has arrived.
@@ -83,8 +98,7 @@ public class CodexClient
     // onEvent (if not null) as soon as its line arrives, so a front end can show the reply
     // while it is still being written. sessionId goes in the session-id header: the same id
     // as the body's prompt_cache_key, as hax and the codex CLI send it.
-    public string Post(string body, string sessionId, Action<JsonNode> onEvent, out int status)
-    {
+    public string Post(string body, string sessionId, Action<JsonNode> onEvent, out int status) {
         var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl);
         AddHeaders(request);
         request.Headers.Add("session-id", sessionId);
@@ -114,8 +128,7 @@ public class CodexClient
     // GET the model catalog (ModelsUrl) and return the entire response body. A model list is
     // small, so this gives up after 30 seconds rather than the ten minutes a model's answer
     // may take.
-    public string GetModels(out int status)
-    {
+    public string GetModels(out int status) {
         var request = new HttpRequestMessage(HttpMethod.Get, ModelsUrl);
         AddHeaders(request);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -127,8 +140,7 @@ public class CodexClient
     // The headers hax sends to the Codex endpoint (codex_auth_headers in
     // src/providers/codex_auth.c, plus the codex entry in src/providers/registry.c). They hold
     // the login, so they are never logged.
-    void AddHeaders(HttpRequestMessage request)
-    {
+    void AddHeaders(HttpRequestMessage request) {
         request.Headers.Add("Authorization", "Bearer " + accessToken);
         request.Headers.Add("chatgpt-account-id", accountId);
         request.Headers.Add("OpenAI-Beta", "responses=experimental");
@@ -142,8 +154,7 @@ public class CodexClient
     // "response.completed" (or failed/incomplete) event carries the response's status, its
     // settings and its token usage. Every other event is an incremental piece of an item that
     // a done event repeats in full, reasoning summary text included.
-    public static JsonNode SseToResponse(string sse)
-    {
+    public static JsonNode SseToResponse(string sse) {
         var output = new JsonArray();
         JsonNode response = null;
         foreach(string line in sse.Split('\n')) {

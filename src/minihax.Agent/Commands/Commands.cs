@@ -17,15 +17,13 @@ using System.Collections.Generic;
 using System.Linq;
 
 // Recognizes and runs the / commands.
-public static class Commands
-{
+public static class Commands {
     // Every command, in name order.
     public static IReadOnlyList<Command> All { get; } =
         Discovery.CreateAll<Command>(command => command.Name);
 
     // What /help shows: one line per command, with the descriptions lined up.
-    public static string HelpText
-    {
+    public static string HelpText {
         get {
             int width = All.Max(command => command.Name.Length);
             return "Type a prompt and press Enter to send it. Commands:\n" +
@@ -37,8 +35,7 @@ public static class Commands
     // Runs text if it is a command and returns what it did. Returns null if text does not
     // start with /, which means it is a prompt to send to agent.Ask(); a / further on, even
     // at the start of a later line, does not count. The caller trims text first.
-    public static CommandResult Run(Agent agent, string text)
-    {
+    public static CommandResult Run(Agent agent, string text) {
         if(!text.StartsWith('/')) {
             return null;
         }
@@ -50,8 +47,7 @@ public static class Commands
     // everything up to the first white space or line break. The white space after it is
     // skipped, and everything that follows, line breaks included, is the parameter string,
     // or "" if there is nothing more.
-    public static void Split(string text, out string name, out string parameter)
-    {
+    public static void Split(string text, out string name, out string parameter) {
         int end = 0;
         while(end < text.Length && !char.IsWhiteSpace(text[end])) {
             end++;
@@ -62,8 +58,7 @@ public static class Commands
 
     // The one place every command is called from. Runs the command called name, such as
     // "/clear", with its parameter string. An unknown name gets a reply pointing to /help.
-    public static CommandResult Invoke(Agent agent, string name, string parameter)
-    {
+    public static CommandResult Invoke(Agent agent, string name, string parameter) {
         Command command = All.FirstOrDefault(candidate => candidate.Name == name);
         if(command == null) {
             return new CommandResult("Unknown command. Type /help.");

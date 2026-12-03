@@ -12,14 +12,12 @@ using System.Linq;
 
 // The kinds of token that are priced or shown apart. UnsplitOutput is the output of a request
 // that did not report how much of it was reasoning: its cost is known, its division is not.
-public enum TokenCategory
-{
+public enum TokenCategory {
     OrdinaryInput, CachedInput, CacheWrite, NonReasoningOutput, ReasoningOutput, UnsplitOutput,
 }
 
 // Some tokens of one request at one rate, in US dollars per million tokens.
-public record Charge(TokenCategory Category, long? Tokens, decimal? Rate)
-{
+public record Charge(TokenCategory Category, long? Tokens, decimal? Rate) {
     // Null if the count or the rate is unknown. No tokens cost nothing at any rate.
     public decimal? Cost => Tokens == 0 ? 0m : Tokens * Rate / 1_000_000m;
 }
@@ -27,11 +25,9 @@ public record Charge(TokenCategory Category, long? Tokens, decimal? Rate)
 // One request's charges, and what the prompt cache saved on it: what its cached and written
 // tokens would have cost as ordinary input, less what they did cost. Negative when writing
 // cost more than reading saved. Null if it cannot be worked out.
-public record InvocationCost(IReadOnlyList<Charge> Charges, decimal? CacheSavings)
-{
+public record InvocationCost(IReadOnlyList<Charge> Charges, decimal? CacheSavings) {
     // Price null means the model is not in the price list.
-    public static InvocationCost Of(Usage usage, ModelPrice price)
-    {
+    public static InvocationCost Of(Usage usage, ModelPrice price) {
         PriceTier tier = price?.TierFor(usage.Input);
 
         // The input is three parts, each at its own rate: read from the cache, written to
@@ -82,10 +78,8 @@ public record CategoryTotal(long Tokens, bool TokensComplete, decimal Cost, bool
 public record CostSummary(int Requests, int PricedRequests, decimal Cost,
                           decimal CacheSavings, int SavingsRequests,
                           decimal? ReasoningShare, int ShareRequests,
-                          IReadOnlyDictionary<TokenCategory, CategoryTotal> Categories)
-{
-    public static CostSummary Of(IReadOnlyList<RequestStats> requests)
-    {
+                          IReadOnlyDictionary<TokenCategory, CategoryTotal> Categories) {
+    public static CostSummary Of(IReadOnlyList<RequestStats> requests) {
         List<InvocationCost> costs = requests.Select(request => request.Cost).ToList();
         List<Charge> charges = costs.SelectMany(cost => cost.Charges).ToList();
         bool unsplit = charges.Any(c => c.Category == TokenCategory.UnsplitOutput);

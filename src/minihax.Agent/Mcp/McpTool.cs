@@ -15,16 +15,14 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 [NotDiscovered]
-public class McpTool : Tool
-{
+public class McpTool: Tool {
     const int MaxNameLength = 64;
 
     readonly McpServer server;
     readonly string parametersJson;
 
     McpTool(McpServer server, string name, string serverName, string description,
-            string parametersJson)
-    {
+            string parametersJson) {
         this.server = server;
         Name = name;
         ServerName = serverName;
@@ -47,8 +45,7 @@ public class McpTool : Tool
 
     // A tool from one entry of a tools/list reply, or null, with the reason, if it cannot be
     // offered to the model.
-    public static McpTool From(McpServer server, JsonObject definition, out string problem)
-    {
+    public static McpTool From(McpServer server, JsonObject definition, out string problem) {
         string serverName = (string)definition["name"];
         problem = null;
         if(string.IsNullOrEmpty(serverName)) {

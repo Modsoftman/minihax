@@ -9,13 +9,11 @@ using System.Net.Http;
 using System.Threading;
 using Xunit;
 
-public class PublicIpTests
-{
+public class PublicIpTests {
     // The address the service gives is in the Environment part, and the log says where it
     // came from.
     [Fact]
-    public void Address_IsInTheEnvironmentPart()
-    {
+    public void Address_IsInTheEnvironmentPart() {
         using var t = new TestSetup();
 
         Agent agent = t.CreateAgent();
@@ -32,8 +30,7 @@ public class PublicIpTests
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable, "", "503")]
     [InlineData(HttpStatusCode.OK, "<html>busy</html>", "not an IP address")]
-    public void NoAddress_IsUnknown(HttpStatusCode status, string body, string reason)
-    {
+    public void NoAddress_IsUnknown(HttpStatusCode status, string body, string reason) {
         var log = new List<string>();
 
         string address = PublicIp.Find((summary, detail) => log.Add(summary),
@@ -44,8 +41,7 @@ public class PublicIpTests
         Assert.Contains(log, summary => summary.StartsWith("Public IP address unknown"));
     }
 
-    class FixedReply(HttpStatusCode status, string body) : HttpMessageHandler
-    {
+    class FixedReply(HttpStatusCode status, string body): HttpMessageHandler {
         protected override HttpResponseMessage Send(HttpRequestMessage request,
                                                     CancellationToken cancellationToken) =>
             new HttpResponseMessage(status) { Content = new StringContent(body) };

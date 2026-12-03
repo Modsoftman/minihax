@@ -7,8 +7,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 
 // Lists one folder's entries: folders first, then files.
-public class ListTool : Tool
-{
+public class ListTool: Tool {
     const int MaxEntries = 1000;
 
     public override string Name => "list";
@@ -27,8 +26,7 @@ public class ListTool : Tool
         }
         """;
 
-    protected override string Run(JsonObject args)
-    {
+    protected override string Run(JsonObject args) {
         string path = (string)args["path"] ?? ".";
         List<string> entries = Directory.EnumerateDirectories(path, "*", Files.Enumeration)
             .Select(folder => Path.GetFileName(folder) + "/")

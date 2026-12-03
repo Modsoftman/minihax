@@ -16,14 +16,13 @@ using System.Text.Json.Nodes;
 
 // Every tool in this library, in name order, then any others the agent was given, such as
 // the tools of MCP servers, in their order. Looked up by name.
-public class Toolbox
-{
+public class Toolbox {
     readonly List<Tool> tools;
 
-    // Finds and creates one instance of each tool class, in name order, then adds more. Two
-    // tools with the same name throw, since the model could not tell them apart.
-    public Toolbox(IEnumerable<Tool> more = null)
-    {
+    // Finds and creates one instance of each tool class, in name order, then adds more, and
+    // logs them as step 2, with every definition as the detail. Two tools with the same name
+    // throw, since the model could not tell them apart.
+    public Toolbox(Logger log, IEnumerable<Tool> more = null) {
         tools = Discovery.CreateAll<Tool>(tool => tool.Name);
         foreach(Tool tool in more ?? Enumerable.Empty<Tool>()) {
             if(tools.Any(existing => existing.Name == tool.Name)) {
@@ -31,21 +30,21 @@ public class Toolbox
             }
             tools.Add(tool);
         }
+        log("2. Tools defined: " + string.Join(", ", Names),
+            Definitions(tool => true).ToJsonString(Json.Readable));
     }
 
     public IEnumerable<string> Names => tools.Select(tool => tool.Name);
 
     // The definitions of the tools offered says to offer, as the request's "tools" field.
-    public JsonArray Definitions(Func<Tool, bool> offered)
-    {
+    public JsonArray Definitions(Func<Tool, bool> offered) {
         return new JsonArray(tools.Where(offered)
                                   .Select(tool => (JsonNode)tool.Definition()).ToArray());
     }
 
     // Runs one tool call and returns the text the model sees. A model can ask for a tool that
     // does not exist, and it is told so, like any other error.
-    public string Execute(string name, string argumentsJson)
-    {
+    public string Execute(string name, string argumentsJson) {
         Tool tool = tools.FirstOrDefault(candidate => candidate.Name == name);
         return tool == null ? "error: unknown tool" : tool.Execute(argumentsJson);
     }
@@ -57,8 +56,7 @@ public class Toolbox
     // offset: 10)`, which a front end can show in place of the call's id. Long values lose
     // their middle, so a long path keeps both its first folders and its file name. Arguments
     // that are not a JSON object are shown as they are, shortened the same way.
-    public static string Summarize(string name, string argumentsJson)
-    {
+    public static string Summarize(string name, string argumentsJson) {
         string parameters;
         try {
             parameters = JsonNode.Parse(argumentsJson) is JsonObject args
@@ -72,8 +70,7 @@ public class Toolbox
     }
 
     // A value on one line, no longer than MaxSummaryValue.
-    static string Shorten(string value)
-    {
+    static string Shorten(string value) {
         value = value.ReplaceLineEndings(" ");
         if(value.Length <= MaxSummaryValue) {
             return value;

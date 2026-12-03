@@ -16,8 +16,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 
-public class McpStdioTransport : McpTransport
-{
+public class McpStdioTransport: McpTransport {
     const int MaxStderr = 4000; // characters of the server's standard error kept
 
     readonly Process process;
@@ -29,8 +28,7 @@ public class McpStdioTransport : McpTransport
 
     // Starts the server. Throws Win32Exception if the command cannot be found.
     public McpStdioTransport(string command, IReadOnlyList<string> args,
-                             IReadOnlyDictionary<string, string> env)
-    {
+                             IReadOnlyDictionary<string, string> env) {
         var start = new ProcessStartInfo(command) {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -57,8 +55,7 @@ public class McpStdioTransport : McpTransport
         new Thread(ReadLines) { IsBackground = true, Name = "MCP " + command }.Start();
     }
 
-    void ReadLines()
-    {
+    void ReadLines() {
         string line;
         while((line = process.StandardOutput.ReadLine()) != null) {
             lines.Add(line);
@@ -66,8 +63,7 @@ public class McpStdioTransport : McpTransport
         lines.CompleteAdding(); // the process has closed its output, so it has ended
     }
 
-    void KeepStderr(string line)
-    {
+    void KeepStderr(string line) {
         if(line == null) {
             return;
         }
@@ -80,8 +76,7 @@ public class McpStdioTransport : McpTransport
     }
 
     // What the server last wrote to standard error, for an error message.
-    string StderrNote()
-    {
+    string StderrNote() {
         lock(stderr) {
             string text = stderr.ToString().Trim();
             return text.Length == 0 ? "" : " It wrote to standard error:\n" + text;
@@ -89,8 +84,7 @@ public class McpStdioTransport : McpTransport
     }
 
     public override JsonObject Request(JsonObject request, TimeSpan timeout,
-                                       Action<JsonObject> other)
-    {
+                                       Action<JsonObject> other) {
         Send(request);
         var clock = Stopwatch.StartNew();
         while(true) {
@@ -116,8 +110,7 @@ public class McpStdioTransport : McpTransport
         }
     }
 
-    public override void Send(JsonObject message)
-    {
+    public override void Send(JsonObject message) {
         try {
             process.StandardInput.WriteLine(message.ToJsonString());
         } catch(System.IO.IOException) {
@@ -127,8 +120,7 @@ public class McpStdioTransport : McpTransport
 
     // Closing standard input asks the server to stop. One that does not is ended, with any
     // processes it started, such as the node behind npx.
-    public override void Dispose()
-    {
+    public override void Dispose() {
         try {
             process.StandardInput.Close();
             if(!process.WaitForExit(2000)) {

@@ -13,8 +13,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 
-public static class PublicIp
-{
+public static class PublicIp {
     // Answers a GET with the caller's address and nothing else. It is free and needs no key.
     public const string Url = "https://api.ipify.org";
 
@@ -23,8 +22,7 @@ public static class PublicIp
 
     // Returns the address, or "unknown" with the reason, for example when offline. Tests
     // pass httpHandler, which answers in place of the network.
-    public static string Find(Action<string, string> log, HttpMessageHandler httpHandler)
-    {
+    public static string Find(Logger log, HttpMessageHandler httpHandler) {
         try {
             using var http = httpHandler == null ? new HttpClient()
                                                  : new HttpClient(httpHandler, false);
@@ -36,13 +34,13 @@ public static class PublicIp
             if(!IPAddress.TryParse(text, out IPAddress address)) {
                 throw new FormatException($"the reply was not an IP address: {text}");
             }
-            log($"Public IP address: {address}, from {Url}", null);
+            log($"Public IP address: {address}, from {Url}");
             return address.ToString();
         } catch(Exception e) when(e is HttpRequestException || e is TaskCanceledException ||
                                   e is FormatException || e is AggregateException) {
             string reason = e is TaskCanceledException
                 ? $"no answer within {Timeout.TotalSeconds:N0} s" : e.Message;
-            log($"Public IP address unknown: {Url} could not be asked ({reason})", null);
+            log($"Public IP address unknown: {Url} could not be asked ({reason})");
             return $"unknown ({reason})";
         }
     }

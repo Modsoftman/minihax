@@ -34,8 +34,7 @@ using System.Text.RegularExpressions;
 
 // Reads and writes the memories, and builds the part of the system prompt that
 // describes them.
-public static class Memories
-{
+public static class Memories {
     public const string IndexName = "MEMORY.md";
 
     // What kind of fact a memory holds, as Claude Code classifies them.
@@ -127,8 +126,7 @@ public static class Memories
     // guidance above, then the index as it is on disk now, or a note that there is none.
     // Step 1 calls this once per conversation and passes that conversation's id, which saved
     // memories record. It never throws: an index that cannot be read is reported in the part.
-    public static PromptPart PromptPart(string sessionId)
-    {
+    public static PromptPart PromptPart(string sessionId) {
         SessionId = sessionId;
         string text = "# Memory\n\n" + Guidance + "\n\n";
         string source;
@@ -154,16 +152,14 @@ public static class Memories
 
     // The index with LF line endings, or null if there is none or it lists nothing. A missing
     // folder or index is normal: it means nothing has been saved yet.
-    public static string ReadIndex()
-    {
+    public static string ReadIndex() {
         string text = string.Join("\n", IndexLines()).Trim();
         return text.Length == 0 ? null : text;
     }
 
     // Writes a memory, replacing any memory of that name, and adds or updates its line in the
     // index. Returns what changed and the index as it now stands, for the model.
-    public static string Save(string name, string description, string type, string content)
-    {
+    public static string Save(string name, string description, string type, string content) {
         string file = MemoryPath(name);
         description = description.Trim();
         if(description.Length == 0 || description.Length > MaxDescription) {
@@ -220,8 +216,7 @@ public static class Memories
     }
 
     // A memory's whole file, front matter included.
-    public static string Recall(string name)
-    {
+    public static string Recall(string name) {
         string file = MemoryPath(name);
         if(!File.Exists(file)) {
             throw NoMemory(name);
@@ -231,8 +226,7 @@ public static class Memories
 
     // Deletes a memory and its line in the index. An index line whose file has gone, or a
     // file with no line, is still a memory to delete.
-    public static string Delete(string name)
-    {
+    public static string Delete(string name) {
         string file = MemoryPath(name);
         bool hadFile = File.Exists(file);
         List<string> lines = IndexLines();
@@ -253,16 +247,14 @@ public static class Memories
     }
 
     // The title an index line shows: build-environment becomes "Build environment".
-    public static string TitleOf(string name)
-    {
+    public static string TitleOf(string name) {
         string words = name.Replace('-', ' ');
         return char.ToUpperInvariant(words[0]) + words.Substring(1);
     }
 
     // A value as YAML: plain when that is safe, as Claude Code writes them, otherwise in
     // double quotes with backslash escapes.
-    public static string Yaml(string value)
-    {
+    public static string Yaml(string value) {
         if(PlainYaml.IsMatch(value) && !value.EndsWith(' ') &&
            !YamlKeywords.Contains(value.ToLowerInvariant())) {
             return value;
@@ -282,8 +274,7 @@ public static class Memories
 
     // The full path of a memory's file. Throws, with a message the model can act on, for a
     // name that is not allowed.
-    static string MemoryPath(string name)
-    {
+    static string MemoryPath(string name) {
         if(name.Length > MaxNameLength || !NamePattern.IsMatch(name)) {
             throw new ArgumentException(
                 $"invalid memory name '{name}': use 1 to {MaxNameLength} lowercase letters, " +
@@ -308,8 +299,7 @@ public static class Memories
     }
 
     // The error for a name with no memory, listing the memories there are.
-    static ArgumentException NoMemory(string name)
-    {
+    static ArgumentException NoMemory(string name) {
         string[] names = Directory.Exists(Folder)
             ? Directory.GetFiles(Folder, "*.md")
                        .Select(Path.GetFileNameWithoutExtension)
@@ -324,16 +314,14 @@ public static class Memories
 
     // The index as tool results report it, so the model knows the current state without the
     // system prompt changing during the conversation.
-    static string IndexReport()
-    {
+    static string IndexReport() {
         string index = ReadIndex();
         return index == null ? "MEMORY.md now lists no memories." : $"MEMORY.md now:\n\n{index}";
     }
 
     // The index's lines, or none if it does not exist. Reads an index edited by hand too:
     // ReadAllText drops a byte order mark, and CRLF line endings become LF.
-    static List<string> IndexLines()
-    {
+    static List<string> IndexLines() {
         if(!File.Exists(IndexPath)) {
             return new List<string>();
         }
@@ -347,8 +335,7 @@ public static class Memories
 
     // Writes the index with LF line endings and no byte order mark. Lines that are not
     // memory entries, such as notes written by hand, are kept as they were.
-    static void WriteIndex(List<string> lines)
-    {
+    static void WriteIndex(List<string> lines) {
         File.WriteAllText(IndexPath, lines.Count == 0 ? "" : string.Join("\n", lines) + "\n",
                           Utf8);
     }
@@ -356,14 +343,12 @@ public static class Memories
     // True if an index line is the entry for this memory: it starts "- [title](name.md)".
     // The title may not hold an unescaped "]", so a link later in another memory's
     // description never matches.
-    static bool IsEntryFor(string line, string name)
-    {
+    static bool IsEntryFor(string line, string name) {
         return Regex.IsMatch(line, @"\A- \[(?:[^\]\\]|\\.)*\]\(" + Regex.Escape(name) + @"\.md\)",
                              RegexOptions.IgnoreCase);
     }
 
-    static bool IsLineBreakOrControl(char c)
-    {
+    static bool IsLineBreakOrControl(char c) {
         return char.IsControl(c) || c == '\u2028' || c == '\u2029'; // char.IsControl has U+0085
     }
 }

@@ -15,8 +15,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
 
-class FakeMcpServer
-{
+class FakeMcpServer {
     public const string Url = "http://mcp.test/mcp";
     public const string SessionId = "test-session";
     public const string Instructions = "Echo back what the user asks you to echo.";
@@ -43,8 +42,7 @@ class FakeMcpServer
     public IEnumerable<JsonObject> Requests(string method) =>
         Received.Select(r => r.Message).Where(m => (string)m["method"] == method);
 
-    public HttpResponseMessage Handle(HttpRequestMessage request)
-    {
+    public HttpResponseMessage Handle(HttpRequestMessage request) {
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
         if(request.Method == HttpMethod.Delete) {
             Received.Add((new JsonObject { ["method"] = "DELETE" }, headers));
@@ -78,7 +76,7 @@ class FakeMcpServer
                 }),
             };
             break;
-        case "tools/call" when (string)parameters["name"] == "echo":
+        case "tools/call" when(string)parameters["name"] == "echo":
             response["result"] = CallResult?.DeepClone() ?? new JsonObject {
                 ["content"] = new JsonArray(new JsonObject {
                     ["type"] = "text",
@@ -88,7 +86,8 @@ class FakeMcpServer
             break;
         default:
             response["error"] = new JsonObject {
-                ["code"] = -32602, ["message"] = "No such tool or method",
+                ["code"] = -32602,
+                ["message"] = "No such tool or method",
             };
             break;
         }

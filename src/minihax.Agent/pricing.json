@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // API prices that minihax uses to estimate what a conversation costs. Edit this file by hand,
-// then choose Model > Reload Model Pricing. See "Cost" in docs/architecture.md.
+// then start minihax again. See "Cost" in docs/architecture.md.
 //
 // - Every rate is in US dollars per MILLION tokens, for the Standard processing tier.
 // - A model's "tiers" depend on the length of a request's input. The tier with the largest

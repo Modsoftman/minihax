@@ -27,12 +27,10 @@ using System.Threading;
 using System.Windows.Automation;
 using Xunit;
 
-public class SmokeTests
-{
+public class SmokeTests {
     readonly ITestOutputHelper output;
 
-    public SmokeTests(ITestOutputHelper output)
-    {
+    public SmokeTests(ITestOutputHelper output) {
         this.output = output;
     }
 
@@ -40,8 +38,7 @@ public class SmokeTests
     // word it cannot guess, so this checks a tool call and its result going back as well as
     // the final answer.
     [Fact]
-    public void Live_RealEndpoint_ReadsAFileAndAnswers()
-    {
+    public void Live_RealEndpoint_ReadsAFileAndAnswers() {
         using var t = new TestSetup();
         string codeWord = "minihax-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         t.WriteFile("secret.txt", $"The code word is {codeWord}.\n");
@@ -55,9 +52,9 @@ public class SmokeTests
             }
         });
 
-        // The real model catalog, as the front ends fetch it at startup. It sends nothing to a
+        // The real model catalog, which the agent fetched as it started. It sends nothing to a
         // model.
-        Assert.NotEmpty(agent.DiscoverModels());
+        Assert.NotEmpty(agent.Settings.AvailableModels);
 
         string answer = agent.Ask(
             "Read secret.txt and reply with the code word it contains, and nothing else.");
@@ -69,8 +66,7 @@ public class SmokeTests
     // cannot know the time, so it has to call the server's get_current_time tool, and Tokyo's
     // offset in the answer shows the tool's result reached it.
     [Fact]
-    public void Live_RealMcpServer_ModelCallsItsTool()
-    {
+    public void Live_RealMcpServer_ModelCallsItsTool() {
         using var t = new TestSetup();
         t.WriteMcpConfig(new JsonObject {
             ["time"] = new JsonObject { ["type"] = "http", ["url"] = "https://time.now/mcp" },
@@ -95,8 +91,7 @@ public class SmokeTests
 
     // minihax-cli.exe: a prompt on standard input that needs a tool call, then /exit.
     [Fact]
-    public void Cli_AnswersAPromptFromStandardInput()
-    {
+    public void Cli_AnswersAPromptFromStandardInput() {
         using var t = new TestSetup();
         t.WriteFile("notes.txt", "first line\nsecond line\n");
         t.Server.Reply(Sse.Read("call_1", "notes.txt"))
@@ -131,8 +126,7 @@ public class SmokeTests
     // minihax-cli.exe --list-models prints the catalog and quits without asking a model; the
     // other options are refused if the model cannot use them.
     [Fact]
-    public void Cli_ListsModels_AndRefusesAnEffortTheModelLacks()
-    {
+    public void Cli_ListsModels_AndRefusesAnEffortTheModelLacks() {
         using var t = new TestSetup();
         ProcessStartInfo start = StartInfo("minihax.CLI", "net10.0", "minihax-cli.exe", t);
         start.RedirectStandardOutput = true;
@@ -166,8 +160,7 @@ public class SmokeTests
     // minihax.exe: type a prompt, press Send, and see the answer in the transcript and the
     // steps in the internal log. UI Automation drives the window as a screen reader would.
     [Fact]
-    public void Gui_SendsAPromptAndShowsTheAnswer()
-    {
+    public void Gui_SendsAPromptAndShowsTheAnswer() {
         using var t = new TestSetup();
         JsonObject usage = Sse.Usage(900, 0, 40, 30);
         usage["input_tokens_details"]["cache_write_tokens"] = 0; // as the endpoint reports
@@ -184,7 +177,7 @@ public class SmokeTests
                     : AutomationElement.FromHandle(gui.MainWindowHandle);
             });
             // The agent is created once WebView2 has started. Until then Send has no agent.
-            // Then the window fetches the model list, and Send waits for that too.
+            // The agent fetches the model list as it starts.
             WaitFor("the agent", () => LogEntry(window, "2. Tools defined"));
             WaitFor("the model list", () => LogEntry(window, "in the catalog"));
             WaitFor("Send", () => SendButton(window).Current.IsEnabled ? window : null);
@@ -282,8 +275,7 @@ public class SmokeTests
     // your ChatGPT plan. To run the other tests without it: --filter "Category!=System".
     [Fact]
     [Trait("Category", "System")]
-    public void System_Gui_TwoTurnsAboutThisApp()
-    {
+    public void System_Gui_TwoTurnsAboutThisApp() {
         var start = new ProcessStartInfo(
             BuiltApp("minihax.GUI", "net10.0-windows", "minihax.exe")) {
             WorkingDirectory = RepoRoot(),
@@ -361,8 +353,7 @@ public class SmokeTests
 
     // minihax.exe: /exit closes the window instead of going to the model.
     [Fact]
-    public void Gui_ExitCommandClosesTheWindow()
-    {
+    public void Gui_ExitCommandClosesTheWindow() {
         using var t = new TestSetup();
         using Process gui =
             Process.Start(StartInfo("minihax.GUI", "net10.0-windows", "minihax.exe", t));
@@ -391,8 +382,7 @@ public class SmokeTests
     // minihax.exe: the window opens as ~/.minihax/prefs.json says, and writes the file back
     // as it is when it closes.
     [Fact]
-    public void Gui_OpensAndClosesWithItsPreferences()
-    {
+    public void Gui_OpensAndClosesWithItsPreferences() {
         using var t = new TestSetup();
         string prefsPath = Path.Combine(t.Home, "prefs.json");
         Directory.CreateDirectory(Path.GetDirectoryName(prefsPath));
@@ -461,8 +451,7 @@ public class SmokeTests
 
     // Types text into the window's prompt box and presses Send. The prompt box is the only
     // text box that can be typed in; the log detail box is read-only.
-    static void Send(AutomationElement window, string text)
-    {
+    static void Send(AutomationElement window, string text) {
         AutomationElement promptBox = window
             .FindAll(TreeScope.Descendants,
                      new PropertyCondition(AutomationElement.ControlTypeProperty,
@@ -477,16 +466,14 @@ public class SmokeTests
 
     // Opens one of the window's menus, and any submenus on the way, and chooses the last item
     // named, as clicks would: ChooseMenuItem(window, "View", "Usage").
-    static void ChooseMenuItem(AutomationElement window, params string[] path)
-    {
+    static void ChooseMenuItem(AutomationElement window, params string[] path) {
         InMenu(window, path, (item, menu) =>
             ((InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern)).Invoke());
     }
 
     // Whether a menu's item is enabled and checked. Opens the menu to look, then closes it.
     static (bool Enabled, bool Checked) MenuItemState(AutomationElement window, string menu,
-                                                      string name)
-    {
+                                                      string name) {
         (bool, bool) state = default;
         InMenu(window, new[] { menu, name }, (item, open) => {
             // WinForms gives an item the Toggle pattern only if it is checked or checks itself
@@ -505,8 +492,7 @@ public class SmokeTests
     // computer while the tests run, and its items then leave the UI Automation tree. So if an
     // item cannot be found or used, this opens the whole path again, a few times at most.
     static void InMenu(AutomationElement window, string[] path,
-                       Action<AutomationElement, AutomationElement> use)
-    {
+                       Action<AutomationElement, AutomationElement> use) {
         for(int attempt = 1; ; attempt++) {
             try {
                 AutomationElement parent = window;
@@ -527,8 +513,7 @@ public class SmokeTests
     }
 
     // A menu item within a menu (or the window), waiting a few seconds for it to appear.
-    static AutomationElement FindMenuItem(AutomationElement within, string name)
-    {
+    static AutomationElement FindMenuItem(AutomationElement within, string name) {
         return WaitFor(name, () => within.FindFirst(TreeScope.Descendants,
             new AndCondition(
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
@@ -537,8 +522,7 @@ public class SmokeTests
     }
 
     // The status bar's text, if it contains this, or null.
-    static AutomationElement StatusText(AutomationElement window, string text)
-    {
+    static AutomationElement StatusText(AutomationElement window, string text) {
         return window
             .FindAll(TreeScope.Descendants, new PropertyCondition(
                 AutomationElement.ControlTypeProperty, ControlType.Text))
@@ -547,24 +531,21 @@ public class SmokeTests
     }
 
     // The Send button. It is disabled while a turn runs or the model list is being fetched.
-    static AutomationElement SendButton(AutomationElement window)
-    {
+    static AutomationElement SendButton(AutomationElement window) {
         return window.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
             new PropertyCondition(AutomationElement.NameProperty, "Send")));
     }
 
     // The piece of the transcript whose whole text is this, or null if there is none.
-    static AutomationElement TranscriptText(AutomationElement window, string text)
-    {
+    static AutomationElement TranscriptText(AutomationElement window, string text) {
         return PageText(window, "transcript", text);
     }
 
     // The piece of one of the window's pages, such as "transcript" or "context", whose whole text is
     // this, or null if there is none. WebView2 exposes a page's text to UI Automation, and the
     // window names each page's control so that its automation id tells them apart.
-    static AutomationElement PageText(AutomationElement window, string page, string text)
-    {
+    static AutomationElement PageText(AutomationElement window, string page, string text) {
         AutomationElement view = window.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.AutomationIdProperty, page));
         return view?.FindFirst(TreeScope.Descendants,
@@ -574,8 +555,7 @@ public class SmokeTests
     // How to start one of the built apps against the fake server and the fake login, in the
     // test's folder. The app is a separate process, so the fake server listens on localhost.
     static ProcessStartInfo StartInfo(string project, string targetFramework, string exeName,
-                                      TestSetup t)
-    {
+                                      TestSetup t) {
         var start = new ProcessStartInfo(BuiltApp(project, targetFramework, exeName)) {
             WorkingDirectory = t.Folder,
             UseShellExecute = false,
@@ -588,8 +568,7 @@ public class SmokeTests
 
     // The path of an app built by the same configuration (Debug or Release) as these tests.
     // The project file references the apps, so building the tests builds them too.
-    static string BuiltApp(string project, string targetFramework, string exeName)
-    {
+    static string BuiltApp(string project, string targetFramework, string exeName) {
         string configuration = typeof(SmokeTests).Assembly
             .GetCustomAttribute<AssemblyConfigurationAttribute>().Configuration;
         string path = Path.Combine(RepoRoot(), "src", project, "bin", configuration,
@@ -600,8 +579,7 @@ public class SmokeTests
 
     // The top folder of the repository: the one holding minihax.slnx, above the test's
     // bin folder.
-    static string RepoRoot()
-    {
+    static string RepoRoot() {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while(!File.Exists(Path.Combine(root.FullName, "minihax.slnx"))) {
             root = root.Parent;
@@ -612,8 +590,7 @@ public class SmokeTests
     // Saves a picture of a window, as it is drawn now, to a PNG file. PrintWindow asks the
     // window to draw itself, so the picture is right even if another window covers it, and
     // PW_RENDERFULLCONTENT includes WebView2's page, which is drawn by the GPU.
-    static void SaveScreenshot(IntPtr window, string path)
-    {
+    static void SaveScreenshot(IntPtr window, string path) {
         // This process declares no DPI awareness, so Windows would report the window's size
         // scaled down to 96 DPI and the picture would be cut off on a scaled display. Asking
         // for per-monitor awareness on this thread gets the size in real pixels.
@@ -648,8 +625,7 @@ public class SmokeTests
     const int DwmExtendedFrameBounds = 9;        // DWMWA_EXTENDED_FRAME_BOUNDS
     static readonly IntPtr DpiAwarenessPerMonitorV2 = new IntPtr(-4);
 
-    struct Rect
-    {
+    struct Rect {
         public int Left, Top, Right, Bottom;
     }
 
@@ -667,8 +643,7 @@ public class SmokeTests
                                             int size);
 
     // The window's internal log entry whose text contains this, or null if there is none yet.
-    static AutomationElement LogEntry(AutomationElement window, string text)
-    {
+    static AutomationElement LogEntry(AutomationElement window, string text) {
         AutomationElement logList = window.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List),
             new PropertyCondition(AutomationElement.FrameworkIdProperty, "WinForm")));
@@ -680,8 +655,7 @@ public class SmokeTests
 
     // Selects the last internal log entry whose text contains this, as a click would, and
     // scrolls it into view, so the Selected entry box shows its detail.
-    static void SelectLastLogEntry(AutomationElement window, string text)
-    {
+    static void SelectLastLogEntry(AutomationElement window, string text) {
         AutomationElement logList = window.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List),
             new PropertyCondition(AutomationElement.FrameworkIdProperty, "WinForm")));
@@ -696,15 +670,13 @@ public class SmokeTests
     }
 
     // The window's Selected entry box, or null if it is hidden.
-    static AutomationElement SelectedEntry(AutomationElement window)
-    {
+    static AutomationElement SelectedEntry(AutomationElement window) {
         return window.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.AutomationIdProperty, "selectedEntry"));
     }
 
     // How many of the window's internal log entries contain this.
-    static int LogEntries(AutomationElement window, string text)
-    {
+    static int LogEntries(AutomationElement window, string text) {
         AutomationElement logList = window.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List),
             new PropertyCondition(AutomationElement.FrameworkIdProperty, "WinForm")));
@@ -715,8 +687,7 @@ public class SmokeTests
     }
 
     // Polls until find returns something, for up to a minute unless a limit is given.
-    static T WaitFor<T>(string what, Func<T> find, TimeSpan? limit = null) where T : class
-    {
+    static T WaitFor<T>(string what, Func<T> find, TimeSpan? limit = null) where T : class {
         var clock = Stopwatch.StartNew();
         while(clock.Elapsed < (limit ?? TimeSpan.FromMinutes(1))) {
             T found = find();

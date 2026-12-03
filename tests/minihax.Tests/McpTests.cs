@@ -11,8 +11,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Xunit;
 
-public class McpTests
-{
+public class McpTests {
     static JsonObject FakeHttpServer(JsonObject headers = null) => new JsonObject {
         ["fake"] = new JsonObject {
             ["type"] = "http",
@@ -26,8 +25,7 @@ public class McpTests
     // handshake comes first, and later requests carry the session id and protocol version
     // the server gave, and the headers from mcp.json with ${NAME} expanded.
     [Fact]
-    public void HttpServer_ToolIsOfferedCalledAndAnswered()
-    {
+    public void HttpServer_ToolIsOfferedCalledAndAnswered() {
         using var t = new TestSetup();
         Environment.SetEnvironmentVariable("MINIHAX_TEST_MCP_KEY", "secret-key");
         t.WriteMcpConfig(FakeHttpServer(new JsonObject {
@@ -81,8 +79,7 @@ public class McpTests
     // MCP Tools and Local Tools are separate: MCP Tools is the servers' instructions and
     // tools, Local Tools minihax's read-only tools. Either can be left out without the other.
     [Fact]
-    public void McpToolsPart_AndToolDefinitions_AreLeftOutSeparately()
-    {
+    public void McpToolsPart_AndToolDefinitions_AreLeftOutSeparately() {
         using var t = new TestSetup();
         t.WriteMcpConfig(FakeHttpServer());
         t.Server.Reply(Sse.Message("One.")).Reply(Sse.Message("Two."));
@@ -117,8 +114,7 @@ public class McpTests
     // A server may answer with an event stream, and ask the client something before its
     // response. The client answers a ping, and still finds the response.
     [Fact]
-    public void HttpServer_EventStream_PingIsAnswered()
-    {
+    public void HttpServer_EventStream_PingIsAnswered() {
         using var t = new TestSetup();
         t.WriteMcpConfig(FakeHttpServer());
         t.Server.Mcp.UseEventStream = true;
@@ -135,13 +131,13 @@ public class McpTests
     // A tool that fails tells the model so, as minihax's own tools do: the server's isError,
     // and a JSON-RPC error such as an unknown tool, both come back as "error: ...".
     [Fact]
-    public void HttpServer_Errors_AreToldToTheModel()
-    {
+    public void HttpServer_Errors_AreToldToTheModel() {
         using var t = new TestSetup();
         t.WriteMcpConfig(FakeHttpServer());
         t.Server.Mcp.CallResult = new JsonObject {
             ["content"] = new JsonArray(new JsonObject {
-                ["type"] = "text", ["text"] = "Unknown IANA timezone",
+                ["type"] = "text",
+                ["text"] = "Unknown IANA timezone",
             }),
             ["isError"] = true,
         };
@@ -158,8 +154,7 @@ public class McpTests
     // MCP servers are extras: one that cannot be reached, or whose entry cannot be used, is
     // logged and left out, and the agent starts with the rest. /mcp says why.
     [Fact]
-    public void BrokenServers_AreLeftOut_AndTheAgentStillStarts()
-    {
+    public void BrokenServers_AreLeftOut_AndTheAgentStillStarts() {
         using var t = new TestSetup();
         t.WriteMcpConfig(new JsonObject {
             ["nokey"] = new JsonObject {
@@ -186,8 +181,7 @@ public class McpTests
     // With no servers in mcp.json there is no MCP part and no extra tools; a file that is not
     // JSON is the same, and the log says why.
     [Fact]
-    public void EmptyOrBadConfig_MeansNoServers()
-    {
+    public void EmptyOrBadConfig_MeansNoServers() {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
         Assert.Empty(agent.McpServers);
@@ -205,8 +199,7 @@ public class McpTests
     // With no mcp.json at all, the agent writes the default one, built into minihax, before
     // it connects, so the very first run already has the time server.
     [Fact]
-    public void NoConfig_WritesTheDefault_AndConnectsToIt()
-    {
+    public void NoConfig_WritesTheDefault_AndConnectsToIt() {
         using var t = new TestSetup();
         string path = Path.Combine(t.Home, "mcp.json");
         File.Delete(path);
@@ -224,8 +217,7 @@ public class McpTests
 
     // An mcp.json that is there is never changed: a server taken out of it stays out.
     [Fact]
-    public void ExistingConfig_IsLeftAsItIs()
-    {
+    public void ExistingConfig_IsLeftAsItIs() {
         using var t = new TestSetup();
         string path = Path.Combine(t.Home, "mcp.json");
         const string mine = "{ \"mcpServers\": {} }  ";
@@ -239,8 +231,7 @@ public class McpTests
     }
 
     // The top folder of the repository: the one holding minihax.slnx.
-    static string RepoRoot()
-    {
+    static string RepoRoot() {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while(!File.Exists(Path.Combine(folder.FullName, "minihax.slnx"))) {
             folder = folder.Parent;
@@ -251,8 +242,7 @@ public class McpTests
     // A server minihax starts itself, speaking MCP as lines of JSON on its standard input and
     // output. Dispose ends it.
     [Fact]
-    public void StdioServer_ToolIsListedAndCalled()
-    {
+    public void StdioServer_ToolIsListedAndCalled() {
         using var t = new TestSetup();
         string script = t.WriteFile("fake-mcp.ps1", StdioServerScript);
         t.WriteMcpConfig(new JsonObject {
@@ -278,8 +268,7 @@ public class McpTests
     // A server whose process ends at once fails to connect, and the error gives what it
     // wrote to standard error.
     [Fact]
-    public void StdioServer_ThatExits_ReportsItsStandardError()
-    {
+    public void StdioServer_ThatExits_ReportsItsStandardError() {
         using var t = new TestSetup();
         t.WriteMcpConfig(new JsonObject {
             ["dies"] = new JsonObject {

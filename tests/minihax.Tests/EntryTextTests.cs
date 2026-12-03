@@ -7,11 +7,9 @@
 using System.Linq;
 using Xunit;
 
-public class EntryTextTests
-{
+public class EntryTextTests {
     [Fact]
-    public void StringsShowTheirLineBreaksAndQuotes()
-    {
+    public void StringsShowTheirLineBreaksAndQuotes() {
         string json = """{ "text": "line one\nsays \"hi\"\n\nline three" }""";
         Assert.Equal("""
             {
@@ -24,8 +22,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void ValuesThatFitStayOnOneLine()
-    {
+    public void ValuesThatFitStayOnOneLine() {
         string json = """
             {
               "type": "message",
@@ -44,8 +41,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void LongStringsWrapBetweenWordsUnderTheirKey()
-    {
+    public void LongStringsWrapBetweenWordsUnderTheirKey() {
         string json = """{ "instructions": "You are minihax, a small coding agent." }""";
         Assert.Equal("""
             {
@@ -56,8 +52,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void ServerSentEventsAreLaidOutAfterData()
-    {
+    public void ServerSentEventsAreLaidOutAfterData() {
         string stream = "event: response.output_text.delta\n" +
                         "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\\n\"}\n";
         Assert.Equal("""
@@ -72,8 +67,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void PlainTextWrapsAndKeepsItsIndent()
-    {
+    public void PlainTextWrapsAndKeepsItsIndent() {
         string text = "Context item [0], as minihax keeps it.\n    {\n    if(x) { y(); }";
         string[] lines = EntryText.Format(text, 24).Split('\n');
         Assert.Equal(new[] {
@@ -86,8 +80,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void AWordTooLongForALineIsKeptWhole()
-    {
+    public void AWordTooLongForALineIsKeptWhole() {
         string word = new string('x', 50);
         Assert.Equal($"short\n{word}\nend", EntryText.Format($"short {word} end", 30));
     }
@@ -102,8 +95,7 @@ public class EntryTextTests
         """;
 
     [Fact]
-    public void ProseWrappedByHandIsJoinedIntoParagraphs()
-    {
+    public void ProseWrappedByHandIsJoinedIntoParagraphs() {
         Assert.Equal("Use tools to find files and to find where something is, rather than " +
                      "reading file after file. Call several tools in one response when they " +
                      "are independent.\n\nBe concise.", EntryText.Format(Wrapped, 200));
@@ -121,8 +113,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void CodeAndShortLinesKeepTheirBreaks()
-    {
+    public void CodeAndShortLinesKeepTheirBreaks() {
         string code = """
             static string Body(string line) // the line without its number at the start
             {
@@ -139,8 +130,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void MarkdownBlocksKeepTheirBreaksAndListItemsHang()
-    {
+    public void MarkdownBlocksKeepTheirBreaksAndListItemsHang() {
         string markdown = """
             # A heading that is long enough to be taken for a line of prose
             - A list item that was wrapped by hand when it was written,
@@ -164,8 +154,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void AFileReadWithLineNumbersKeepsTheFirstNumber()
-    {
+    public void AFileReadWithLineNumbersKeepsTheFirstNumber() {
         string read = "     1→Use tools to find files and to find where something is, rather\n" +
                       "     2→than reading file after file.\n" +
                       "     3→\n" +
@@ -178,8 +167,7 @@ public class EntryTextTests
     }
 
     [Fact]
-    public void CommentsAreJoinedUnderTheirSlashes()
-    {
+    public void CommentsAreJoinedUnderTheirSlashes() {
         string read = "    10→    // Ctrl+wheel over the log or the Selected entry box makes its " +
                       "text\n" +
                       "    11→    // bigger or smaller, a point a notch.\n" +

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // Tests for choosing a model and its reasoning settings: reading the endpoint's model catalog
-// (Models.cs), fetching it (Agent.DiscoverModels), which efforts a model is offered, and the
+// (Models.cs), fetching it as the agent starts, which efforts a model is offered, and the
 // "reasoning" part of the request each choice produces. The fake server answers everything,
 // so nothing reaches the network.
 
@@ -11,13 +11,11 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Xunit;
 
-public class ModelsTests
-{
+public class ModelsTests {
     // The catalog's order, ids, names, visibility and efforts are read as the endpoint gives
     // them, and fields minihax does not use are ignored.
     [Fact]
-    public void Parse_ReadsEachModel()
-    {
+    public void Parse_ReadsEachModel() {
         var models = Models.Parse(Sse.Catalog());
 
         Assert.Equal(new[] { "gpt-6-sol", "gpt-6-luna", "gpt-hidden" }, models.Select(m => m.Id));
@@ -35,8 +33,7 @@ public class ModelsTests
 
     // Every field but the id may be missing. A model with no efforts gets an empty list.
     [Fact]
-    public void Parse_ToleratesMissingFields_AndSkipsEntriesWithoutAnId()
-    {
+    public void Parse_ToleratesMissingFields_AndSkipsEntriesWithoutAnId() {
         var models = Models.Parse("""{"models":[{"slug":"bare"},{"display_name":"no slug"}]}""");
 
         ModelInfo bare = Assert.Single(models);
@@ -47,15 +44,13 @@ public class ModelsTests
         Assert.Null(bare.BaseInstructions);
     }
 
-    // Discovery is a GET next to the responses URL, with the login's headers and the client
-    // version the endpoint filters its list by. It sends nothing to a model.
+    // The agent fetches the catalog as it starts: a GET next to the responses URL, with the
+    // login's headers and the client version the endpoint filters its list by. It sends
+    // nothing to a model.
     [Fact]
-    public void DiscoverModels_GetsTheCatalogWithTheLogin()
-    {
+    public void NewAgent_GetsTheCatalogWithTheLogin() {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
-
-        agent.DiscoverModels();
 
         RecordedRequest request = Assert.Single(t.Server.ModelRequests);
         Assert.StartsWith("https://chatgpt.com/backend-api/codex/models?client_version=",
@@ -70,34 +65,34 @@ public class ModelsTests
                                                  .Contains(TestSetup.AccessToken));
     }
 
-    // A failed discovery says why and leaves the agent working with its defaults.
+    // A catalog that cannot be had at startup is logged, with why, and the agent starts and
+    // works with its defaults. /models says there is no catalog.
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError, "{}", "HTTP 500")]
     [InlineData(HttpStatusCode.OK, "<html>", "Could not read")]
-    public void DiscoverModels_Failure_LeavesTheAgentUsable(HttpStatusCode status, string body,
-                                                            string expected)
-    {
+    public void CatalogFailure_LeavesTheAgentUsable(HttpStatusCode status, string body,
+                                                    string expected) {
         using var t = new TestSetup();
         t.Server.ModelsStatus = status;
         t.Server.ModelsBody = body;
         t.Server.Reply(Sse.Message("Still here."));
         Agent agent = t.CreateAgent();
 
-        var error = Assert.Throws<InvalidOperationException>(() => agent.DiscoverModels());
-
-        Assert.Contains(expected, error.Message);
+        Assert.Contains(t.Log, entry => entry.Summary.StartsWith("Models: no catalog") &&
+                                        entry.Summary.Contains(expected));
         Assert.Null(agent.Settings.AvailableModels);
+        Assert.StartsWith("The model catalog could not be had", Commands.Run(agent, "/models").Reply);
         Assert.Equal("Still here.\n", agent.Ask("Hi"));
         Assert.Equal("medium", (string)t.Server.Requests[0].Body["reasoning"]["effort"]);
     }
 
-    // Before discovery, or for a model the catalog does not describe, only the two defaults
+    // Without a catalog, or for a model the catalog does not describe, only the two defaults
     // are offered: minihax's medium, and leaving effort out.
     [Fact]
-    public void UnknownModel_IsOfferedOnlyTheDefaultEfforts()
-    {
+    public void UnknownModel_IsOfferedOnlyTheDefaultEfforts() {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
+        agent.SetModel("gpt-unknown");
 
         Assert.Equal(new[] { "medium" },
                      ModelSettings.EffortValues.Where(agent.Settings.IsEffortAllowed));
@@ -109,11 +104,9 @@ public class ModelsTests
 
     // Once the catalog is known, a model is offered exactly the efforts it lists.
     [Fact]
-    public void KnownModel_IsOfferedTheEffortsTheCatalogLists()
-    {
+    public void KnownModel_IsOfferedTheEffortsTheCatalogLists() {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
-        agent.DiscoverModels();
 
         Assert.Equal(new[] { "low", "medium", "high", "xhigh", "max" },
                      ModelSettings.EffortValues.Where(agent.Settings.IsEffortAllowed));
@@ -129,11 +122,9 @@ public class ModelsTests
     // A model that does not accept the chosen effort gets none instead, and minihax says so:
     // it never sends a different effort than the one asked for.
     [Fact]
-    public void ChangingToAModelWithoutTheEffort_LeavesEffortOut_AndSaysSo()
-    {
+    public void ChangingToAModelWithoutTheEffort_LeavesEffortOut_AndSaysSo() {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
-        agent.DiscoverModels();
         agent.SetModel("gpt-6-sol");
         agent.Settings.SetEffort("ultra");
 
@@ -148,8 +139,7 @@ public class ModelsTests
     // A new model needs a new conversation, and builds the system prompt again, because the
     // prompt names the model.
     [Fact]
-    public void SetModel_RefusesDuringAConversation_AndRebuildsThePrompt()
-    {
+    public void SetModel_RefusesDuringAConversation_AndRebuildsThePrompt() {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("One.")).Reply(Sse.Message("Two."));
         Agent agent = t.CreateAgent();
@@ -175,12 +165,10 @@ public class ModelsTests
     [InlineData("high", "detailed", """{"effort":"high","summary":"detailed"}""")]
     [InlineData("model", "off", null)]
     public void Request_CarriesTheChosenReasoningSettings(string effort, string summary,
-                                                         string expected)
-    {
+                                                         string expected) {
         using var t = new TestSetup();
         t.Server.Reply(Sse.Message("ok"));
         Agent agent = t.CreateAgent();
-        agent.DiscoverModels();
         Commands.Run(agent, $"/effort {effort}");
         Commands.Run(agent, $"/summary {summary}");
 
@@ -198,8 +186,7 @@ public class ModelsTests
 
     // The log shows what was asked for and, apart from it, what the API says it used.
     [Fact]
-    public void Log_ShowsRequestedAndReportedReasoningApart()
-    {
+    public void Log_ShowsRequestedAndReportedReasoningApart() {
         using var t = new TestSetup();
         t.Server.ReplyWith(new JsonObject {
             ["reasoning"] = new JsonObject { ["effort"] = "low", ["summary"] = null },
@@ -219,11 +206,9 @@ public class ModelsTests
 
     // The setting commands refuse a value they cannot use, and say what they can.
     [Fact]
-    public void SettingCommands_RefuseWhatTheModelCannotUse()
-    {
+    public void SettingCommands_RefuseWhatTheModelCannotUse() {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
-        agent.DiscoverModels();
 
         Assert.Contains("gpt-6-luna accepts effort low, medium, high, xhigh, max, not ultra",
                         Commands.Run(agent, "/effort ultra").Reply);
@@ -238,21 +223,20 @@ public class ModelsTests
                         Commands.Run(agent, "/model default").Reply);
     }
 
-    // /models lists the catalog, fetching it the first time, and marks the current model.
+    // /models lists the catalog the agent fetched as it started, and marks the current model.
+    // It fetches nothing itself.
     [Fact]
-    public void ModelsCommand_ListsTheCatalog()
-    {
+    public void ModelsCommand_ListsTheCatalog() {
         using var t = new TestSetup();
         Agent agent = t.CreateAgent();
 
         string reply = Commands.Run(agent, "/models").Reply;
         Commands.Run(agent, "/models");
-        Commands.Run(agent, "/models refresh");
 
         Assert.Contains("* gpt-6-luna  effort low, medium, high, xhigh, max " +
                         "(model default medium)", reply);
         Assert.Contains("gpt-hidden  effort low (model default low) (hidden)", reply);
-        Assert.Equal(2, t.Server.ModelRequests.Count);
+        Assert.Single(t.Server.ModelRequests);
         Assert.Empty(t.Server.Requests);
     }
 }

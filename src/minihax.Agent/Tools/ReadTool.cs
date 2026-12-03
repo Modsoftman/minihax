@@ -5,8 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 
 // Returns a file's lines in `cat -n` style, from hax's read tool (src/tools/read.c).
-public class ReadTool : Tool
-{
+public class ReadTool: Tool {
     const int MaxLines = 2000;   // the caps, as in hax
     const int MaxChars = 100000;
 
@@ -33,8 +32,7 @@ public class ReadTool : Tool
         }
         """;
 
-    protected override string Run(JsonObject args)
-    {
+    protected override string Run(JsonObject args) {
         string path = Required(args, "path");
         int offset = (int?)args["offset"] ?? 1;
         int limit = (int?)args["limit"] ?? MaxLines;

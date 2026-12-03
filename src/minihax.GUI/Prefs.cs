@@ -13,8 +13,7 @@ using System.Text.Json;
 // What the file holds. A setting the file leaves out keeps the default given here, so a file
 // written by hand, or by an older minihax, still works. Sizes are in pixels at 100% display
 // scale, so the window looks the same on a display with another scale.
-class Prefs
-{
+class Prefs {
     public ViewPrefs View { get; set; } = new ViewPrefs();
     public ModelPrefs Model { get; set; } = new ModelPrefs();
     public SystemContextPrefs SystemContext { get; set; } = new SystemContextPrefs();
@@ -30,8 +29,7 @@ class Prefs
 
     // Reads the file. With no file there is nothing to say; a file that cannot be read gives
     // the defaults and says why in error, for the log.
-    public static Prefs Load(out string error)
-    {
+    public static Prefs Load(out string error) {
         error = null;
         if(!File.Exists(FilePath)) {
             return new Prefs();
@@ -48,8 +46,7 @@ class Prefs
     }
 
     // Writes the file, and its folder if need be. Returns why it could not, or null.
-    public string Save()
-    {
+    public string Save() {
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options) + "\n");
@@ -64,8 +61,7 @@ class Prefs
 
 // The View menu's check boxes, the zoom of each panel, and the sizes of the columns and the
 // window. A width or height of 0 means the one minihax starts with.
-class ViewPrefs
-{
+class ViewPrefs {
     public bool InternalLog { get; set; } = true;
     public bool SelectedEntry { get; set; } = true;
     public bool Context { get; set; } = true;
@@ -104,8 +100,7 @@ class ViewPrefs
 // The model and its reasoning settings, as the Model menu and the /model, /effort and /summary
 // commands set them. Null means minihax's default. As in the commands, an effort of "model"
 // leaves effort out of requests, and a summary of "off" leaves the summary out.
-class ModelPrefs
-{
+class ModelPrefs {
     public string Model { get; set; }
     public string Effort { get; set; }
     public string Summary { get; set; }
@@ -114,7 +109,6 @@ class ModelPrefs
 // The System Context menu: the names of the parts left out of every request (from
 // SystemContext.PartNames). Model guidance is used only when it is missing from the list and Fixed
 // guidance is in it. Empty, the default, sends every part but Model guidance.
-class SystemContextPrefs
-{
+class SystemContextPrefs {
     public string[] Omitted { get; set; } = new string[0];
 }

@@ -1,0 +1,7 @@
+{
+    // A guide at 100 columns, the line length docs/conventions.md asks for. VS Code does
+    // not read max_line_length from .editorconfig, so it is set here too.
+    "[csharp]": {
+        "editor.rulers": [100]
+    }
+}

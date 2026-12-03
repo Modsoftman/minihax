@@ -21,8 +21,7 @@ using System.Text;
 
 // The entry point: creates the Agent, then reads and answers prompts until /exit or end of
 // input.
-static class Program
-{
+static class Program {
     static readonly string LogPath = Path.Combine(Environment.CurrentDirectory, "minihax.log");
 
     const string Usage =
@@ -31,11 +30,10 @@ static class Program
 
     // Runs the prompt loop. Returns 1 if the agent cannot be created, for example because
     // there is no codex login, 2 if an option is wrong, and 0 otherwise.
-    static int Main(string[] args)
-    {
+    static int Main(string[] args) {
         // Entries carry only the time, so each run's first entry gives the date.
         Log($"--- minihax CLI started {DateTime.Now:yyyy-MM-dd} in " +
-            $"{Environment.CurrentDirectory} ---", null);
+            $"{Environment.CurrentDirectory} ---");
         Agent agent;
         try {
             agent = new Agent(Log); // steps 1 and 2: system prompt and tools
@@ -51,14 +49,12 @@ static class Program
     }
 
     // Applies the options, then reads and answers prompts. Returns Main's exit code.
-    static int Run(Agent agent, string[] args)
-    {
-        // The catalog says which efforts each model accepts. Without it minihax still works,
-        // offering only the default efforts.
-        try {
-            agent.DiscoverModels();
-        } catch(InvalidOperationException ex) {
-            Console.WriteLine($"{ex.Message} Continuing with {agent.Settings.Model}.");
+    static int Run(Agent agent, string[] args) {
+        // The agent fetched the model catalog as it started. It says which efforts each model
+        // accepts; without it minihax still works, offering only the default efforts.
+        if(agent.Settings.AvailableModels == null) {
+            Console.WriteLine("Could not list the models (minihax.log says why). " +
+                              $"Continuing with {agent.Settings.Model}.");
         }
 
         // Read the options, then apply the model before the effort, whatever their order,
@@ -144,8 +140,7 @@ static class Program
     }
 
     // Prints an exception's message and logs it in full.
-    static void ShowError(Exception ex)
-    {
+    static void ShowError(Exception ex) {
         Console.WriteLine($"Error: {ex.Message}");
         Log($"Error: {ex.Message}", ex.ToString());
     }
@@ -153,8 +148,7 @@ static class Program
     // The agent's log callback. Appends the summary with a timestamp, then the detail (if any)
     // indented by four spaces, then a blank line. The agent runs on this program's only
     // thread, so calls never overlap.
-    static void Log(string summary, string detail)
-    {
+    static void Log(string summary, string detail = null) {
         var entry = new StringBuilder($"{DateTime.Now:HH:mm:ss}  {summary}\n");
         if(detail != null) {
             foreach(string detailLine in detail.ReplaceLineEndings("\n").Split('\n')) {

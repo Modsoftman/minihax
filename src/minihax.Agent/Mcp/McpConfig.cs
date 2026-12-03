@@ -33,16 +33,14 @@ public record McpServerConfig(
     string Name, string Type,
     string Url, IReadOnlyDictionary<string, string> Headers,
     string Command, IReadOnlyList<string> Args, IReadOnlyDictionary<string, string> Env,
-    string Error = null)
-{
+    string Error = null) {
     // Where the server is, for people: its URL, or its command line.
     public string Where => Type == "http" ? Url
                          : Type == "stdio" ? string.Join(" ", new[] { Command }.Concat(Args))
                          : McpConfig.DisplayPath;
 }
 
-public static class McpConfig
-{
+public static class McpConfig {
     // The file's full path, and as it is shown to people and the model: ~/.minihax/mcp.json.
     public static string FilePath => Path.Combine(MinihaxHome.Folder, "mcp.json");
     public static string DisplayPath => MinihaxHome.Display(FilePath);
@@ -54,8 +52,7 @@ public static class McpConfig
     // Reads the file. No file means no servers. Throws InvalidOperationException, with a
     // message that says what is wrong, for a file that cannot be used at all; an entry that
     // cannot be used comes back with its Error.
-    public static List<McpServerConfig> Load(string path = null)
-    {
+    public static List<McpServerConfig> Load(string path = null) {
         path ??= FilePath;
         string shown = MinihaxHome.Display(path);
         var servers = new List<McpServerConfig>();
@@ -82,8 +79,7 @@ public static class McpConfig
         return servers;
     }
 
-    static McpServerConfig Parse(string name, JsonObject entry)
-    {
+    static McpServerConfig Parse(string name, JsonObject entry) {
         string where = $"Server \"{name}\" in {DisplayPath}";
         if(!ServerName.IsMatch(name)) {
             throw new InvalidOperationException(
@@ -118,8 +114,7 @@ public static class McpConfig
     }
 
     // A JSON object of strings, such as "headers" or "env", with each value expanded.
-    static Dictionary<string, string> Strings(JsonNode node)
-    {
+    static Dictionary<string, string> Strings(JsonNode node) {
         var strings = new Dictionary<string, string>();
         foreach(var (key, value) in node as JsonObject ?? new JsonObject()) {
             strings[key] = Expand((string)value);
@@ -130,8 +125,7 @@ public static class McpConfig
     // Replaces each ${NAME} with the environment variable NAME. An unset variable is an
     // error, because a header such as "Bearer " with no key would only fail later, and less
     // clearly.
-    static string Expand(string value)
-    {
+    static string Expand(string value) {
         if(value == null) {
             return null;
         }

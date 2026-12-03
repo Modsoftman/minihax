@@ -7,8 +7,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
-public static class Json
-{
+public static class Json {
     // Indented, with "→" and quotes left unescaped, so logged JSON reads well.
     public static readonly JsonSerializerOptions Readable = new JsonSerializerOptions {
         WriteIndented = true,

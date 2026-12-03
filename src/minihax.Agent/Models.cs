@@ -7,8 +7,8 @@
 // codex CLI's ChatGPT login. So it asks the place the codex CLI asks, the Codex backend's own
 // catalog, GET https://chatgpt.com/backend-api/codex/models?client_version=..., with the same
 // headers as every other request. That catalog is not publicly documented, but it does
-// describe each model's reasoning efforts, so minihax keeps no table of its own. Agent.cs
-// fetches the catalog (DiscoverModels) and ModelSettings keeps it; this file only reads it.
+// describe each model's reasoning efforts, so minihax keeps no table of its own. The agent
+// fetches the catalog as it starts and ModelSettings keeps it; this file only reads it.
 //
 // The catalog has many more fields than these, most of them for the codex CLI's own features.
 // It says nothing about reasoning summaries, so minihax offers every summary setting and lets
@@ -31,13 +31,11 @@ public record ModelInfo(string Id, string DisplayName, string Description, bool 
                         IReadOnlyList<string> Efforts, string DefaultEffort,
                         string BaseInstructions = null);
 
-public static class Models
-{
+public static class Models {
     // Reads the catalog's JSON: {"models": [{"slug": ..., "supported_reasoning_levels":
     // [{"effort": ...}], ...}]}. Keeps the catalog's order. Entries without a slug are skipped,
     // and every other field may be missing. Throws if the text is not JSON or has no "models".
-    public static List<ModelInfo> Parse(string json)
-    {
+    public static List<ModelInfo> Parse(string json) {
         JsonArray models = JsonNode.Parse(json)?["models"]?.AsArray()
             ?? throw new System.FormatException("The reply has no \"models\" list.");
         var result = new List<ModelInfo>();
@@ -69,8 +67,7 @@ public static class Models
 
     // The catalog's entry for this model, or null if the catalog has none (or there is no
     // catalog yet, because discovery has not run or failed).
-    public static ModelInfo Find(IReadOnlyList<ModelInfo> catalog, string id)
-    {
+    public static ModelInfo Find(IReadOnlyList<ModelInfo> catalog, string id) {
         return catalog?.FirstOrDefault(model => model.Id == id);
     }
 }

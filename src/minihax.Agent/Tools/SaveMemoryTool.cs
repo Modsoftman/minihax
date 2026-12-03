@@ -4,8 +4,7 @@ using System.Text.Json.Nodes;
 
 // Saves a memory (Memories.cs): writes its file, with front matter the harness makes,
 // and adds or updates its line in the index.
-public class SaveMemoryTool : MemoryTool
-{
+public class SaveMemoryTool: MemoryTool {
     public override string Name => "save_memory";
 
     public override string Description =>
@@ -42,8 +41,7 @@ public class SaveMemoryTool : MemoryTool
         }
         """;
 
-    protected override string Run(JsonObject args)
-    {
+    protected override string Run(JsonObject args) {
         return Memories.Save(Required(args, "name"), Required(args, "description"),
                              Required(args, "type"), Required(args, "content"));
     }

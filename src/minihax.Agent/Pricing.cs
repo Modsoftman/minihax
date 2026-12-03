@@ -18,12 +18,10 @@ public record PriceTier(long AboveInputTokens, decimal? Input, decimal? CachedIn
                         decimal? CacheWrite30m, decimal? CacheWrite12h, decimal? Output);
 
 // One model's entry: when its price took effect, anything to know about it, and its tiers.
-public record ModelPrice(string Effective, string Note, IReadOnlyList<PriceTier> Tiers)
-{
+public record ModelPrice(string Effective, string Note, IReadOnlyList<PriceTier> Tiers) {
     // The tier that prices a whole request with this much input, or null if that cannot be
     // told: there is no tier for it, or the length is unknown and the price depends on it.
-    public PriceTier TierFor(long? input)
-    {
+    public PriceTier TierFor(long? input) {
         if(input == null) {
             return Tiers.Count == 1 && Tiers[0].AboveInputTokens == 0 ? Tiers[0] : null;
         }
@@ -39,8 +37,7 @@ public record PriceFile(string Verified, IReadOnlyList<string> Sources,
 
 // The prices currently loaded. The agent's usage totals hold one (agent.Stats.Prices) and
 // price each request with it as the request completes.
-public class PriceList
-{
+public class PriceList {
     // Comments and trailing commas make the file easier to edit by hand. A misspelled name is
     // an error, because otherwise its rate would silently count as missing.
     static readonly JsonSerializerOptions Options = new JsonSerializerOptions {
@@ -52,12 +49,10 @@ public class PriceList
 
     PriceFile file; // null until a load has succeeded
 
-    public PriceList() : this(Path.Combine(AppContext.BaseDirectory, "pricing.json"))
-    {
+    public PriceList(): this(Path.Combine(AppContext.BaseDirectory, "pricing.json")) {
     }
 
-    public PriceList(string path)
-    {
+    public PriceList(string path) {
         FilePath = path;
         Reload();
     }
@@ -69,8 +64,7 @@ public class PriceList
 
     // Reads the file again. If it cannot be used, returns false, says why in Error and keeps
     // the prices loaded before.
-    public bool Reload()
-    {
+    public bool Reload() {
         try {
             PriceFile read =
                 JsonSerializer.Deserialize<PriceFile>(File.ReadAllText(FilePath), Options);
@@ -89,8 +83,7 @@ public class PriceList
         return Error == null;
     }
 
-    static bool Invalid(PriceTier tier)
-    {
+    static bool Invalid(PriceTier tier) {
         return tier == null || tier.AboveInputTokens < 0 || tier.Input < 0 ||
                tier.CachedInput < 0 || tier.CacheWrite30m < 0 || tier.CacheWrite12h < 0 ||
                tier.Output < 0;
@@ -98,16 +91,14 @@ public class PriceList
 
     // The model's entry, or null if the list has none. Ids must match exactly: a price is
     // never guessed from a similar name.
-    public ModelPrice Find(string model)
-    {
+    public ModelPrice Find(string model) {
         return file != null && model != null && file.Models.TryGetValue(model, out ModelPrice p)
             ? p
             : null;
     }
 
     // The loaded prices as text, for a front end to show.
-    public string Describe()
-    {
+    public string Describe() {
         var text = new StringBuilder($"File: {FilePath}\n");
         if(Error != null) {
             text.Append($"{Error}\n");
@@ -141,8 +132,7 @@ public class PriceList
     }
 
     // A rate as text, such as "0.125", or "not listed".
-    public static string Rate(decimal? rate)
-    {
+    public static string Rate(decimal? rate) {
         return rate?.ToString("0.00####") ?? "not listed";
     }
 }

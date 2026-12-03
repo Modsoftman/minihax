@@ -25,15 +25,13 @@ using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-static class EntryText
-{
+static class EntryText {
     // Narrower than this, wrapping would make most lines a word or two.
     const int MinColumns = 20;
 
     // Lays out text to fit lines of the given number of characters. JSON is found where a line
     // starts with { or [, after any indent or an SSE "data: ", and its value ends a line.
-    public static string Format(string text, int columns)
-    {
+    public static string Format(string text, int columns) {
         columns = Math.Max(MinColumns, columns);
         string[] lines = text.ReplaceLineEndings("\n").Split('\n');
         // JSON is read from UTF-8 bytes, so each line's start is also kept as a byte offset.
@@ -67,8 +65,7 @@ static class EntryText
         return output.ToString().TrimEnd('\n');
     }
 
-    static void AppendText(StringBuilder output, List<string> lines, int columns)
-    {
+    static void AppendText(StringBuilder output, List<string> lines, int columns) {
         foreach(string line in Reflow(lines)) {
             AppendWrapped(output, line, "", columns);
         }
@@ -78,8 +75,7 @@ static class EntryText
     // If a JSON object or array starts on line i after lead and ends at the end of a line,
     // reads it and returns that last line's index. Otherwise returns -1.
     static int ReadJson(byte[] bytes, int[] lineBytes, string[] lines, int i, string lead,
-                        out JsonNode node)
-    {
+                        out JsonNode node) {
         node = null;
         string rest = lines[i].Substring(lead.Length);
         if(!rest.StartsWith("{") && !rest.StartsWith("[")) {
@@ -108,8 +104,7 @@ static class EntryText
     }
 
     // Appends a JSON value that starts at column, with nested lines indented from indent.
-    static void Value(StringBuilder output, JsonNode node, int indent, int column, int columns)
-    {
+    static void Value(StringBuilder output, JsonNode node, int indent, int column, int columns) {
         string flat = Flat(node);
         if(flat != null && column + flat.Length <= columns) {
             output.Append(flat);
@@ -151,8 +146,7 @@ static class EntryText
 
     // A value on one line, as JSON with its strings unescaped, or null if a string in it has
     // more than one line.
-    static string Flat(JsonNode node)
-    {
+    static string Flat(JsonNode node) {
         if(node is JsonObject obj) {
             var members = new List<string>();
             foreach(KeyValuePair<string, JsonNode> member in obj) {
@@ -177,8 +171,7 @@ static class EntryText
 
     // A string as it reads: one kind of line break, tabs as spaces, and only other control
     // characters escaped, since they would not show.
-    static string Unescaped(string text)
-    {
+    static string Unescaped(string text) {
         var output = new StringBuilder();
         foreach(char c in text.ReplaceLineEndings("\n")) {
             if(c == '\t') {
@@ -197,8 +190,7 @@ static class EntryText
     // on a line the caller has started. The pieces it wraps onto start with pad and the line's
     // own indent, so they line up under its first word.
     static void AppendWrapped(StringBuilder output, string line, string pad, int columns,
-                              int column = -1)
-    {
+                              int column = -1) {
         if(line == "") {
             output.Append('\n'); // an empty line, without trailing spaces
             return;
@@ -240,12 +232,11 @@ static class EntryText
     // break is also kept unless it looks like a wrap: both lines are prose, the first is long,
     // and the next line's first word would have reached, or nearly, the widest line of its
     // paragraph, which is where whatever wrapped it would have broken the line.
-    static List<string> Reflow(IList<string> lines)
-    {
+    static List<string> Reflow(IList<string> lines) {
         // The widest line of each paragraph: a run of lines that are not blank, up to the next
         // block, such as a list item, so that a long heading does not make prose look short.
         var widest = new int[lines.Count];
-        for(int start = 0; start < lines.Count; ) {
+        for(int start = 0; start < lines.Count;) {
             int end = start + 1;
             while(end < lines.Count && Body(lines[end]).Trim() != "" &&
                   !StartsBlock(Body(lines[end])) && !IsHeading(Body(lines[end - 1]))) {
@@ -284,8 +275,7 @@ static class EntryText
 
     // Whether next continues the paragraph that line ended, where line wrapped it at width.
     // start is that paragraph's first line, which sets the indent next must have.
-    static bool IsWrap(string line, string next, string start, int width)
-    {
+    static bool IsWrap(string line, string next, string start, int width) {
         // A file read with line numbers is joined only from one line to the next, and a
         // comment only to a comment that starts the same way.
         Match prefix = PrefixPattern.Match(line);
@@ -319,15 +309,13 @@ static class EntryText
 
     // Whether a line starts a Markdown block of its own: a heading, quote, table row, HTML,
     // fence or list item.
-    static bool StartsBlock(string body)
-    {
+    static bool StartsBlock(string body) {
         string text = body.TrimStart();
         return Regex.IsMatch(text, @"^(#|>|\||<|```|~~~)") || ListItem.IsMatch(text);
     }
 
     // A heading is one line, so nothing is joined to it.
-    static bool IsHeading(string body)
-    {
+    static bool IsHeading(string body) {
         return body.TrimStart().StartsWith("#");
     }
 
@@ -335,8 +323,7 @@ static class EntryText
     // of code, which can be just as wordy: a call, an operator, a string followed by a comma
     // or bracket, a chain of names such as a.b.c, or a // comment after something else.
     // Markdown's `code spans` are left out first, since prose often mentions code.
-    static bool IsProse(string text)
-    {
+    static bool IsProse(string text) {
         text = Regex.Replace(text, "`[^`]*`", "x");
         if(Code.IsMatch(text)) {
             return false;
@@ -353,21 +340,18 @@ static class EntryText
         @"\w\(|\)\(|\w<\w|=>|[=!<>]=|&&|\|\||\?\.|\?\?|\s[=<>*+]\s|\$""|""\s*[:,)]|\);|;\s*$|" +
         @"\w\.\w+\.\w|\s//");
 
-    static string Prefix(string line)
-    {
+    static string Prefix(string line) {
         return PrefixPattern.Match(line).Value;
     }
 
     // A line without its line number and comment slashes.
-    static string Body(string line)
-    {
+    static string Body(string line) {
         return line.Substring(Prefix(line).Length);
     }
 
     // Where the text of a line starts, after any line number, comment, indent and list
     // marker. The lines it wraps onto start there too.
-    static string Hang(string line)
-    {
+    static string Hang(string line) {
         string body = Body(line);
         string text = body.TrimStart(' ');
         return Prefix(line) + body.Substring(0, body.Length - text.Length) +

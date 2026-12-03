@@ -10,8 +10,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Xunit;
 
-public class CostTests
-{
+public class CostTests {
     // Dollars per million: base rates, and double or more above 1,000 input tokens.
     const string Prices = """
         // Comments and trailing commas are allowed.
@@ -31,26 +30,22 @@ public class CostTests
     static readonly ModelPrice Luna =
         new PriceList(Setup.WriteFile("prices.json", Prices)).Find("gpt-6-luna");
 
-    static decimal? CostOf(InvocationCost cost, TokenCategory category)
-    {
+    static decimal? CostOf(InvocationCost cost, TokenCategory category) {
         return cost.Charges.Where(c => c.Category == category).Sum(c => c.Cost);
     }
 
-    static decimal? Total(InvocationCost cost)
-    {
+    static decimal? Total(InvocationCost cost) {
         return cost.Charges.Sum(c => c.Cost);
     }
 
-    static RequestStats Priced(Usage usage, ModelPrice price)
-    {
+    static RequestStats Priced(Usage usage, ModelPrice price) {
         return new RequestStats(usage, 1, 0, InvocationCost.Of(usage, price));
     }
 
     // Cached and written tokens are taken out of the input, and reasoning out of the output:
     // every token is charged once.
     [Fact]
-    public void EachToken_IsChargedOnce_AtItsOwnRate()
-    {
+    public void EachToken_IsChargedOnce_AtItsOwnRate() {
         var usage = new Usage(1000, 600, 100, 80, 1100, CacheWrite: 300, CacheWrite12h: 100);
 
         InvocationCost cost = InvocationCost.Of(usage, Luna);
@@ -71,8 +66,7 @@ public class CostTests
     [Theory]
     [InlineData(1000, 10, 50)]
     [InlineData(1001, 20, 75)]
-    public void LongContext_PricesTheWholeRequest(long input, int inputRate, int outputRate)
-    {
+    public void LongContext_PricesTheWholeRequest(long input, int inputRate, int outputRate) {
         InvocationCost cost =
             InvocationCost.Of(new Usage(input, 0, 100, 0, input + 100, CacheWrite: 0), Luna);
 
@@ -80,8 +74,7 @@ public class CostTests
     }
 
     [Fact]
-    public void UnknownModelOrRate_IsUnknown_NotFree()
-    {
+    public void UnknownModelOrRate_IsUnknown_NotFree() {
         var prices = new PriceList(Setup.WriteFile("prices.json", Prices));
         var usage = new Usage(100, 40, 10, 5, 110, CacheWrite: 0);
 
@@ -99,8 +92,7 @@ public class CostTests
     // A count the API left out leaves what depends on it unpriced. Without the input length
     // the tier is unknown, so even the known output cannot be priced.
     [Fact]
-    public void MissingCounts_LeaveTheCostIncomplete()
-    {
+    public void MissingCounts_LeaveTheCostIncomplete() {
         InvocationCost noWrites = InvocationCost.Of(new Usage(100, 40, 10, 5, 110), Luna);
         InvocationCost noInput = InvocationCost.Of(new Usage(null, null, 100, 10, null), Luna);
 
@@ -113,8 +105,7 @@ public class CostTests
 
     // Without the reasoning count the output still has a known cost, but no division.
     [Fact]
-    public void MissingReasoningCount_PricesTheOutputUnsplit()
-    {
+    public void MissingReasoningCount_PricesTheOutputUnsplit() {
         var usage = new Usage(100, 0, 10, null, 110, CacheWrite: 0);
 
         CostSummary summary = CostSummary.Of(new[] { Priced(usage, Luna) });
@@ -128,8 +119,7 @@ public class CostTests
 
     // Each request is priced at its own rates before the costs are added.
     [Fact]
-    public void Summary_AddsRequestCosts_AndAveragesTheRates()
-    {
+    public void Summary_AddsRequestCosts_AndAveragesTheRates() {
         var requests = new List<RequestStats> {
             Priced(new Usage(1000, 0, 100, 60, 1100, CacheWrite: 0), Luna),
             Priced(new Usage(3000, 1000, 300, 240, 3300, CacheWrite: 0), Luna),
@@ -151,8 +141,7 @@ public class CostTests
     }
 
     [Fact]
-    public void Summary_SaysWhenItsTotalIsPartial()
-    {
+    public void Summary_SaysWhenItsTotalIsPartial() {
         var usage = new Usage(100, 0, 10, 5, 110, CacheWrite: 0);
 
         CostSummary summary =
@@ -170,8 +159,7 @@ public class CostTests
     }
 
     [Fact]
-    public void Usage_ReadsCacheWrites()
-    {
+    public void Usage_ReadsCacheWrites() {
         var response = JsonNode.Parse("""
             { "usage": { "input_tokens": 12000, "input_tokens_details": {
                 "cached_tokens": 4000, "cache_write_tokens": 7000,
@@ -185,16 +173,14 @@ public class CostTests
         Assert.Equal(4000, usage.CacheWrite12h);
     }
 
-    static UsageTotals TotalsWith(string prices)
-    {
+    static UsageTotals TotalsWith(string prices) {
         var totals = new UsageTotals();
         totals.Prices.FilePath = Setup.WriteFile("prices.json", prices);
         Assert.True(totals.Prices.Reload());
         return totals;
     }
 
-    static RequestStats Request(long input, long cached, long? written = 0)
-    {
+    static RequestStats Request(long input, long cached, long? written = 0) {
         return new RequestStats(new Usage(input, cached, 10, 0, input + 10, CacheWrite: written),
                                 1, 0);
     }
@@ -203,8 +189,7 @@ public class CostTests
     // 0: request 3 read 19,072 tokens, so request 2 wrote them. Request 1 wrote nothing that
     // was read back, and request 3's writes are not known yet.
     [Fact]
-    public void ReportedZeroWrites_AreInferredFromLaterReads()
-    {
+    public void ReportedZeroWrites_AreInferredFromLaterReads() {
         UsageTotals totals = TotalsWith(Prices);
 
         Assert.Null(totals.Add(Request(1054, 0), "gpt-6-luna"));
@@ -225,8 +210,7 @@ public class CostTests
 
     // Only a reported 0 is replaced, once, and by no more than the request did not read.
     [Fact]
-    public void InferredWrites_AreOnlyForAReportedZero_AndAtMostTheUncachedInput()
-    {
+    public void InferredWrites_AreOnlyForAReportedZero_AndAtMostTheUncachedInput() {
         UsageTotals reported = TotalsWith(Prices);
         reported.Add(Request(2000, 0, written: 1500), "gpt-6-luna");
         reported.Add(Request(2500, 1800), "gpt-6-luna");
@@ -249,8 +233,7 @@ public class CostTests
 
     // An inferred write is priced at the rates its request was priced at, not reloaded ones.
     [Fact]
-    public void InferredWrites_KeepTheirRequestsPrice()
-    {
+    public void InferredWrites_KeepTheirRequestsPrice() {
         UsageTotals totals = TotalsWith(Prices);
         totals.Add(Request(500, 0), "gpt-6-luna");
         File.WriteAllText(totals.Prices.FilePath, Prices.Replace("\"cacheWrite30m\": 12.5",
@@ -265,8 +248,7 @@ public class CostTests
 
     // Through the loop, the request that shows an earlier write logs it.
     [Fact]
-    public void Loop_LogsAnInferredWrite()
-    {
+    public void Loop_LogsAnInferredWrite() {
         using var t = new TestSetup();
         string notes = t.WriteFile("notes.txt", "text");
         JsonObject first = Sse.Usage(1500, 0, 10, 0);
@@ -288,8 +270,7 @@ public class CostTests
     // Through the loop: every request is priced and kept, over turns. New prices apply only to
     // later requests, a file that cannot be read changes nothing, and Clear starts again.
     [Fact]
-    public void Loop_AccumulatesCosts_AndReloadingLeavesEarlierOnesAlone()
-    {
+    public void Loop_AccumulatesCosts_AndReloadingLeavesEarlierOnesAlone() {
         using var t = new TestSetup();
         string notes = t.WriteFile("notes.txt", "text");
         var usage = new JsonObject { ["usage"] = Sse.Usage(100, 0, 10, 5) };
@@ -323,8 +304,7 @@ public class CostTests
     }
 
     [Fact]
-    public void PriceList_ThatCannotBeUsed_SaysWhy()
-    {
+    public void PriceList_ThatCannotBeUsed_SaysWhy() {
         var missing = new PriceList(Path.Combine(Setup.Folder, "none.json"));
         var misspelled = new PriceList(Setup.WriteFile("bad.json",
             """{ "models": { "m": { "tiers": [ { "inptu": 1 } ] } } }"""));
@@ -337,8 +317,7 @@ public class CostTests
 
     // The file minihax ships loads, covers its default model, and names its sources.
     [Fact]
-    public void ShippedPriceList_Loads()
-    {
+    public void ShippedPriceList_Loads() {
         var prices = new PriceList();
 
         Assert.Null(prices.Error);

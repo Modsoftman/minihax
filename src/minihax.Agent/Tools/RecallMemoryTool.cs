@@ -4,8 +4,7 @@ using System.Text.Json.Nodes;
 
 // Reads one memory (Memories.cs). Only the index is in the system prompt, so this is
 // how the model reads what a memory says.
-public class RecallMemoryTool : MemoryTool
-{
+public class RecallMemoryTool: MemoryTool {
     public override string Name => "recall_memory";
 
     public override string Description =>
@@ -22,8 +21,7 @@ public class RecallMemoryTool : MemoryTool
         }
         """;
 
-    protected override string Run(JsonObject args)
-    {
+    protected override string Run(JsonObject args) {
         return Memories.Recall(Required(args, "name"));
     }
 }

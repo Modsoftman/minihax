@@ -6,8 +6,7 @@ using System.Text.Json.Nodes;
 
 // Describes a file or folder without reading it, one `name: value` per line. A file's line
 // count tells the model whether read will need offset and limit.
-public class StatTool : Tool
-{
+public class StatTool: Tool {
     public override string Name => "stat";
 
     public override string Description =>
@@ -25,8 +24,7 @@ public class StatTool : Tool
         }
         """;
 
-    protected override string Run(JsonObject args)
-    {
+    protected override string Run(JsonObject args) {
         string path = Required(args, "path");
         if(File.Exists(path)) {
             var file = new FileInfo(path);

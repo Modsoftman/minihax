@@ -6,8 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 // Finds files under a folder whose path, relative to that folder, matches a glob pattern.
-public class GlobTool : Tool
-{
+public class GlobTool: Tool {
     const int MaxFiles = 1000;
 
     public override string Name => "glob";
@@ -31,8 +30,7 @@ public class GlobTool : Tool
         }
         """;
 
-    protected override string Run(JsonObject args)
-    {
+    protected override string Run(JsonObject args) {
         Regex pattern = Files.GlobToRegex(Required(args, "pattern"));
         string path = (string)args["path"] ?? ".";
 

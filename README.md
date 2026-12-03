@@ -154,7 +154,7 @@ The **Explorer** on the left (**Ctrl+Shift+E**) lists the files. The ones to sta
 
 ### Step through the agent loop
 
-The loop is the method `Ask` in `src/minihax.Agent/Agent.cs`. It runs once for each prompt you send. Inside it, a `for` loop sends a request to the model, runs any tools the model asks for, and goes round again until the model gives an answer with no tool calls.
+The loop is the method `Ask` in `src/minihax.Agent/Agent.cs`. It runs once for each prompt you send. Inside it, a `for` loop sends a request to the model, runs any tools the model asks for, and goes round again until the model gives an answer with no tool calls, or until 20 requests have all asked for tools.
 
 1. Open `Agent.cs` and press **Ctrl+F** to find `public string Ask`.
 2. Set a breakpoint on its first line, `Stats.StartTurn();`. Click in the margin just left of the line number, or put the cursor on the line and press **F9**. A red dot appears.
@@ -163,23 +163,29 @@ The loop is the method `Ask` in `src/minihax.Agent/Agent.cs`. It runs once for e
    - **F10** runs the current line and stops at the next one (step over).
    - **F11** goes into the method the line calls (step into), and **Shift+F11** comes back out.
    - **F5** runs on to the next breakpoint.
-5. Each step is a method of its own, such as `BuildRequest`, `Submit` and `RunToolCall`, so press **F11** on its line to see inside. Watch the **Variables** panel on the left as you go. Point the mouse at a variable to see its value, and click the arrows to open JSON objects. Worth looking at:
-   - `request` (in `BuildRequest`) and `requestBody`: what is about to be sent (step 4);
-   - `responseBody` (in `Submit`) and `response`: what came back (step 5);
+5. Each step is a method of its own (`BuildRequest`, `Submit`, `RecordUsage`, `LogOutput`, `RunToolCalls`, `AppendOutputAndResults` and `FinalAnswer`), so press **F11** on its line to see inside. Watch the **Variables** panel on the left as you go. Point the mouse at a variable to see its value, and click the arrows to open JSON objects. Worth looking at:
+   - `request` (in `BuildRequest`) and `requestBody` (in `Ask`): the exact JSON about to be sent (step 4);
+   - `responseBody` (in `Submit`): the raw stream that came back, and `response` (in `Ask`): the response pieced together from it, with its `usage` and `reasoning` (step 5);
    - `name`, `arguments` and `result` (in `RunToolCall`): a tool call and what the tool returned (step 6);
-   - `context`: the whole conversation so far.
+   - `context`: the whole conversation so far, as a JSON tree you can open.
 
 To skip straight to the interesting parts, these places in `Ask` and the methods it calls make good breakpoints too:
 
-- `string responseBody = codex.Post(...)`: just before each request goes out (step 4).
-- `string result = toolbox.Execute(name, arguments);`: each tool call (step 6).
-- `if(toolResults.Count > 0) {`: where the loop decides whether to go round again (step 8).
+- `string responseBody = codex.Post(...)`, in `Submit`: just before each request goes out (step 4).
+- `string result = toolbox.Execute(name, arguments);`, in `RunToolCall`: each tool call (step 6).
+- `if(toolResults.Count == 0) break;`: where the loop decides whether to go round again (step 8).
 
-While VS Code is paused, the minihax window is frozen too, because the debugger stops the whole program. After **F5** it catches up, and you can compare what you saw in the debugger with the log entries for the same step. To remove a breakpoint, click its red dot. [docs/architecture.md](docs/architecture.md) has more on debugging.
+While VS Code is paused, the minihax window is frozen too, because the debugger stops the whole program. After **F5** it catches up, and you can compare what you saw in the debugger with the log entries for the same step. To remove a breakpoint, click its red dot.
+
+A few things worth knowing:
+
+- A running copy of minihax, the window or the command line, locks its files in `bin\Debug`, so stop it before you build again.
+- A breakpoint in `Ask` stops on the thread that runs the loop: a background thread in the window, the main thread in the command line.
+- **Debug minihax CLI** runs in VS Code's terminal, where you type prompts and commands. It cannot use the **Debug Console**, which does not pass what you type to the program. Its log goes to `minihax.log` in the `minihax` folder.
 
 ## How it works
 
-See [docs/architecture.md](docs/architecture.md). It covers the nine-step agent loop, how each step maps to hax, debugging, and the tests (`dotnet test`). [docs/reasoning.md](docs/reasoning.md) explains reasoning effort, reasoning items and their summaries, and token counts, with experiments to try. One of the tests sends a real request with your ChatGPT login, so sign in to the ChatGPT app before running them.
+See [docs/architecture.md](docs/architecture.md). It covers the nine-step agent loop, how each step maps to hax, and the tests (`dotnet test`). [docs/conventions.md](docs/conventions.md) says how the code is written. [docs/reasoning.md](docs/reasoning.md) explains reasoning effort, reasoning items and their summaries, and token counts, with experiments to try. One of the tests sends a real request with your ChatGPT login, so sign in to the ChatGPT app before running them.
 
 ## License
 

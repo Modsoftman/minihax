@@ -14,13 +14,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 
 // One part of the system prompt: its name, where its text came from, and the text.
 public record PromptPart(string Name, string Source, string Text);
 
-public class SystemContext
-{
+public class SystemContext {
     // The seven parts: five that can be in the system prompt, MCP Tools, then the tool
     // definitions of step 2. MCP Tools is everything from the MCP servers: their instructions,
     // a part of the system prompt, and their tools' definitions. Local Tools is minihax's own
@@ -64,19 +64,21 @@ public class SystemContext
     // gives in full, so that the prompt's lines stay short.
     const string AgentsMd = "./AGENTS.md";
 
-    readonly Action<string, string> log; // the agent's log callback
+    readonly Logger log; // the agent's log callback
     readonly ModelSettings settings; // the model, which Environment names, and its guidance
-    readonly IReadOnlyList<McpServer> mcpServers; // whose instructions are the MCP Tools part
+    readonly McpServerConnections mcpServers; // whose instructions are the MCP Tools part
     readonly string publicIp; // as the internet sees this machine (PublicIp.cs)
     readonly HashSet<string> omittedParts = new HashSet<string> { ModelGuidance };
 
-    public SystemContext(Action<string, string> log, ModelSettings settings,
-                         IReadOnlyList<McpServer> mcpServers, string publicIp)
-    {
+    // Finds this machine's public IP address, for the Environment part, by asking a web
+    // service. That is done once, here, not each time the prompt is built, since it means a
+    // web request. httpHandler is for tests, as in Agent.
+    public SystemContext(Logger log, ModelSettings settings,
+                         McpServerConnections mcpServers, HttpMessageHandler httpHandler) {
         this.log = log;
         this.settings = settings;
         this.mcpServers = mcpServers;
-        this.publicIp = publicIp;
+        publicIp = PublicIp.Find(log, httpHandler);
     }
 
     public bool IsIncluded(string name) => !omittedParts.Contains(name);
@@ -97,8 +99,7 @@ public class SystemContext
     // Puts one of PartNames in every request, or leaves it out. Including one guidance part
     // leaves the other out. Returns false if the part was already so. Throws if it would
     // change during a conversation, which the agent says.
-    public bool Include(string name, bool included, bool duringConversation)
-    {
+    public bool Include(string name, bool included, bool duringConversation) {
         if(!PartNames.Contains(name)) {
             throw new ArgumentException($"There is no part called {name}.");
         }
@@ -131,8 +132,7 @@ public class SystemContext
     // the MCP servers asked the model to know, if any did. Each is logged, or logged as
     // omitted; only the included ones are returned. conversationId is the conversation the
     // memory tools save in.
-    public List<PromptPart> Build(string conversationId)
-    {
+    public List<PromptPart> Build(string conversationId) {
         FallBackToFixedGuidance();
         var parts = new List<PromptPart>();
         parts.Add(new PromptPart(FixedGuidance, "the FixedGuidanceText constant in " +
@@ -149,7 +149,7 @@ public class SystemContext
         // Built even when it is left out, because it also tells the memory tools which
         // conversation they save in.
         parts.Add(Memories.PromptPart(conversationId));
-        if(mcpServers.Any(server => server.Instructions != null)) {
+        if(mcpServers.Instructions != null) {
             parts.Add(MakeMcpInstructions());
         }
         LogParts(parts);
@@ -160,13 +160,12 @@ public class SystemContext
     // Model guidance can stop being available while it is included: after a switch to a model
     // the catalog has none for, or a new catalog. Fixed guidance then takes its place. It does
     // not switch back by itself.
-    void FallBackToFixedGuidance()
-    {
+    void FallBackToFixedGuidance() {
         if(IsIncluded(ModelGuidance) && !IsAvailable(ModelGuidance)) {
             omittedParts.Add(ModelGuidance);
             omittedParts.Remove(FixedGuidance);
             log($"1. Model guidance unavailable: the model catalog has none for " +
-                $"{settings.Model}, so Fixed guidance is used", null);
+                $"{settings.Model}, so Fixed guidance is used");
         }
     }
 
@@ -195,14 +194,11 @@ public class SystemContext
             "# MCP Server Instructions\n\n" +
             "Tools named mcp__<server>__<tool> belong to MCP servers. These servers gave " +
             "instructions for using their tools:\n\n" +
-            string.Join("\n\n", mcpServers.Where(server => server.Instructions != null)
-                                          .Select(server =>
-                                              $"## {server.Name}\n\n{server.Instructions}")));
+            mcpServers.Instructions);
 
     // Logs each part that is included, with its text as the detail; then each that was left
     // out, and each included part that has nothing to hold.
-    void LogParts(List<PromptPart> parts)
-    {
+    void LogParts(List<PromptPart> parts) {
         foreach(PromptPart part in parts.Where(part => IsIncluded(part.Name))) {
             log($"1. System prompt part: {part.Name}, from {part.Source} " +
                 $"({part.Text.Length:N0} chars)", part.Text);
@@ -214,14 +210,14 @@ public class SystemContext
         foreach(string name in PartNames.Where(name => name != ToolDefinitionsPart &&
                                                        !IsIncluded(name) &&
                                                        !otherGuidance(name))) {
-            log($"1. System prompt part omitted: {name}, as the system context asks", null);
+            log($"1. System prompt part omitted: {name}, as the system context asks");
         }
         bool built(string name) => parts.Any(part => part.Name == name);
         if(IsIncluded(ProjectContext) && !built(ProjectContext)) {
-            log($"1. No Project Context part: there is no {AgentsMd}", null);
+            log($"1. No Project Context part: there is no {AgentsMd}");
         }
         if(IsIncluded(McpToolsPart) && !built(McpToolsPart)) {
-            log("1. No MCP Tools part: no MCP server gave instructions", null);
+            log("1. No MCP Tools part: no MCP server gave instructions");
         }
     }
 }

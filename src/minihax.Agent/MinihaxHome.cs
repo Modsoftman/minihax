@@ -14,8 +14,7 @@
 using System;
 using System.IO;
 
-public static class MinihaxHome
-{
+public static class MinihaxHome {
     // The folder's full path. Read each time, so a test can change $MINIHAX_HOME.
     public static string Folder =>
         Path.GetFullPath(Environment.GetEnvironmentVariable("MINIHAX_HOME") ??
@@ -24,25 +23,24 @@ public static class MinihaxHome
 
     // Creates the folder if need be, and writes the default mcp.json, built into this library,
     // if there is no mcp.json. One that is there is left exactly as it is, so a server the
-    // user took out stays out. Returns what it did, for the log, or null if nothing.
-    public static string EnsureCreated()
-    {
+    // user took out stays out. Writing it is logged, with the file as the detail.
+    public static void EnsureCreated(Logger log) {
         Directory.CreateDirectory(Folder);
         string mcp = McpConfig.FilePath;
         if(File.Exists(mcp)) {
-            return null;
+            return;
         }
-        using Stream source =
-            typeof(MinihaxHome).Assembly.GetManifestResourceStream("default-mcp.json");
-        using FileStream target = File.Create(mcp);
-        source.CopyTo(target);
-        return $"MCP: wrote the default {Display(mcp)}";
+        using(Stream source =
+                  typeof(MinihaxHome).Assembly.GetManifestResourceStream("default-mcp.json"))
+        using(FileStream target = File.Create(mcp)) {
+            source.CopyTo(target);
+        }
+        log($"MCP: wrote the default {Display(mcp)}", File.ReadAllText(mcp));
     }
 
     // A path in the folder as people see it, such as ~/.minihax/mcp.json, with / between
     // folders. Another path is returned as it is.
-    public static string Display(string path)
-    {
+    public static string Display(string path) {
         string relative = Path.GetRelativePath(Folder, path);
         if(relative == ".") {
             return "~/.minihax";

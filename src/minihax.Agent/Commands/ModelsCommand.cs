@@ -2,24 +2,18 @@
 
 using System.Linq;
 
-// /models: lists the models in the endpoint's catalog, fetching it first if it has not been
-// fetched yet. /models refresh fetches it again.
-public class ModelsCommand : Command
-{
+// /models: lists the models in the endpoint's catalog, which the agent fetched as it started.
+public class ModelsCommand: Command {
     public override string Name => "/models";
 
-    public override string Description => "list the endpoint's models: /models refresh";
+    public override string Description => "list the endpoint's models";
 
-    public override CommandResult Run(Agent agent, string parameter)
-    {
+    public override CommandResult Run(Agent agent, string parameter) {
         ModelSettings settings = agent.Settings;
-        if(settings.AvailableModels == null || parameter == "refresh") {
-            try {
-                agent.DiscoverModels();
-            } catch(System.InvalidOperationException ex) {
-                return new CommandResult(
-                    $"{ex.Message}\nminihax still works: the model is {settings.Model}.");
-            }
+        if(settings.AvailableModels == null) {
+            return new CommandResult(
+                "The model catalog could not be had when minihax started (the log says why).\n" +
+                $"minihax still works: the model is {settings.Model}.");
         }
         int width = settings.AvailableModels.Select(model => model.Id.Length)
                                             .DefaultIfEmpty(0).Max();

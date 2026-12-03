@@ -13,12 +13,10 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Xunit;
 
-public class MemoryTests
-{
+public class MemoryTests {
     // Runs one tool call through the loop, as the model would make it, and returns the
     // result the model read back.
-    static string Call(TestSetup t, Agent agent, string tool, JsonObject args)
-    {
+    static string Call(TestSetup t, Agent agent, string tool, JsonObject args) {
         t.Server.Reply(Sse.ToolCall("call_m", tool, args.ToJsonString()))
                 .Reply(Sse.Message("ok"));
         agent.Ask("Go");
@@ -27,10 +25,11 @@ public class MemoryTests
     }
 
     static string Save(TestSetup t, Agent agent, string name, string description,
-                       string content = "The fact.", string type = "project")
-    {
+                       string content = "The fact.", string type = "project") {
         return Call(t, agent, "save_memory", new JsonObject {
-            ["name"] = name, ["description"] = description, ["type"] = type,
+            ["name"] = name,
+            ["description"] = description,
+            ["type"] = type,
             ["content"] = content,
         });
     }
@@ -48,8 +47,7 @@ public class MemoryTests
     // A project with no memories starts as usual. The prompt says there are none, and nothing
     // is created until something is saved.
     [Fact]
-    public void NoMemories_IsNormal_AndCreatesNothing()
-    {
+    public void NoMemories_IsNormal_AndCreatesNothing() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         t.Server.Reply(Sse.Message("Hi."));
@@ -66,8 +64,7 @@ public class MemoryTests
     // A save writes the memory in Claude Code's format, with front matter the harness made,
     // and its line in the index. This is one of the Claude Code sample memories, saved again.
     [Fact]
-    public void Save_WritesTheFileAndIndexLine_InClaudeCodesFormat()
-    {
+    public void Save_WritesTheFileAndIndexLine_InClaudeCodesFormat() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
@@ -124,8 +121,7 @@ public class MemoryTests
     [InlineData("2026-11-28", "\"2026-11-28\"")]
     [InlineData("tab\there", "\"tab\\u0009here\"")]
     [InlineData("", "\"\"")]
-    public void Yaml_QuotesOnlyWhenNeeded(string value, string expected)
-    {
+    public void Yaml_QuotesOnlyWhenNeeded(string value, string expected) {
         Assert.Equal(expected, Memories.Yaml(value));
     }
 
@@ -133,8 +129,7 @@ public class MemoryTests
     // sends as prompt_cache_key. Clear starts a new one; SetModel, between conversations,
     // does not.
     [Fact]
-    public void OriginSessionId_IsTheConversationsId()
-    {
+    public void OriginSessionId_IsTheConversationsId() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
@@ -155,8 +150,7 @@ public class MemoryTests
     // Saving under an existing name replaces the memory and its index line, without adding
     // another line. Lines that are not this memory's, even ones that link to it, are kept.
     [Fact]
-    public void SaveAgain_ReplacesTheMemory_WithoutDuplicatingItsIndexLine()
-    {
+    public void SaveAgain_ReplacesTheMemory_WithoutDuplicatingItsIndexLine() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Directory.CreateDirectory(Folder(t));
@@ -180,8 +174,7 @@ public class MemoryTests
     // Recall returns the whole file, front matter included. An unknown name is an error that
     // lists the memories there are.
     [Fact]
-    public void Recall_ReturnsTheWholeFile_OrListsTheMemories()
-    {
+    public void Recall_ReturnsTheWholeFile_OrListsTheMemories() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
@@ -198,8 +191,7 @@ public class MemoryTests
 
     // Delete removes the file and its index line. The next conversation has no memories.
     [Fact]
-    public void Delete_RemovesTheFileAndItsIndexLine()
-    {
+    public void Delete_RemovesTheFileAndItsIndexLine() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
@@ -223,8 +215,7 @@ public class MemoryTests
     // A memory is the file or its index line: either alone can still be deleted, and a file
     // with no line can still be recalled.
     [Fact]
-    public void Delete_HandlesAFileOrALineThatIsMissing()
-    {
+    public void Delete_HandlesAFileOrALineThatIsMissing() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Directory.CreateDirectory(Folder(t));
@@ -248,8 +239,7 @@ public class MemoryTests
     // restart (a new Agent) or Clear. A save leaves the prompt of the conversation it happened
     // in as it was, so the prompt cache stays valid; the tool result tells the model instead.
     [Fact]
-    public void TheIndex_IsLoadedWhenAConversationStarts_AndOnlyTheIndex()
-    {
+    public void TheIndex_IsLoadedWhenAConversationStarts_AndOnlyTheIndex() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
@@ -278,8 +268,7 @@ public class MemoryTests
 
     // An index with nothing in it counts as no memories, and one that is too long is cut.
     [Fact]
-    public void TheIndex_WhenEmpty_OrTooLong()
-    {
+    public void TheIndex_WhenEmpty_OrTooLong() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Directory.CreateDirectory(Folder(t));
@@ -306,8 +295,7 @@ public class MemoryTests
     [InlineData("ok", "two\u2028lines", "project", "fact", "error: the description must be a")]
     [InlineData("ok", "x", "project", " \n ", "error: the content must be 1 to")]
     public void Save_RefusesBadArguments(string name, string description, string type,
-                                         string content, string expected)
-    {
+                                         string content, string expected) {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
 
@@ -320,8 +308,7 @@ public class MemoryTests
 
     // The limits on a name, a description and the content.
     [Fact]
-    public void Save_RefusesWhatIsTooLong()
-    {
+    public void Save_RefusesWhatIsTooLong() {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();
@@ -340,8 +327,7 @@ public class MemoryTests
     [InlineData("recall_memory", "../../auth")]
     [InlineData("delete_memory", "../../auth")]
     [InlineData("delete_memory", "MEMORY")]
-    public void RecallAndDelete_RefuseBadNames(string tool, string name)
-    {
+    public void RecallAndDelete_RefuseBadNames(string tool, string name) {
         using var t = new TestSetup(standardProject: false);
         Environment.CurrentDirectory = t.Folder;
         Agent agent = t.CreateAgent();

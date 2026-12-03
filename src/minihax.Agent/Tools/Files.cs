@@ -11,8 +11,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 // Helpers for the tools that look at files.
-public static class Files
-{
+public static class Files {
     // Folders that Under() does not walk into: version control data and build output. They
     // are large and almost never what the model is looking for. The list tool still shows
     // them, and a path that points inside one is searched as usual.
@@ -27,8 +26,7 @@ public static class Files
 
     // Every file under a folder, depth first: the folder's own files in name order, then each
     // subfolder in name order. It yields as it goes, so a caller can stop early.
-    public static IEnumerable<string> Under(string folder)
-    {
+    public static IEnumerable<string> Under(string folder) {
         foreach(string file in Directory.EnumerateFiles(folder, "*", Enumeration)
                                         .Order(StringComparer.OrdinalIgnoreCase)) {
             yield return file;
@@ -47,8 +45,7 @@ public static class Files
     // Turns a glob pattern into a regular expression that must match a whole path, with /
     // between folders. "**/" may match no folders at all, so **/*.cs also finds a .cs file
     // at the top.
-    public static Regex GlobToRegex(string glob)
-    {
+    public static Regex GlobToRegex(string glob) {
         glob = glob.Replace('\\', '/');
         var regex = new StringBuilder("^");
         for(int i = 0; i < glob.Length; i++) {
@@ -75,8 +72,7 @@ public static class Files
 
     // A file is treated as binary if its first 8 KB hold a zero byte, which text almost
     // never does. Its "lines" would only be noise to the model.
-    public static bool IsBinary(string file)
-    {
+    public static bool IsBinary(string file) {
         var buffer = new byte[8192];
         using FileStream stream = File.OpenRead(file);
         int count = stream.Read(buffer, 0, buffer.Length);
@@ -85,8 +81,7 @@ public static class Files
 
     // How tool results show a path: relative to the working directory, where the model's own
     // relative paths resolve, with / between folders. A path outside it is shown in full.
-    public static string Display(string path)
-    {
+    public static string Display(string path) {
         string relative = Path.GetRelativePath(Environment.CurrentDirectory, path);
         if(relative.StartsWith("..")) {
             relative = Path.GetFullPath(path);
