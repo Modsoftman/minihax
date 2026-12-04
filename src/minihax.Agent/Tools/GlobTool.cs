@@ -48,9 +48,7 @@ public class GlobTool: Tool {
         int found = 0;
         foreach(string file in Files.Under(path)) {
             string relative = Path.GetRelativePath(path, file).Replace('\\', '/');
-            if(!pattern.IsMatch(relative)) {
-                continue;
-            }
+            if(!pattern.IsMatch(relative)) continue;
             if(found == MaxFiles) {
                 text.Append($"\n[stopped after {MaxFiles} files; narrow the pattern or path]");
                 break;

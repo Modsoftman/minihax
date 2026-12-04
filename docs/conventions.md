@@ -18,7 +18,7 @@ How to write code for minihax. [architecture.md](architecture.md) explains how m
 - Indent with 4 spaces.
 - An opening brace goes on the same line as what it opens, whether a type, a method, a statement or an initializer, as in `void Clear() {`. `else`, `catch` and `finally` follow the closing brace: `} else {`.
 - Write `if(`, `for(`, `foreach(`, `while(`, `using(` and `catch(` with no space before the parenthesis.
-- A short single statement may share a line with its `if`, without braces, as in `if(x) y();`. A statement on a line of its own, or an `if` with an `else`, takes braces.
+- When the body of an `if`, `for`, `foreach` or `while` is a single statement and the whole thing fits on one line (100 characters), write it on that line without braces, as in `if(x) return;` or `while(i < n) i++;`. A body on a line of its own takes braces, and so does an `if` with an `else`, and its `else`.
 - A base class or interface follows the type's name with no space before the colon, as in `class Agent: IDisposable {`, and so does a constructor's call to `base(…)` or `this(…)`, as in `PriceList(): this(path) {`.
 - Line up like things in columns when there are several of them together, as `Agent.cs` does: the types and names of a parameter list that runs over several lines, and the `=` of an initializer's keys.
 - `case` labels line up with their `switch`.

@@ -22,8 +22,7 @@ using System.Linq;
 //
 public static class Commands {
     // Every command, in name order.
-    public static IReadOnlyList<Command> All { get; } =
-        Discovery.CreateAll<Command>(command => command.Name);
+    public static IReadOnlyList<Command> All { get; } = Discovery.CreateAll<Command>();
 
     // What /help shows: one line per command, with the descriptions lined up.
     public static string HelpText {
@@ -43,9 +42,7 @@ public static class Commands {
     // first. Does not throw for a mistake by the user: that becomes the reply.
     //
     public static CommandResult Run(Agent agent, string text) {
-        if(!text.StartsWith('/')) {
-            return null;
-        }
+        if(!text.StartsWith('/')) return null;
         Split(text, out string name, out string parameter);
         return Invoke(agent, name, parameter);
     }
@@ -59,11 +56,9 @@ public static class Commands {
     //
     public static void Split(string text, out string name, out string parameter) {
         int end = 0;
-        while(end < text.Length && !char.IsWhiteSpace(text[end])) {
-            end++;
-        }
-        name = text.Substring(0, end);
-        parameter = text.Substring(end).TrimStart();
+        while(end < text.Length && !char.IsWhiteSpace(text[end])) end++;
+        name = text[..end];
+        parameter = text[end..].TrimStart();
     }
 
 
@@ -74,9 +69,7 @@ public static class Commands {
     //
     public static CommandResult Invoke(Agent agent, string name, string parameter) {
         Command command = All.FirstOrDefault(candidate => candidate.Name == name);
-        if(command == null) {
-            return new CommandResult("Unknown command. Type /help.");
-        }
+        if(command == null) return new CommandResult("Unknown command. Type /help.");
         return command.Run(agent, parameter);
     }
 }

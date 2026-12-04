@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
 // minihax: a small agentic coding harness, for teaching.
+// Copyright (c) 2026 David Penny.
 //
-// Derived from hax, https://github.com/OleksandrChekhovskyi/hax
-// Copyright (c) 2026 Oleksandr Chekhovskyi. See LICENSE.
+// Derived from hax, https://github.com/OleksandrChekhovskyi/hax,
+// copyright (c) 2026 Oleksandr Chekhovskyi. See LICENSE.
 //
 // This file is the agent itself, and it is meant to be read from top to bottom.
 //
@@ -104,8 +105,9 @@ using System.Text.Json.Nodes;      // JsonNode, JsonObject and JsonArray: the co
 //   ToolDefinitions,         The tools requests offer, as JSON, and whether there are any.
 //     SendsTools
 //   HasConversation          Whether a prompt has been added since the last Clear.
-//   Settings                 The model and its reasoning, whose effort and summary a front
-//                            end may also set (SetEffort, SetSummary) at any time.
+//   Settings                 The model and its reasoning, whose effort, summary and
+//                            verbosity a front end may also set (SetEffort, SetSummary,
+//                            SetVerbosity) at any time.
 //   Stats                    Token counts and timing, for the turn and the conversation.
 //   SystemContext            The parts the system prompt is built from, and which are sent.
 //   McpServers               The MCP servers, and whether each is connected.
@@ -272,10 +274,11 @@ public class Agent: IDisposable {
     // BUILD SYSTEM PROMPT
     // 1. Construct the system prompt: the parts SystemContext.Build makes, each logged there,
     //    joined by blank lines. A part left out with IncludePart is logged as omitted instead.
-    //    The system prompt opens every request, so changing it in mid-conversation would lose
-    //    the prompt cache. It is therefore built only between conversations: by the constructor
-    //    and by Clear, so that each conversation reads the memory index afresh; by SetModel,
-    //    because the prompt names the model and may hold its guidance; and by IncludePart.
+    //    The system prompt is included in every request, so changing it in mid-conversation would
+    //    lose the prompt cache. It is therefore built only between conversations: by the
+    //    constructor and by Clear, so that each conversation reads the memory index afresh;
+    //    by SetModel, because the prompt names the model and may hold its guidance;
+    //    and by IncludePart.
     //
     void BuildSystemPrompt() {
         InstructionParts = SystemContext.Build(conversationId);
@@ -288,10 +291,10 @@ public class Agent: IDisposable {
     // ASK
     // The agent loop for one prompt, "userPrompt": steps 3-9. The model decides how long the
     // loop runs: as long as its responses ask for tools, their results are sent back to it,
-    // and the first response that asks for none is its answer. It blocks until then, so the
-    // window runs it on a background thread. Returns the final answer, in Markdown. Throws if a
-    // request cannot be sent or fails, or if the model is still calling tools after
-    // MaxRequests requests.
+    // and the first response that asks for none is its answer. It blocks until then, so any
+    // responsive UI caller should run it on a background thread. Returns the final answer,
+    // in Markdown. Throws if a request cannot be sent or fails, or if the model is still calling
+    // tools after MaxRequests requests.
     //
     public string Ask(string userPrompt) {
         Stats.StartTurn();
@@ -304,7 +307,7 @@ public class Agent: IDisposable {
                                  ["content"] = userPrompt };
         AddToContext(jPrompt, Stats.Conversation.Count+1);
         log($"3. User prompt appended; context has {context.Count} items", userPrompt);
-        ReportContext();
+        ReportContext(); // (because the context just changed)
 
         // Steps 4-8, once per request, until a response has no tool calls. A model could go
         // on calling tools for ever, so there are at most MaxRequests requests.
@@ -314,8 +317,7 @@ public class Agent: IDisposable {
             // 4. Submit the system prompt, the tools and the entire context: all of it, every
             //    time, because the model has no other way to know what came before. And
             // 5. receive the response, pieced together from the stream.
-            string requestBody = BuildRequest();
-            JsonNode response = Submit(requestBody, requestNumber, out double seconds);
+            JsonNode response = Submit(BuildRequest(), requestNumber, out double seconds);
 
             // 5. Process the response. Its "output" array holds the items the model produced:
             //    "reasoning", "message" (text) and "function_call" (tool requests).
@@ -360,7 +362,7 @@ public class Agent: IDisposable {
     //    context. Each request is longer than the last, but begins with the same text, which
     //    is what lets the server's prompt cache (prompt_cache_key) save most of the cost.
     //    With store:false the server keeps nothing between requests, so the encrypted
-    //    reasoning it returns is asked for here ("include") and sent back with the context, for
+    //    reasoning it returns is asked for here ("include") and sent back with the context for
     //    the model to keep its chain of thought across tool calls. The Codex endpoint only
     //    streams, so stream must be true. Returns the body as JSON text.
     //
@@ -375,7 +377,6 @@ public class Agent: IDisposable {
             ["stream"]           = true,
             ["prompt_cache_key"] = conversationId,
             ["include"]          = new JsonArray("reasoning.encrypted_content"),
-            ["text"]             = new JsonObject { ["verbosity"] = "low" },
         };
 
         // The tools on offer; "auto" leaves it to the model whether to call one. With every
@@ -392,6 +393,11 @@ public class Agent: IDisposable {
         JsonObject reasoning = Settings.Reasoning();
         if(reasoning != null) request["reasoning"] = reasoning;
 
+        // How long the final answers are (ModelSettings.cs). Left out, the API's default
+        // applies.
+        JsonObject text = Settings.Text();
+        if(text != null) request["text"] = text;
+
         return request.ToJsonString(Json.Readable);
     }
 
@@ -400,10 +406,11 @@ public class Agent: IDisposable {
     // 4. Send the request, and 5. receive the response. Sends "requestBody", the JSON that
     //    BuildRequest made, as request number "requestNumber" of this turn, and sets "seconds"
     //    to how long the reply took. The reply arrives as a stream of events. codex.Post()
-    //    hands each one to StreamEvent as it comes, for the window to show, but the loop needs
-    //    the reply whole, so it waits for the end and SseToResponse pieces the events back
-    //    together. Returns that response. Throws if the request cannot be sent or the response
-    //    did not complete.
+    //    hands each one to StreamEvent as it comes, but the loop needs the reply whole, so it
+    //    waits for the end and SseToResponse pieces the events back together.
+    //    (Sse = Server-Sent Events, part of the HTML Living Standard)
+    //    Returns that response. Throws if the request cannot be sent or the response did not
+    //    complete.
     //
     JsonNode Submit(string requestBody, int requestNumber, out double seconds) {
         log($"4. Request {requestNumber}: sending {requestBody.Length:N0} chars to " +
@@ -442,7 +449,7 @@ public class Agent: IDisposable {
     void RecordUsage(JsonNode response, JsonArray output, double seconds) {
         // What was asked for and what the server says it used are logged side by side:
         // they can differ, as when effort was left out and the model chose its own.
-        log($"5. Reasoning: {Settings.Compare(response)}");
+        log($"5. Settings: {Settings.Compare(response)}");
 
         // The token counts the API reports, and what minihax measured itself (Usage.cs).
         var stats = new RequestStats(
@@ -563,8 +570,8 @@ public class Agent: IDisposable {
 
 
     // ADD TO CONTEXT
-    // Adds "item" to the context, and where it belongs to places: this turn, and "request",
-    // the number of the request that first sends it or returned it.
+    // Adds "item" to "context" and where it belongs to "places". "request" is
+    // the number of the request that first sends it or that returns it.
     //
     void AddToContext(JsonNode item, int request) {
         context.Add(item);
@@ -574,11 +581,11 @@ public class Agent: IDisposable {
 
     // INCLUDE PART
     // Puts "name", one of SystemContext.PartNames, in every request if "included" is true, or
-    // leaves it out. Only between conversations, like SetModel: the prompt cache, and a fair
-    // experiment, need what is sent to stay the same for a whole conversation. Builds the
-    // system prompt again, and logs the tool definitions if the part is one of the three that
-    // decide which tools are offered. Throws if there is no such part, if a conversation has
-    // started, or if the part cannot be included with the current model.
+    // leaves it out. Only between conversations, like SetModel: the prompt cache needs what is
+    // sent to stay the same for a whole conversation. Rebuilds the system prompt, and logs
+    // the tool definitions if the part is one of the three that decide which tools are offered.
+    // Throws if there is no such part, if a conversation has started,
+    // or if the part cannot be included with the current model.
     //
     public void IncludePart(string name, bool included) {
         if(!SystemContext.Include(name, included, HasConversation)) return;
@@ -603,9 +610,8 @@ public class Agent: IDisposable {
 
     // SET MODEL
     // Switch to the model "id". Only between conversations: a conversation's encrypted
-    // reasoning was written by its model and is resent with every request, and another model
-    // cannot read it. It also keeps an experiment fair, since each conversation then has one
-    // model throughout. Any id is accepted; the endpoint says whether it knows it on the next
+    // reasoning was written by its model and is re-sent with every request, and another model
+    // cannot read it. Any id is accepted; the endpoint says whether it knows it on the next
     // request. Builds the system prompt again, because it names the model. Throws if "id" is
     // empty, or if it is a different model and a conversation has started.
     //
@@ -623,7 +629,8 @@ public class Agent: IDisposable {
 
     // REPORT CONTEXT
     // Hands a copy of the context, and of where each item belongs, to ContextChanged above, if
-    // anyone is listening.
+    // anyone is listening. It hands over copies because a listener may read them on another
+    // thread while the loop goes on changing the originals.
     //
     void ReportContext() {
         ContextChanged?.Invoke(context.DeepClone().AsArray(), places.ToArray());

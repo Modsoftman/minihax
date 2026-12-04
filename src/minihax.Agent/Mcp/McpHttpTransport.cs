@@ -44,6 +44,7 @@ public class McpHttpTransport: McpTransport {
                             HttpMessageHandler httpHandler) {
         this.url = url;
         this.headers = headers;
+
         // The agent's other HttpClient shares a test's handler, so this one must not dispose
         // it. Each request has a time limit of its own, so the client needs none.
         http = httpHandler == null ? new HttpClient()
@@ -58,15 +59,13 @@ public class McpHttpTransport: McpTransport {
     //
     HttpRequestMessage NewRequest(HttpMethod method) {
         var message = new HttpRequestMessage(method, url);
-        foreach(var (name, value) in headers) {
-            message.Headers.TryAddWithoutValidation(name, value);
-        }
-        if(sessionId != null) {
-            message.Headers.Add("Mcp-Session-Id", sessionId);
-        }
-        if(ProtocolVersion != null) {
-            message.Headers.Add("MCP-Protocol-Version", ProtocolVersion);
-        }
+
+        foreach(var (name, value) in headers) message.Headers.TryAddWithoutValidation(name, value);
+
+        if(sessionId != null) message.Headers.Add("Mcp-Session-Id", sessionId);
+
+        if(ProtocolVersion != null) message.Headers.Add("MCP-Protocol-Version", ProtocolVersion);
+
         return message;
     }
 
@@ -122,27 +121,16 @@ public class McpHttpTransport: McpTransport {
                 return Parse(body) ?? throw new InvalidOperationException(
                     $"The reply from {url} is not a JSON object: {Shorten(body)}");
             }
-            // Server-sent events: "data:" lines, ended by a blank line, make one event, and
-            // each event is one message. Read until the response, then stop: the server
-            // closes the stream after it anyway.
-            var data = new StringBuilder();
+            // Server-sent events (SseDataReader): each event's data is one message. Read until the
+            // response, then stop: the server closes the stream after it anyway.
+            var sseData = new SseDataReader();
             string line;
             while((line = reader.ReadLineAsync(limit.Token).AsTask().Result) != null) {
-                if(line.StartsWith("data:")) {
-                    data.Append(line.Substring(5).TrimStart()).Append('\n');
-                    continue;
-                }
-                if(line.Length > 0 || data.Length == 0) {
-                    continue; // "event:", "id:" and ":" comment lines, or nothing to end
-                }
-                JsonObject message = Parse(data.ToString());
-                data.Clear();
-                if(message != null && IsResponseTo(message, request)) {
-                    return message;
-                }
-                if(message != null) {
-                    other(message);
-                }
+                string data = sseData.TakeLine(line);
+                if(data == null) continue;
+                JsonObject message = Parse(data);
+                if(message != null && IsResponseTo(message, request)) return message;
+                if(message != null) other(message);
             }
             throw new InvalidOperationException(
                 $"The event stream from {url} ended without a response.");

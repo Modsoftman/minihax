@@ -99,11 +99,13 @@ class ViewPrefs {
 
 // The model and its reasoning settings, as the Model menu and the /model, /effort and /summary
 // commands set them. Null means minihax's default. As in the commands, an effort of "model"
-// leaves effort out of requests, and a summary of "off" leaves the summary out.
+// leaves effort out of requests, and a summary of "off" leaves the summary out. A verbosity
+// of "api" leaves verbosity out, so the API's default applies.
 class ModelPrefs {
     public string Model { get; set; }
     public string Effort { get; set; }
     public string Summary { get; set; }
+    public string Verbosity { get; set; }
 }
 
 // The System Context menu: the names of the parts left out of every request (from

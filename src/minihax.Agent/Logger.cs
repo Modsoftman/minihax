@@ -7,7 +7,6 @@
 
 // LOGGER
 // Called with "summary", one line saying what happened, and "detail", the full text behind
-// it, such as a request's JSON, or null when there is none. What it does with them is up to
-// the front end: the window shows them in its log, the tests collect them.
+// it, such as a request's JSON, or null when there is none.
 //
 public delegate void Logger(string summary, string detail = null);

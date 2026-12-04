@@ -13,7 +13,7 @@ using System.Text.Json.Nodes;
 // One tool the model can call. Subclasses say what the tool is and do the work in Run; this
 // class turns that into the definition the model receives and the text it reads back.
 //
-public abstract class Tool {
+public abstract class Tool: INamed {
     // The name the model calls the tool by.
     public abstract string Name { get; }
 

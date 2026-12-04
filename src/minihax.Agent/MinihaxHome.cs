@@ -35,9 +35,8 @@ public static class MinihaxHome {
     public static void EnsureCreated(Logger log) {
         Directory.CreateDirectory(Folder);
         string mcp = McpConfig.FilePath;
-        if(File.Exists(mcp)) {
-            return;
-        }
+        if(File.Exists(mcp)) return;
+
         using(Stream source =
                   typeof(MinihaxHome).Assembly.GetManifestResourceStream("default-mcp.json"))
         using(FileStream target = File.Create(mcp)) {

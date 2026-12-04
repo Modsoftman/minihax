@@ -12,8 +12,8 @@ using System.Text.Json.Nodes;
 using Xunit;
 
 public class ModelsTests {
-    // The catalog's order, ids, names, visibility and efforts are read as the endpoint gives
-    // them, and fields minihax does not use are ignored.
+    // The catalog's order, ids, names, visibility, efforts and replacements are read as the
+    // endpoint gives them, and fields minihax does not use are ignored.
     [Fact]
     public void Parse_ReadsEachModel() {
         var models = Models.Parse(Sse.Catalog());
@@ -29,6 +29,10 @@ public class ModelsTests {
         Assert.False(models[2].Listed);
         Assert.Equal(Sse.ModelGuidanceFor("gpt-6-luna"), luna.BaseInstructions);
         Assert.Null(models[2].BaseInstructions);
+        Assert.Null(luna.UpgradeTo);
+        Assert.Null(luna.UpgradeNote);
+        Assert.Equal("gpt-6-sol", models[2].UpgradeTo);
+        Assert.Equal("Retires soon.\n\nSwitch to gpt-6-sol.", models[2].UpgradeNote);
     }
 
     // Every field but the id may be missing. A model with no efforts gets an empty list.
@@ -42,6 +46,7 @@ public class ModelsTests {
         Assert.Empty(bare.Efforts);
         Assert.Null(bare.DefaultEffort);
         Assert.Null(bare.BaseInstructions);
+        Assert.Null(bare.UpgradeTo);
     }
 
     // The agent fetches the catalog as it starts: a GET next to the responses URL, with the
@@ -186,7 +191,7 @@ public class ModelsTests {
 
     // The log shows what was asked for and, apart from it, what the API says it used.
     [Fact]
-    public void Log_ShowsRequestedAndReportedReasoningApart() {
+    public void Log_ShowsRequestedAndReportedSettingsApart() {
         using var t = new TestSetup();
         t.Server.ReplyWith(new JsonObject {
             ["reasoning"] = new JsonObject { ["effort"] = "low", ["summary"] = null },
@@ -198,10 +203,46 @@ public class ModelsTests {
 
         Assert.Contains(t.Log, entry => entry.Summary.StartsWith(
             "4. Request 1: sending") && entry.Summary.EndsWith(
-            "asking for effort (left out), summary auto"));
+            "asking for effort (left out), summary auto, verbosity low"));
         Assert.Contains(t.Log, entry => entry.Summary ==
-            "5. Reasoning: asked for effort (left out), summary auto; the API reports effort " +
-            "low, summary null");
+            "5. Settings: asked for effort (left out), summary auto, verbosity low; the API " +
+            "reports effort low, summary null, verbosity n/a");
+    }
+
+    // The "text" part of each request carries the chosen verbosity, low unless changed, and
+    // is left out when verbosity is, so the API's default applies.
+    [Theory]
+    [InlineData(false, null, "low")]
+    [InlineData(true, "high", "high")]
+    [InlineData(true, null, null)]
+    public void Request_CarriesTheChosenVerbosity(bool change, string verbosity,
+                                                  string expected) {
+        using var t = new TestSetup();
+        t.Server.Reply(Sse.Message("ok"));
+        Agent agent = t.CreateAgent();
+        if(change) {
+            agent.Settings.SetVerbosity(verbosity);
+        }
+
+        agent.Ask("Hi");
+
+        JsonNode body = t.Server.Requests[0].Body;
+        if(expected == null) {
+            Assert.False(body.AsObject().ContainsKey("text"));
+        } else {
+            Assert.Equal(expected, (string)body["text"]["verbosity"]);
+        }
+    }
+
+    // A verbosity the API does not know is refused, not sent.
+    [Fact]
+    public void SetVerbosity_RefusesAnUnknownValue() {
+        using var t = new TestSetup();
+        Agent agent = t.CreateAgent();
+
+        var error = Assert.Throws<ArgumentException>(() => agent.Settings.SetVerbosity("terse"));
+        Assert.Contains("low, medium, high", error.Message);
+        Assert.Equal("low", agent.Settings.Verbosity);
     }
 
     // The setting commands refuse a value they cannot use, and say what they can.

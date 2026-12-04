@@ -118,20 +118,17 @@ public class SystemContext {
     // during a conversation, or if it is Model guidance and the model has none.
     //
     public bool Include(string name, bool included, bool duringConversation) {
-        if(!PartNames.Contains(name)) {
-            throw new ArgumentException($"There is no part called {name}.");
-        }
-        if(IsIncluded(name) == included) {
-            return false;
-        }
-        if(duringConversation) {
-            throw new InvalidOperationException(
+        if(!PartNames.Contains(name)) throw new ArgumentException(
+                $"There is no part called {name}.");
+
+        if(IsIncluded(name) == included) return false;
+
+        if(duringConversation) throw new InvalidOperationException(
                 "Changing the system context starts a new conversation. Clear this one first.");
-        }
-        if(included && !IsAvailable(name)) {
-            throw new InvalidOperationException(
+
+        if(included && !IsAvailable(name)) throw new InvalidOperationException(
                 $"The model catalog has no guidance for {settings.Model}.");
-        }
+
         if(!included) {
             omittedParts.Add(name);
         } else {
@@ -155,26 +152,30 @@ public class SystemContext {
     //
     public List<PromptPart> Build(string conversationId) {
         FallBackToFixedGuidance();
+
         var parts = new List<PromptPart>();
         parts.Add(new PromptPart(FixedGuidance, "the FixedGuidanceText constant in " +
                                  "SystemContext.cs", FixedGuidanceText));
+
         if(IsAvailable(ModelGuidance)) {
             parts.Add(new PromptPart(ModelGuidance,
                 $"base_instructions in the model catalog's entry for {settings.Model}",
                 settings.ModelInfo.BaseInstructions));
         }
+
         parts.Add(MakeEnvironment());
-        if(File.Exists(AgentsMd)) {
-            parts.Add(MakeProjectContext());
-        }
+
+        if(File.Exists(AgentsMd)) parts.Add(MakeProjectContext());
+
         // Built even when it is left out, because it also tells the memory tools which
         // conversation they save in.
         parts.Add(Memories.PromptPart(conversationId));
-        if(mcpServers.Instructions != null) {
-            parts.Add(MakeMcpInstructions());
-        }
+
+        if(mcpServers.Instructions is not null) parts.Add(MakeMcpInstructions());
+
         LogParts(parts);
         parts.RemoveAll(part => !IsIncluded(part.Name));
+
         return parts;
     }
 
@@ -185,12 +186,11 @@ public class SystemContext {
     //    place, and the log says so. It does not switch back by itself.
     //
     void FallBackToFixedGuidance() {
-        if(IsIncluded(ModelGuidance) && !IsAvailable(ModelGuidance)) {
-            omittedParts.Add(ModelGuidance);
-            omittedParts.Remove(FixedGuidance);
-            log($"1. Model guidance unavailable: the model catalog has none for " +
-                $"{settings.Model}, so Fixed guidance is used");
-        }
+        if(!IsIncluded(ModelGuidance) || IsAvailable(ModelGuidance)) return;
+        omittedParts.Add(ModelGuidance);
+        omittedParts.Remove(FixedGuidance);
+        log($"1. Model guidance unavailable: the model catalog has none for " +
+            $"{settings.Model}, so Fixed guidance is used");
     }
 
 
@@ -244,10 +244,13 @@ public class SystemContext {
             log($"1. System prompt part: {part.Name}, from {part.Source} " +
                 $"({part.Text.Length:N0} chars)", part.Text);
         }
+
         // A guidance part left out because the other one is in is not worth a line of its own.
         bool otherGuidance(string name) =>
-            name == FixedGuidance ? IsIncluded(ModelGuidance)
-            : name == ModelGuidance && IsIncluded(FixedGuidance);
+            name == FixedGuidance ?
+                IsIncluded(ModelGuidance) :
+                (name==ModelGuidance && IsIncluded(FixedGuidance));
+
         foreach(string name in PartNames.Where(name => name != ToolDefinitionsPart &&
                                                        !IsIncluded(name) &&
                                                        !otherGuidance(name))) {

@@ -4,8 +4,10 @@
 // of Claude Code's auto-memory. Each memory is a Markdown file in ~/.minihax/memories/ (see
 // MinihaxHome) with YAML front matter, and MEMORY.md is an index with one line per memory:
 //
+// e.g.,
 //   ~/.minihax/memories/
 //       MEMORY.md               - [Build environment](build-environment.md) — Needs .NET 10
+
 //       build-environment.md    ---
 //                               name: build-environment
 //                               description: Needs .NET 10
@@ -19,10 +21,10 @@
 //                               The fact itself, in Markdown.
 //
 // Only the index goes into the system prompt (step 1), when a conversation starts. The model
-// reads a memory itself, with recall_memory, when it thinks the memory is relevant, so a long
-// list of memories costs only one line each on every request. The memory tools call this
-// class, which writes the front matter and keeps the index in step: the model supplies only
-// the facts. Nothing here is cached, so every call sees the files as they are on disk.
+// requests that a memory be read, using the recall_memory tool, when it thinks the memory is
+// relevant, so a long list of memories costs only one line each on every request.
+// The memory tools call this class, which writes the front matter and keeps the index in step.
+// Nothing here is cached, so every call sees the files as they are on disk.
 
 using System;
 using System.Collections.Generic;
@@ -35,7 +37,9 @@ using System.Text.RegularExpressions;
 
 // MEMORIES
 // Reads and writes the memories, and builds the part of the system prompt that
-// describes them.
+// describes them. The class writes valid YAML at the start of each memory file,
+// but never needs to parse it
+// (it's sent straight back to the model when requested, as JSON-wrapped text).
 //
 public static class Memories {
     public const string IndexName = "MEMORY.md";
@@ -287,7 +291,7 @@ public static class Memories {
 
     // YAML
     // Returns "value" as YAML: plain when that is safe, as Claude Code writes them, otherwise
-    // in double quotes with backslash escapes. Does not throw.
+    // in double quotes with backslash escapes.
     //
     public static string Yaml(string value) {
         if(PlainYaml.IsMatch(value) && !value.EndsWith(' ') &&
@@ -372,14 +376,11 @@ public static class Memories {
     // index is there but cannot be read.
     //
     static List<string> IndexLines() {
-        if(!File.Exists(IndexPath)) {
-            return new List<string>();
-        }
+        if(!File.Exists(IndexPath)) return new List<string>();
+
         string text = File.ReadAllText(IndexPath).TrimStart('\uFEFF').ReplaceLineEndings("\n");
         List<string> lines = text.Split('\n').ToList();
-        if(lines.Count > 0 && lines[^1].Length == 0) {
-            lines.RemoveAt(lines.Count - 1); // the empty string after the final newline
-        }
+        if(lines.Count > 0 && lines[^1].Length == 0)  lines.RemoveAt(lines.Count - 1);
         return lines;
     }
 
@@ -390,8 +391,7 @@ public static class Memories {
     // the index cannot be written.
     //
     static void WriteIndex(List<string> lines) {
-        File.WriteAllText(IndexPath, lines.Count == 0 ? "" : string.Join("\n", lines) + "\n",
-                          Utf8);
+        File.WriteAllText(IndexPath, lines.Count==0 ? "" : string.Join("\n", lines)+"\n",Utf8);
     }
 
 
@@ -401,7 +401,8 @@ public static class Memories {
     // another memory's description never matches.
     //
     static bool IsEntryFor(string line, string name) {
-        return Regex.IsMatch(line, @"\A- \[(?:[^\]\\]|\\.)*\]\(" + Regex.Escape(name) + @"\.md\)",
+        return Regex.IsMatch(line,
+                             @"\A- \[(?:[^\]\\]|\\.)*\]\(" + Regex.Escape(name) + @"\.md\)",
                              RegexOptions.IgnoreCase);
     }
 

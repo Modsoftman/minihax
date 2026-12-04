@@ -19,7 +19,7 @@ public record CommandResult(string Reply, bool Cleared = false, bool Exit = fals
 // One / command: the base class every command derives from. A command talks to minihax, not
 // to the model, so it never becomes part of the conversation.
 //
-public abstract class Command {
+public abstract class Command: INamed {
     // What the user types, / included, such as "/clear".
     public abstract string Name { get; }
 

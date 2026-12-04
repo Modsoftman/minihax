@@ -45,22 +45,21 @@ public class McpStdioTransport: McpTransport {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            // No byte order mark, which would come before the first message.
             StandardInputEncoding = new UTF8Encoding(false),
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = Environment.CurrentDirectory,
         };
-        foreach(string arg in args) {
-            start.ArgumentList.Add(arg);
-        }
-        foreach(var (name, value) in env) {
-            start.Environment[name] = value;
-        }
+
+        foreach(string arg in args) start.ArgumentList.Add(arg);
+
+        foreach(var (name, value) in env) start.Environment[name] = value;
+
         process = Process.Start(start);
         process.StandardInput.NewLine = "\n";
         process.StandardInput.AutoFlush = true;
         process.ErrorDataReceived += (sender, e) => KeepStderr(e.Data);
+
         process.BeginErrorReadLine();
         new Thread(ReadLines) { IsBackground = true, Name = "MCP " + command }.Start();
     }
@@ -72,9 +71,7 @@ public class McpStdioTransport: McpTransport {
     //
     void ReadLines() {
         string line;
-        while((line = process.StandardOutput.ReadLine()) != null) {
-            lines.Add(line);
-        }
+        while((line = process.StandardOutput.ReadLine()) is not null) lines.Add(line);
         lines.CompleteAdding(); // the process has closed its output, so it has ended
     }
 
@@ -84,14 +81,10 @@ public class McpStdioTransport: McpTransport {
     // kept; null, which means the stream ended, is ignored.
     //
     void KeepStderr(string line) {
-        if(line == null) {
-            return;
-        }
+        if(line == null) return;
         lock(stderr) {
             stderr.Append(line).Append('\n');
-            if(stderr.Length > MaxStderr) {
-                stderr.Remove(0, stderr.Length - MaxStderr);
-            }
+            if(stderr.Length > MaxStderr) stderr.Remove(0, stderr.Length - MaxStderr);
         }
     }
 
@@ -121,22 +114,18 @@ public class McpStdioTransport: McpTransport {
             TimeSpan left = timeout - clock.Elapsed;
             if(left <= TimeSpan.Zero ||
                !lines.TryTake(out string line, (int)left.TotalMilliseconds)) {
-                if(lines.IsCompleted) {
-                    throw new InvalidOperationException(
+                if(lines.IsCompleted) throw new InvalidOperationException(
                         "The server's process ended." + StderrNote());
-                }
                 throw new TimeoutException(
                     $"The server did not answer within {timeout.TotalSeconds:0} s.");
             }
+
             // Only messages belong on standard output, but a careless server may print
             // something else there too. Such a line is skipped.
             JsonObject message = Parse(line);
-            if(message != null && IsResponseTo(message, request)) {
-                return message;
-            }
-            if(message != null) {
-                other(message);
-            }
+
+            if(message != null && IsResponseTo(message, request)) return message;
+            if(message != null) other(message);
         }
     }
 
@@ -161,9 +150,7 @@ public class McpStdioTransport: McpTransport {
     public override void Dispose() {
         try {
             process.StandardInput.Close();
-            if(!process.WaitForExit(2000)) {
-                process.Kill(entireProcessTree: true);
-            }
+            if(!process.WaitForExit(2000)) process.Kill(entireProcessTree: true);
         } catch(Exception ex) when(ex is InvalidOperationException ||
                                    ex is System.ComponentModel.Win32Exception ||
                                    ex is System.IO.IOException) {

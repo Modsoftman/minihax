@@ -189,4 +189,4 @@ See [docs/architecture.md](docs/architecture.md). It covers the nine-step agent 
 
 ## License
 
-MIT. minihax is derived from hax, copyright (c) 2026 Oleksandr Chekhovskyi. See `LICENSE`.
+MIT. Copyright (c) 2026 David Penny. minihax is derived from hax, copyright (c) 2026 Oleksandr Chekhovskyi. See `LICENSE`.

@@ -18,8 +18,7 @@ using System.Net.Http;
 // together.
 //
 public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
-    McpServerConnections(IList<McpServer> servers): base(servers) {
-    }
+    McpServerConnections(IList<McpServer> servers): base(servers) { }
 
 
     // CONNECT ALL
@@ -30,8 +29,7 @@ public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
     // "httpHandler" is for tests, which answer in place of the network; otherwise it is null.
     // Returns the servers, in the file's order.
     //
-    public static McpServerConnections ConnectAll(Logger log,
-                                        HttpMessageHandler httpHandler) {
+    public static McpServerConnections ConnectAll(Logger log, HttpMessageHandler httpHandler) {
         var servers = new List<McpServer>();
         List<McpServerConfig> configs;
         try {
@@ -49,11 +47,13 @@ public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
         log($"MCP: {configs.Count} server(s) in {McpConfig.DisplayPath}: " +
             string.Join(", ", configs.Select(config => config.Name)),
             File.ReadAllText(McpConfig.FilePath));
+
         foreach(McpServerConfig config in configs) {
             var server = new McpServer(config, log);
             server.Connect(httpHandler);
             servers.Add(server);
         }
+
         return new McpServerConnections(servers);
     }
 
@@ -78,8 +78,6 @@ public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
     // one is over.
     //
     public void Dispose() {
-        foreach(McpServer server in this) {
-            server.Dispose();
-        }
+        foreach(McpServer server in this) server.Dispose();
     }
 }

@@ -38,14 +38,11 @@ public static class Files {
                                         .Order(StringComparer.OrdinalIgnoreCase)) {
             yield return file;
         }
+
         foreach(string subfolder in Directory.EnumerateDirectories(folder, "*", Enumeration)
                                              .Order(StringComparer.OrdinalIgnoreCase)) {
-            if(SkippedFolders.Contains(Path.GetFileName(subfolder))) {
-                continue;
-            }
-            foreach(string file in Under(subfolder)) {
-                yield return file;
-            }
+            if(SkippedFolders.Contains(Path.GetFileName(subfolder))) continue;
+            foreach(string file in Under(subfolder)) yield return file;
         }
     }
 
@@ -76,6 +73,7 @@ public static class Files {
             }
         }
         regex.Append('$');
+
         // Windows file names ignore case, so the pattern does too.
         return new Regex(regex.ToString(), RegexOptions.IgnoreCase);
     }
@@ -101,9 +99,7 @@ public static class Files {
     //
     public static string Display(string path) {
         string relative = Path.GetRelativePath(Environment.CurrentDirectory, path);
-        if(relative.StartsWith("..")) {
-            relative = Path.GetFullPath(path);
-        }
+        if(relative.StartsWith("..")) relative = Path.GetFullPath(path);
         return relative.Replace('\\', '/');
     }
 }

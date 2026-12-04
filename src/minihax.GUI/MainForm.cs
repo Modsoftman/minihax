@@ -254,6 +254,7 @@ class MainForm: Form {
     readonly ToolStripMenuItem selectModelItem = new ToolStripMenuItem("Select &Model");
     readonly ToolStripMenuItem effortItem = new ToolStripMenuItem("Reasoning &Effort");
     readonly ToolStripMenuItem summaryItem = new ToolStripMenuItem("Reasoning &Summary");
+    readonly ToolStripMenuItem verbosityItem = new ToolStripMenuItem("&Verbosity");
     readonly ToolStripMenuItem viewPricingItem = new ToolStripMenuItem("&View Model Pricing");
     readonly StatusStrip statusStrip = new StatusStrip { SizingGrip = false };
     readonly ToolStripStatusLabel statusLabel = new ToolStripStatusLabel {
@@ -423,11 +424,13 @@ class MainForm: Form {
         resetViewItem.Click += (sender, e) => ResetView();
         clearLogItem.Click += (sender, e) => ClearLog();
         // A placeholder in each list, so it shows its arrow before it is first opened.
-        foreach(ToolStripMenuItem list in new[] { selectModelItem, effortItem, summaryItem }) {
+        foreach(ToolStripMenuItem list in
+                new[] { selectModelItem, effortItem, summaryItem, verbosityItem }) {
             list.DropDownItems.Add("(none)");
         }
         modelMenu.DropDownItems.AddRange(new ToolStripItem[] {
-            selectModelItem, effortItem, summaryItem, new ToolStripSeparator(), viewPricingItem,
+            selectModelItem, effortItem, summaryItem, verbosityItem, new ToolStripSeparator(),
+            viewPricingItem,
         });
         viewPricingItem.Click += (sender, e) => ViewPricing();
         foreach(string name in SystemContext.PartNames) {
@@ -447,6 +450,7 @@ class MainForm: Form {
         selectModelItem.DropDownOpening += (sender, e) => FillModelList();
         effortItem.DropDownOpening += (sender, e) => FillEffortList();
         summaryItem.DropDownOpening += (sender, e) => FillSummaryList();
+        verbosityItem.DropDownOpening += (sender, e) => FillVerbosityList();
         statusStrip.Items.Add(statusLabel);
         statusStrip.BackColor = Backdrop;
         statusStrip.ForeColor = Muted;
@@ -655,6 +659,9 @@ class MainForm: Form {
             prefs.Model.Summary = settings.Summary == null ? "off"
                                 : settings.Summary == ModelSettings.DefaultSummary ? null
                                 : settings.Summary;
+            prefs.Model.Verbosity = settings.Verbosity == null ? "api"
+                                  : settings.Verbosity == ModelSettings.DefaultVerbosity ? null
+                                  : settings.Verbosity;
             prefs.SystemContext.Omitted =
                 SystemContext.PartNames.Where(name => !agent.SystemContext.IsIncluded(name)).ToArray();
         }
@@ -696,7 +703,8 @@ class MainForm: Form {
     // refuses is logged, and it and the ones after it stay at minihax's defaults.
     void ApplyModelPrefs() {
         ModelPrefs model = prefs.Model;
-        if(model.Model == null && model.Effort == null && model.Summary == null) {
+        if(model.Model == null && model.Effort == null && model.Summary == null &&
+           model.Verbosity == null) {
             return;
         }
         try {
@@ -708,6 +716,9 @@ class MainForm: Form {
             }
             if(model.Summary != null) {
                 agent.Settings.SetSummary(model.Summary == "off" ? null : model.Summary);
+            }
+            if(model.Verbosity != null) {
+                agent.Settings.SetVerbosity(model.Verbosity == "api" ? null : model.Verbosity);
             }
         } catch(ArgumentException ex) {
             Log($"Preferences: {ex.Message}");
@@ -1177,6 +1188,7 @@ class MainForm: Form {
             $"Model: {model}",
             $"Effort: {effort}",
             $"Summary: {settings.Summary ?? "off"}",
+            $"Verbosity: {settings.Verbosity ?? "API default"}",
             $"Last turn: {Tokens(agent.Stats.Turn)}",
             $"Conversation: {Tokens(agent.Stats.Conversation)}",
         };
@@ -1196,8 +1208,9 @@ class MainForm: Form {
             : $"{RequestStats.TotalTokens(requests)} tokens";
     }
 
-    // Select Model: minihax's default first, then each model the catalog lists, then a way
-    // to type any id. The current model is checked.
+    // Select Model: minihax's default first, then each model the catalog lists, then those it
+    // hides, whose tooltips say why. A model chosen with /model that the catalog does not
+    // have at all is shown last. The current model is checked.
     void FillModelList() {
         ModelSettings settings = agent.Settings;
         ToolStripItemCollection items = selectModelItem.DropDownItems;
@@ -1211,30 +1224,45 @@ class MainForm: Form {
                 Enabled = false,
             });
         } else {
-            foreach(ModelInfo model in settings.AvailableModels.Where(model => model.Listed)) {
-                ToolStripMenuItem item = AddChoice(items, $"{model.Id}   {model.DisplayName}",
-                    settings.Model == model.Id && model.Id != settings.DefaultModel, true,
-                    () => ChangeModel(model.Id));
-                item.ToolTipText = model.Description;
+            AddModelChoices(items, settings.AvailableModels.Where(model => model.Listed));
+            List<ModelInfo> hidden = settings.AvailableModels.Where(model => !model.Listed)
+                                                             .ToList();
+            if(hidden.Count > 0) {
+                items.Add(new ToolStripSeparator());
+                AddModelChoices(items, hidden);
             }
         }
-        bool listed = settings.AvailableModels?.Any(m => m.Listed && m.Id == settings.Model)
-                      == true;
-        bool typedIn = settings.Model != settings.DefaultModel && !listed;
-        if(typedIn) {
-            AddChoice(items, $"{settings.Model} (typed in)", true, true, () => { });
+        bool inCatalog = settings.AvailableModels?.Any(m => m.Id == settings.Model) == true;
+        if(settings.Model != settings.DefaultModel && !inCatalog) {
+            items.Add(new ToolStripSeparator());
+            AddChoice(items, $"{settings.Model} (not in the catalog)", true, true, () => { });
         }
-        items.Add(new ToolStripSeparator());
-        var other = new ToolStripMenuItem("&Other model...");
-        other.Click += (sender, e) => {
-            string id = Microsoft.VisualBasic.Interaction.InputBox(
-                "Model id. It does not have to be in the endpoint's list; the endpoint says " +
-                "whether it knows it on the next request.", "Other model", settings.Model);
-            if(id.Trim().Length > 0) {
-                ChangeModel(id.Trim());
-            }
-        };
-        items.Add(other);
+    }
+
+    // Adds a choice for each of "models" to the Select Model list, labeled by id, with the
+    // model's description as its tooltip. A hidden model's tooltip also says why it is hidden.
+    void AddModelChoices(ToolStripItemCollection items, IEnumerable<ModelInfo> models) {
+        ModelSettings settings = agent.Settings;
+        foreach(ModelInfo model in models) {
+            ToolStripMenuItem item = AddChoice(items, model.Id,
+                settings.Model == model.Id && model.Id != settings.DefaultModel, true,
+                () => ChangeModel(model.Id));
+            item.ToolTipText = model.Listed
+                ? model.Description
+                : $"{model.Description}\n\nHidden by the catalog: {HiddenReason(model)}".Trim();
+        }
+    }
+
+    // Why the catalog hides "model", as far as it says: the note about its replacement if
+    // there is one, or the name of the replacement. A model hidden for another reason, such
+    // as one the codex CLI uses itself, comes with no explanation.
+    static string HiddenReason(ModelInfo model) {
+        if(model.UpgradeNote != null) {
+            return model.UpgradeNote;
+        }
+        return model.UpgradeTo != null
+            ? $"it is being replaced by {model.UpgradeTo}."
+            : "it gives no reason.";
     }
 
     // Reasoning Effort: minihax's default and the model's own default first, then every
@@ -1276,6 +1304,24 @@ class MainForm: Form {
             string name = $"{SummaryNames[summary]} ({summary})" +
                           (summary == ModelSettings.DefaultSummary ? ", minihax default" : "");
             AddChoice(items, name, settings.Summary == summary, true, () => ChangeSummary(summary));
+        }
+    }
+
+    // Verbosity: the API's default, or one of the three settings. The catalog does not say
+    // which models accept which, so all of them are offered. It sets how long the final
+    // answers are, not how hard the model thinks.
+    void FillVerbosityList() {
+        ModelSettings settings = agent.Settings;
+        ToolStripItemCollection items = verbosityItem.DropDownItems;
+        items.Clear();
+        AddChoice(items, "API default (left out of requests)", settings.Verbosity == null, true,
+                  () => ChangeVerbosity(null));
+        items.Add(new ToolStripSeparator());
+        foreach(string verbosity in ModelSettings.VerbosityValues) {
+            string name = char.ToUpperInvariant(verbosity[0]) + verbosity.Substring(1) +
+                          (verbosity == ModelSettings.DefaultVerbosity ? " (minihax default)" : "");
+            AddChoice(items, name, settings.Verbosity == verbosity, true,
+                      () => ChangeVerbosity(verbosity));
         }
     }
 
@@ -1403,6 +1449,11 @@ class MainForm: Form {
 
     void ChangeSummary(string summary) {
         agent.Settings.SetSummary(summary);
+        UpdateStatus();
+    }
+
+    void ChangeVerbosity(string verbosity) {
+        agent.Settings.SetVerbosity(verbosity);
         UpdateStatus();
     }
 
@@ -2207,14 +2258,16 @@ class MainForm: Form {
                            $"<td>{CostCell(requests)}</td></tr>").ToString();
     }
 
-    // What these requests cost, marked as the usage panel marks a partial figure.
+    // What these requests cost, marked as the usage panel marks a partial figure. A charge
+    // with no tokens costs nothing even when its rate is unknown, so it does not count as
+    // something to show: with no rate known at all, as for a model the price list lacks, the
+    // cost is "unknown", not "$0.000000*".
     static string CostCell(IReadOnlyList<RequestStats> requests) {
         List<Charge> charges = requests.SelectMany(r => r.Cost?.Charges ?? new Charge[0])
                                        .ToList();
-        List<decimal> known = charges.Where(c => c.Cost != null).Select(c => c.Cost.Value)
-                                     .ToList();
+        decimal known = charges.Where(c => c.Cost != null).Sum(c => c.Cost.Value);
         bool complete = requests.All(r => r.Cost != null && r.Cost.Complete);
-        return Partial(Money(known.Sum()), complete, known.Count > 0);
+        return Partial(Money(known), complete, charges.Any(c => c.Rate != null));
     }
 
     // A click on a request in the timeline shows its figures, and each charge of its cost, in

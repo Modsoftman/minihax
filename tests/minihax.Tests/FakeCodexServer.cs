@@ -232,6 +232,11 @@ static class Sse {
             };
             if(visibility == "list") {
                 model["base_instructions"] = ModelGuidanceFor(slug);
+            } else {
+                model["upgrade"] = new JsonObject {
+                    ["model"] = "gpt-6-sol",
+                    ["migration_markdown"] = "Retires soon.\n\nSwitch to gpt-6-sol.",
+                };
             }
             return model;
         }

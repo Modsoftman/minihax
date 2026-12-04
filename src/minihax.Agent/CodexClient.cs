@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 //
 // minihax: the smallest possible agentic coding harness, for teaching.
+// Copyright (c) 2026 David Penny.
 //
-// Derived from hax, https://github.com/OleksandrChekhovskyi/hax
-// Copyright (c) 2026 Oleksandr Chekhovskyi. See LICENSE.
+// Derived from hax, https://github.com/OleksandrChekhovskyi/hax,
+// copyright (c) 2026 Oleksandr Chekhovskyi. See LICENSE.
 //
 // This file is how minihax talks to the model's endpoint: the login, the headers, sending a
 // request and reading the reply. The agent loop (Agent.cs) decides what to send and what the
-// reply means; this class only carries it.
+// reply means; this class only carries it out.
 //
 // The model is reached through your ChatGPT account, not an API key. minihax borrows the
 // login that the codex CLI saved in ~/.codex/auth.json and calls the endpoint the codex CLI
@@ -35,7 +36,7 @@ public class CodexClient {
     // The codex CLI version minihax says it is, in the User-Agent header and when it asks for
     // the model catalog. The catalog lists only the models a client of that version can use,
     // so an old version here hides newer models.
-    public const string CodexClientVersion = "0.171.0";
+    public const string CodexClientVersion = "0.173.0";
 
     // What to tell the user when the endpoint answers 401.
     public const string LoginExpired = "The ChatGPT login has expired. Open the ChatGPT app to refresh it.";
@@ -60,8 +61,7 @@ public class CodexClient {
     // Logs and throws if there is no login, or it cannot be read: minihax cannot work without
     // one.
     //
-    public CodexClient(Logger log, HttpMessageHandler httpHandler,
-                       string authPath) {
+    public CodexClient(Logger log, HttpMessageHandler httpHandler, string authPath) {
         // The smoke tests point the built apps at a fake server on localhost with this.
         ApiUrl = Environment.GetEnvironmentVariable("MINIHAX_API_URL") ?? DefaultApiUrl;
 
@@ -109,34 +109,49 @@ public class CodexClient {
     // 4. Sends "body", the request's JSON, and 5. receives the reply. Returns the entire
     //    response body, once its last event has arrived, and sets "status" to the HTTP
     //    status. Along the way, each server-sent event of a successful reply is parsed and
-    //    passed to "onEvent" (if not null) as soon as its line arrives, so a front end can
+    //    passed to "onEvent" (if not null) as soon as it is complete, so a front end can
     //    show the reply while it is still being written. "sessionId" goes in the session-id
     //    header: the same id as the body's prompt_cache_key, as hax and the codex CLI send
     //    it. An error status is returned, not thrown; this throws if the endpoint cannot be
-    //    reached or the reply takes more than ten minutes.
+    //    reached or the reply takes longer than the timeout set above.
     //
     public string Post(string body, string sessionId, Action<JsonNode> onEvent, out int status) {
         var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl);
         AddHeaders(request);
         request.Headers.Add("session-id", sessionId);
         request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+
         // ResponseHeadersRead makes Send return as soon as the headers arrive, so the body can
-        // be read as it streams in. HttpClient.Timeout then covers only the wait for the
-        // headers, so this token keeps the same ten-minute limit on the whole reply.
+        // be read as it streams in. HttpClient.Timeout then covers only the wait for the headers,
+        // so this new local "timeout" token keeps the same ten-minute limit on the whole reply.
         using var timeout = new CancellationTokenSource(http.Timeout);
         HttpResponseMessage response = http.Send(request, HttpCompletionOption.ResponseHeadersRead,
                                                  timeout.Token); // throws on no connection
         status = (int)response.StatusCode;
+
         // A blocking read cannot be cancelled, but it fails once the response is disposed.
+        // Hence, cause the expiry of the cumulative timeout to call Dispose() on it.
+        // The "usings" below cause Dispose() to be called on exit from this routine.
         using CancellationTokenRegistration abort = timeout.Token.Register(response.Dispose);
         using Stream stream = response.Content.ReadAsStream(timeout.Token);
         using var reader = new StreamReader(stream);
+
+        // Every line goes into the whole body, as it came, for the log and SseToResponse. Each
+        // event is also handed to "onEvent" as soon as the blank line that ends it arrives.
         var whole = new StringBuilder();
+        var sseData = new SseDataReader();
         string line;
         while((line = reader.ReadLine()) != null) {
+            // "whole" gets every line returned.
             whole.Append(line).Append('\n');
-            if(onEvent != null && status == 200 && line.StartsWith("data: {")) {
-                onEvent(JsonNode.Parse(line.Substring("data: ".Length)));
+
+            // sseData accumulates data lines and returns when one is complete
+            // (by the standard, completion is signalled by a blank line, which does not include an
+            //  an end-of-stream)
+            string data = sseData.TakeLine(line);
+            if(data != null && onEvent != null && status == 200) {
+                JsonNode sseEvent = DataAsJsonObject(data);
+                if(sseEvent != null) onEvent(sseEvent);
             }
         }
         return whole.ToString();
@@ -175,21 +190,25 @@ public class CodexClient {
 
     // SSE TO RESPONSE
     // 5. Turns "sse", a buffered server-sent-event stream, back into the single response
-    //    object a non-streaming API would have returned. Each event is a "data: {json}" line.
-    //    "response.output_item.done" events carry finished output items. The last
-    //    "response.completed" (or failed/incomplete) event carries the response's status, its
-    //    settings and its token usage. Every other event is an incremental piece of an item
-    //    that a done event repeats in full, reasoning summary text included. Returns the
-    //    response, or null if the stream has no final event. Throws if an event is not JSON.
+    //    object a non-streaming API would have returned. SseDataReader finds each event's data,
+    //    which is a JSON object. "response.output_item.done" events carry finished output
+    //    items. The last "response.completed" (or failed/incomplete) event carries the
+    //    response's status, its settings and its token usage. Every other event is an
+    //    incremental piece of an item that a done event repeats in full, reasoning summary
+    //    text included. Returns the response, or null if the stream has no final event.
+    //    Throws if an event's data looks like a JSON object but is not JSON.
     //
     public static JsonNode SseToResponse(string sse) {
         var output = new JsonArray();
         JsonNode response = null;
-        foreach(string line in sse.Split('\n')) {
-            if(!line.StartsWith("data: {")) {
-                continue;
-            }
-            JsonNode sseEvent = JsonNode.Parse(line.Substring("data: ".Length));
+        var sseData = new SseDataReader();
+        var lines = new StringReader(sse);
+        string line;
+        while((line = lines.ReadLine()) != null) {
+            string data = sseData.TakeLine(line);
+            JsonNode sseEvent = data == null ? null : DataAsJsonObject(data);
+            if(sseEvent == null) continue;
+
             string type = (string)sseEvent["type"];
             if(type == "response.output_item.done") {
                 output.Add(sseEvent["item"].DeepClone());
@@ -198,9 +217,17 @@ public class CodexClient {
                 response = sseEvent["response"];
             }
         }
-        if(response != null) {
-            response["output"] = output;
-        }
+        response?["output"] = output;
         return response;
+    }
+
+
+    // DATA AS JSON OBJECT
+    // Returns "data", one event's data, as JSON, or null if it is not a JSON object, such as
+    // the "[DONE]" that some endpoints send last. Throws if it starts like a JSON object but
+    // is not JSON, since that means the stream is broken.
+    //
+    static JsonNode DataAsJsonObject(string data) {
+        return data.TrimStart().StartsWith('{') ? JsonNode.Parse(data) : null;
     }
 }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
 // minihax: the smallest possible agentic coding harness, for teaching.
-// Derived from hax, https://github.com/OleksandrChekhovskyi/hax. See LICENSE.
 //
 //   Agent.cs     the agent: system prompt, tools, context and the agent loop
 //   MainForm.cs  the window: conversation, prompt box, internal log and context

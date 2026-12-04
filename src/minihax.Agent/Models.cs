@@ -25,22 +25,23 @@ using System.Text.Json.Nodes;
 
 // MODEL INFO
 // One model in the endpoint's catalog. Listed is false for the models the catalog marks
-// "hide", which the codex CLI leaves out of its own model picker; they can still be typed in.
+// "hide", which the codex CLI leaves out of its own model picker; they can still be chosen.
 // Efforts are the reasoning effort values the catalog says the model accepts, and
 // DefaultEffort the one it uses when a request leaves effort out (null if the catalog does
 // not say). BaseInstructions is the model's own guidance, or null if the catalog has none.
+// UpgradeTo is the model that replaces this one, and UpgradeNote what the catalog says about
+// it, such as when this one retires; both are null for a model that is not being replaced.
 //
 public record ModelInfo(string Id, string DisplayName, string Description, bool Listed,
                         IReadOnlyList<string> Efforts, string DefaultEffort,
-                        string BaseInstructions = null);
+                        string BaseInstructions = null, string UpgradeTo = null,
+                        string UpgradeNote = null);
 
 
 // MODELS
 // Reads the endpoint's model catalog, and finds a model in it.
 //
 public static class Models {
-
-
     // PARSE
     // Reads "json", the catalog's JSON: {"models": [{"slug": ..., "supported_reasoning_levels":
     // [{"effort": ...}], ...}]}. Returns one ModelInfo for each entry, in the catalog's order.
@@ -50,21 +51,24 @@ public static class Models {
     public static List<ModelInfo> Parse(string json) {
         JsonArray models = JsonNode.Parse(json)?["models"]?.AsArray()
             ?? throw new System.FormatException("The reply has no \"models\" list.");
+
         var result = new List<ModelInfo>();
+
         foreach(JsonNode model in models) {
             string id = (string)model?["slug"];
-            if(string.IsNullOrEmpty(id)) {
-                continue;
-            }
+            if(string.IsNullOrEmpty(id)) continue;
+
             var efforts = new List<string>();
-            foreach(JsonNode level in model["supported_reasoning_levels"]?.AsArray() ??
-                                      new JsonArray()) {
+
+            foreach( JsonNode level in
+                model["supported_reasoning_levels"]?.AsArray() ?? new JsonArray() )
+            {
                 string effort = (string)level?["effort"];
-                if(effort != null) {
-                    efforts.Add(effort);
-                }
+                if(effort != null) efforts.Add(effort);
             }
+
             string instructions = (string)model["base_instructions"];
+            string note         = (string)model["upgrade"]?["migration_markdown"];
             result.Add(new ModelInfo(
                 id,
                 (string)model["display_name"] ?? id,
@@ -72,8 +76,11 @@ public static class Models {
                 (string)model["visibility"] != "hide",
                 efforts,
                 (string)model["default_reasoning_level"],
-                string.IsNullOrWhiteSpace(instructions) ? null : instructions));
+                string.IsNullOrWhiteSpace(instructions) ? null : instructions,
+                (string)model["upgrade"]?["model"],
+                string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
         }
+
         return result;
     }
 

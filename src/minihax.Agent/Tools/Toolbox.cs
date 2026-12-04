@@ -31,7 +31,7 @@ public class Toolbox {
     //    created.
     //
     public Toolbox(Logger log, IEnumerable<Tool> more = null) {
-        tools = Discovery.CreateAll<Tool>(tool => tool.Name);
+        tools = Discovery.CreateAll<Tool>();
         foreach(Tool tool in more ?? Enumerable.Empty<Tool>()) {
             if(tools.Any(existing => existing.Name == tool.Name)) {
                 throw new InvalidOperationException($"More than one tool is named '{tool.Name}'.");
@@ -98,9 +98,7 @@ public class Toolbox {
     //
     static string Shorten(string value) {
         value = value.ReplaceLineEndings(" ");
-        if(value.Length <= MaxSummaryValue) {
-            return value;
-        }
+        if(value.Length <= MaxSummaryValue) return value;
         int head = (MaxSummaryValue - 1) / 2;
         int tail = MaxSummaryValue - 1 - head;
         return value.Substring(0, head) + "…" + value.Substring(value.Length - tail);

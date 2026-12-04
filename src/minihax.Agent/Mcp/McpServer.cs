@@ -38,16 +38,19 @@ public class McpServer: IDisposable {
 
     // How long the handshake and the tool list may take, and how long one tool call may.
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
-    public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(120);
+    public static readonly TimeSpan CallTimeout    = TimeSpan.FromSeconds(120);
 
     // A server's instructions go into every request's system prompt, so a long one is cut.
     public const int MaxInstructions = 2048;
 
     readonly Logger log;
+
     McpTransport transport; // null until connected, and again if connecting failed
+
     int nextId = 1; // JSON-RPC ids, so that each response can be matched to its request
 
     public McpServerConfig Config { get; }
+
     public string Name => Config.Name;
 
     // True once the handshake is done and the tools are listed.
@@ -74,7 +77,7 @@ public class McpServer: IDisposable {
     // reported. It does not connect yet: Connect does.
     //
     public McpServer(McpServerConfig config, Logger log) {
-        Config = config;
+        Config   = config;
         this.log = log;
     }
 
@@ -104,9 +107,7 @@ public class McpServer: IDisposable {
                 ["clientInfo"] = new JsonObject { ["name"] = "minihax", ["version"] = "1.0" },
             }, ConnectTimeout);
             AgreedVersion = (string)result["protocolVersion"] ?? ProtocolVersion;
-            if(transport is McpHttpTransport http) {
-                http.ProtocolVersion = AgreedVersion;
-            }
+            if(transport is McpHttpTransport http) http.ProtocolVersion = AgreedVersion;
             ServerInfo = $"{(string)result["serverInfo"]?["name"]} " +
                          $"{(string)result["serverInfo"]?["version"]}".Trim();
             Instructions = Cut((string)result["instructions"]);
@@ -115,9 +116,7 @@ public class McpServer: IDisposable {
             Notify("notifications/initialized");
 
             // 3. tools/list, unless the server says it has no tools.
-            if(result["capabilities"]?["tools"] != null) {
-                Tools = ListTools();
-            }
+            if(result["capabilities"]?["tools"] is not null) Tools = ListTools();
             log($"MCP {Name}: connected to {ServerInfo} (protocol {AgreedVersion}), " +
                 $"{Tools.Count} tool(s): {string.Join(", ", Tools.Select(tool => tool.Name))}",
                 Instructions == null ? null : "Instructions:\n" + Instructions);
@@ -155,9 +154,7 @@ public class McpServer: IDisposable {
         string cursor = null;
         for(int page = 0; page < 100; page++) {
             var parameters = new JsonObject();
-            if(cursor != null) {
-                parameters["cursor"] = cursor;
-            }
+            if(cursor != null) parameters["cursor"] = cursor;
             JsonObject result = Call("tools/list", parameters, ConnectTimeout);
             foreach(JsonNode definition in result["tools"] as JsonArray ?? new JsonArray()) {
                 McpTool tool = McpTool.From(this, definition.AsObject(), out string problem);
@@ -168,9 +165,7 @@ public class McpServer: IDisposable {
                 }
             }
             cursor = (string)result["nextCursor"];
-            if(cursor == null) {
-                break;
-            }
+            if(cursor == null) break;
         }
         return tools;
     }
@@ -185,15 +180,17 @@ public class McpServer: IDisposable {
     // into an error too.
     //
     public string CallTool(string toolName, JsonObject arguments) {
-        if(!Connected) {
-            throw new InvalidOperationException($"MCP server {Name} is not connected: {Error}");
-        }
-        JsonObject result = Call("tools/call", new JsonObject {
-            ["name"] = toolName,
-            ["arguments"] = arguments.DeepClone(),
-        }, CallTimeout);
+        if(!Connected) throw new InvalidOperationException(
+            $"MCP server {Name} is not connected: {Error}");
+
+        JsonObject result = Call("tools/call",
+                                  new JsonObject {
+                                      ["name"] = toolName,
+                                      ["arguments"] = arguments.DeepClone(),
+                                  },
+                                  CallTimeout);
         string text = ContentText(result);
-        return (bool?)result["isError"] == true ? "error: " + text : text;
+        return ((bool?)result["isError"]==true) ? "error: "+text : text;
     }
 
 
@@ -240,10 +237,8 @@ public class McpServer: IDisposable {
         JsonObject response = transport.Request(request, timeout, OnServerMessage);
         string json = response.ToJsonString(Json.Readable);
         log($"MCP {Name}: received the reply to {method} ({json.Length:N0} chars)", json);
-        if(response["error"] is JsonObject error) {
-            throw new InvalidOperationException(
-                $"{method} failed: {(string)error["message"]} (code {error["code"]})");
-        }
+        if(response["error"] is JsonObject error) throw new InvalidOperationException(
+                    $"{method} failed: {(string)error["message"]} (code {error["code"]})");
         return response["result"] as JsonObject ?? new JsonObject();
     }
 
@@ -270,17 +265,17 @@ public class McpServer: IDisposable {
         string method = (string)message["method"];
         log($"MCP {Name}: received {method ?? "a reply nobody is waiting for"}",
             message.ToJsonString(Json.Readable));
-        if(method == null || message["id"] == null) {
-            return;
-        }
+        if(method is null || message["id"] is null) return;
+
         var answer = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = message["id"].DeepClone() };
+
         if(method == "ping") {
             answer["result"] = new JsonObject();
         } else {
             answer["error"] = new JsonObject {
-                ["code"] = -32601,
-                ["message"] = $"minihax does not support {method}",
-            };
+                                                ["code"] = -32601,
+                                                ["message"] = $"minihax does not support {method}"
+                                             };
         }
         transport.Send(answer);
     }
@@ -292,9 +287,7 @@ public class McpServer: IDisposable {
     // cost tokens on every request.
     //
     static string Cut(string text) {
-        if(string.IsNullOrWhiteSpace(text)) {
-            return null;
-        }
+        if(string.IsNullOrWhiteSpace(text)) return null;
         return text.Length <= MaxInstructions
             ? text
             : text.Substring(0, MaxInstructions) + "\n[cut: longer than minihax allows]";

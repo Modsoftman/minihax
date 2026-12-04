@@ -143,22 +143,19 @@ public class PriceList {
     //
     public string Describe() {
         var text = new StringBuilder($"File: {FilePath}\n");
-        if(Error != null) {
-            text.Append($"{Error}\n");
-        }
-        if(file == null) {
+        if(Error is not null) text.Append($"{Error}\n");
+        if(file is null) {
             return text.Append("No prices are loaded, so every cost is unknown.\n").ToString();
         }
+
         text.Append($"Prices verified: {file.Verified ?? "not given"}\n");
-        foreach(string source in file.Sources ?? new string[0]) {
-            text.Append($"Source: {source}\n");
-        }
+        foreach(string source in file.Sources ?? []) text.Append($"Source: {source}\n");
         text.Append("All rates are US dollars per million tokens.\n");
+
         foreach((string id, ModelPrice model) in file.Models) {
             text.Append($"\n{id}   effective {model.Effective ?? "date not given"}\n");
-            if(model.Note != null) {
-                text.Append($"  {model.Note}\n");
-            }
+            if(model.Note is not null) text.Append($"  {model.Note}\n");
+
             foreach(PriceTier tier in model.Tiers) {
                 string when = tier.AboveInputTokens == 0
                     ? "base rates"

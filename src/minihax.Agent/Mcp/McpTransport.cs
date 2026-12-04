@@ -21,8 +21,6 @@ using System.Text.Json.Nodes;
 // way its messages travel.
 //
 public abstract class McpTransport: IDisposable {
-
-
     // REQUEST
     // Sends "request" and waits for its response: the message with the same id. A server may
     // send other messages first, such as a progress notification or a ping of its own, and

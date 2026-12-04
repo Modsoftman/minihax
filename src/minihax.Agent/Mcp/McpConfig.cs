@@ -67,9 +67,7 @@ public static class McpConfig {
         path ??= FilePath;
         string shown = MinihaxHome.Display(path);
         var servers = new List<McpServerConfig>();
-        if(!File.Exists(path)) {
-            return servers;
-        }
+        if(!File.Exists(path)) return servers;
         JsonObject root;
         try {
             root = JsonNode.Parse(File.ReadAllText(path))?.AsObject();
@@ -98,34 +96,43 @@ public static class McpConfig {
     //
     static McpServerConfig Parse(string name, JsonObject entry) {
         string where = $"Server \"{name}\" in {DisplayPath}";
+
         if(!ServerName.IsMatch(name)) {
             throw new InvalidOperationException(
                 $"{where}: a name may have only letters, digits, - and _, at most 32.");
         }
-        if(entry == null) {
-            throw new InvalidOperationException($"{where} is not an object.");
-        }
+
+        if(entry == null) throw new InvalidOperationException($"{where} is not an object.");
+
         string url = Expand((string)entry["url"]);
         string command = Expand((string)entry["command"]);
+
         // Claude Code lets the type be left out when the entry makes it plain.
         string type = (string)entry["type"] ?? (command != null ? "stdio" : "http");
+
         if(type == "sse") {
             throw new InvalidOperationException(
                 $"{where}: the old HTTP+SSE transport is not supported. Most servers that " +
                 "offer it also offer Streamable HTTP, \"type\": \"http\", at another URL.");
         }
+
         if(type == "http" && url == null) {
             throw new InvalidOperationException($"{where} has no \"url\".");
         }
+
         if(type == "stdio" && command == null) {
             throw new InvalidOperationException($"{where} has no \"command\".");
         }
+
         if(type != "http" && type != "stdio") {
             throw new InvalidOperationException(
                 $"{where}: \"type\" must be \"http\" or \"stdio\", not \"{type}\".");
         }
-        List<string> args = (entry["args"] as JsonArray ?? new JsonArray())
-            .Select(arg => Expand((string)arg)).ToList();
+
+        List<string> args = (entry["args"] as JsonArray ?? [])
+                                .Select(arg => Expand((string)arg))
+                                .ToList();
+
         return new McpServerConfig(name, type, url, Strings(entry["headers"]),
                                    command, args, Strings(entry["env"]));
     }
@@ -151,9 +158,8 @@ public static class McpConfig {
     // with no key would only fail later, and less clearly.
     //
     static string Expand(string value) {
-        if(value == null) {
-            return null;
-        }
+        if(value == null) return null;
+
         return Regex.Replace(value, @"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", match =>
             Environment.GetEnvironmentVariable(match.Groups[1].Value) ??
             throw new InvalidOperationException(

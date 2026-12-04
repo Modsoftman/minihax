@@ -27,17 +27,16 @@ public class McpTool: Tool {
 
 
     // CONSTRUCTOR
-    // Keeps "server", which runs the tool, "name", the name the model sees, "serverName", the
-    // name the server knows, "description" and "parametersJson", the tool's schema. Only From
+    // Keeps "srv", which runs the tool, "name", the name the model sees, "srvName", the
+    // name the server knows, "desc" and "paramsJson", the tool's schema. Only From
     // calls it, once it has checked the definition.
     //
-    McpTool(McpServer server, string name, string serverName, string description,
-            string parametersJson) {
-        this.server = server;
+    McpTool(McpServer srv, string name, string srvName, string desc, string paramsJson) {
+        this.server = srv;
         Name = name;
-        ServerName = serverName;
-        Description = description;
-        this.parametersJson = parametersJson;
+        ServerName = srvName;
+        Description = desc;
+        this.parametersJson = paramsJson;
     }
 
     public override string Name { get; }
@@ -76,9 +75,7 @@ public class McpTool: Tool {
         JsonObject schema = definition["inputSchema"]?.DeepClone() as JsonObject ??
                             new JsonObject { ["type"] = "object" };
         schema.Remove("$schema");
-        if(!schema.ContainsKey("properties")) {
-            schema["properties"] = new JsonObject();
-        }
+        if(!schema.ContainsKey("properties")) schema["properties"] = new JsonObject();
         string description = (string)definition["description"] ??
                              (string)definition["title"] ?? "";
         return new McpTool(server, name, serverName, description, schema.ToJsonString());

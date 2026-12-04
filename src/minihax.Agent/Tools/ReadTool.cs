@@ -48,21 +48,15 @@ public class ReadTool: Tool {
         string path = Required(args, "path");
         int offset = (int?)args["offset"] ?? 1;
         int limit = (int?)args["limit"] ?? MaxLines;
-        if(offset < 1) {
-            offset = 1;
-        }
-        if(limit < 1 || limit > MaxLines) {
-            limit = MaxLines;
-        }
+        if(offset < 1) offset = 1;
+        if(limit < 1 || limit > MaxLines) limit = MaxLines;
 
         var text = new StringBuilder();
         int number = 0;
         int shown = 0;
         foreach(string line in File.ReadLines(path)) {
             number++;
-            if(number < offset) {
-                continue;
-            }
+            if(number < offset) continue;
             if(shown == limit || text.Length > MaxChars) {
                 text.Append($"\n[stopped at line {number - 1}; the file has more, " +
                             "so pass offset/limit to read more]");
@@ -71,12 +65,8 @@ public class ReadTool: Tool {
             text.Append($"{number,6}→{line}\n");
             shown++;
         }
-        if(number == 0) {
-            return "(empty file)";
-        }
-        if(shown == 0) {
-            return $"(file has {number} lines; offset {offset} is past the end)";
-        }
+        if(number == 0) return "(empty file)";
+        if(shown == 0) return $"(file has {number} lines; offset {offset} is past the end)";
         return text.ToString();
     }
 }

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
-// Which model the agent uses, and how that model reasons: the settings each request is made
-// with, the endpoint's model catalog they are checked against, and the "reasoning" part of a
-// request built from them. The agent holds one of these as Agent.Settings; the loop in Agent.cs
-// asks it for the reasoning object to send (step 4) and for what to log about the reply
-// (step 5).
+// Which model the agent uses, how that model reasons and how long its answers are.
+// These are the settings each request is made with, the endpoint's model catalog the effort is
+// checked against, and the "reasoning" and "text" parts of a request built from them.
+// The agent holds one of these as Agent.Settings; the loop in Agent.cs asks it for the reasoning
+// and text objects to send (step 4) and for what to log about the reply (step 5).
 //
 // Reasoning effort says how hard the model thinks before it answers. A reasoning summary is
 // readable text the server writes about that thinking. docs/reasoning.md explains both.
+// Verbosity says how long the final answers are: a hint about how many words to use, not a
+// limit on tokens, and it does not change how hard the model thinks.
 
 using System;
 using System.Collections.Generic;
@@ -18,16 +20,20 @@ using System.Text.Json.Nodes;
 
 
 // MODEL SETTINGS
-// The model and its reasoning settings, kept together with the catalog that says which
-// settings the model accepts, so that a request never asks for one it would refuse.
+// The model, its reasoning settings and its verbosity, kept together with the catalog that
+// says which efforts the model accepts, so that a request never asks for an effort the model
+// would refuse. The catalog does not say which summaries or verbosities a model accepts, so
+// those are left for the API to refuse.
 //
 public class ModelSettings {
     const string StandardModel = "gpt-6-luna"; // override with MINIHAX_MODEL
 
-    // What a new agent asks for: medium reasoning effort, and a summary of the reasoning
-    // written automatically at whatever length the server picks. Both front ends start here.
+    // What a new agent asks for: medium reasoning effort, a summary of the reasoning written
+    // automatically at whatever length the server picks, and short final answers (the API's
+    // own default verbosity is medium). Both front ends start here.
     public const string DefaultEffort = "medium";
     public const string DefaultSummary = "auto";
+    public const string DefaultVerbosity = "low";
 
     // Every reasoning effort the Responses API knows, from least thinking to most. A model
     // accepts only some of them; its entry in the endpoint's catalog says which (Models.cs).
@@ -37,6 +43,11 @@ public class ModelSettings {
     // Every reasoning summary setting. The catalog does not say which models accept them.
     public static readonly IReadOnlyList<string> SummaryValues =
         new[] { "auto", "concise", "detailed" };
+
+    // Every verbosity, from the shortest answers to the longest. The catalog does not say
+    // which models accept them, so all are offered.
+    public static readonly IReadOnlyList<string> VerbosityValues =
+        new[] { "low", "medium", "high" };
 
     readonly Logger log; // the agent's log callback
 
@@ -58,25 +69,27 @@ public class ModelSettings {
 
     // The settings each request is made with. Effort null means the request leaves effort
     // out, so the model uses its own default. Summary null means it asks for no summary.
-    // Change the model with Agent.SetModel, which also needs a new conversation.
+    // Verbosity null means the request leaves it out, so the API's default applies. Change
+    // the model with Agent.SetModel, which also needs a new conversation.
     public string Model { get; private set; }
     public string Effort { get; private set; } = DefaultEffort;
     public string Summary { get; private set; } = DefaultSummary;
+    public string Verbosity { get; private set; } = DefaultVerbosity;
 
     // Why the effort was last changed by minihax rather than by you, or null. Set when a new
     // model, or a newly fetched catalog, does not accept the effort that was chosen.
     public string EffortNote { get; private set; }
 
-    // The endpoint's model catalog, which the constructor fetches, or null if it could not be
-    // had.
+    // The endpoint's model catalog, which the constructor fetches, or null if it could not be had.
     public IReadOnlyList<ModelInfo> AvailableModels { get; private set; }
 
     // The catalog's entry for the current model, or null if it has none.
     public ModelInfo ModelInfo => Models.Find(AvailableModels, Model);
 
-    // The settings asked for, as the log shows them: "effort medium, summary auto".
+    // The settings asked for, as the log shows them: "effort medium, summary auto, verbosity low".
     public string Requested =>
-        $"effort {Effort ?? "(left out)"}, summary {Summary ?? "(left out)"}";
+        $"effort {Effort ?? "(left out)"}, summary {Summary ?? "(left out)"}, " +
+        $"verbosity {Verbosity ?? "(left out)"}";
 
 
     // SET MODEL
@@ -100,11 +113,9 @@ public class ModelSettings {
     // describe. Otherwise the catalog must list the effort for this model. Does not throw.
     //
     public bool IsEffortAllowed(string effort) {
-        if(effort == null) {
-            return true;
-        }
+        if(effort == null) return true;
         ModelInfo info = ModelInfo;
-        return info == null ? effort == DefaultEffort : info.Efforts.Contains(effort);
+        return (info is null) ? effort==DefaultEffort : info.Efforts.Contains(effort);
     }
 
 
@@ -148,6 +159,23 @@ public class ModelSettings {
     }
 
 
+    // SET VERBOSITY
+    // Chooses "verbosity", how long the model's final answers are, for the next request, or
+    // null to leave it out so the API's default applies. Throws if "verbosity" is not a
+    // verbosity.
+    //
+    public void SetVerbosity(string verbosity) {
+        if(verbosity != null && !VerbosityValues.Contains(verbosity)) {
+            throw new ArgumentException(
+                $"{verbosity} is not a verbosity. They are: " +
+                $"{string.Join(", ", VerbosityValues)}.");
+        }
+        Verbosity = verbosity;
+        log($"Verbosity set to {verbosity ?? "the API's default (left out)"}; it applies from " +
+            "the next request");
+    }
+
+
     // DISCOVER
     // Fetches the endpoint's model catalog (see Models.cs) with "codex" and uses it. The
     // constructor calls this. minihax works without a catalog, offering only the default
@@ -179,6 +207,7 @@ public class ModelSettings {
             log($"Models: GET {url} failed: {ex.Message}", ex.ToString());
             throw new InvalidOperationException($"Could not list the models: {ex.Message}");
         }
+
         // The body as it came: the catalog is large, and indenting it would make it larger.
         // The entry after this one lists what minihax read from it.
         log($"Models: GET {url}: HTTP {status}, {body.Length:N0} chars", body);
@@ -187,6 +216,7 @@ public class ModelSettings {
                 ? CodexClient.LoginExpired
                 : $"Could not list the models (HTTP {status}). The log has the reply.");
         }
+
         UseCatalog(body);
     }
 
@@ -205,8 +235,13 @@ public class ModelSettings {
             log($"Models: the reply is not a model catalog: {ex.Message}", ex.ToString());
             throw new InvalidOperationException($"Could not read the model list: {ex.Message}");
         }
+
         AvailableModels = models;
-        log($"Models: {models.Count} in the catalog, {models.Count(m => m.Listed)} listed",
+
+        int listed = models.Count(m => m.Listed);
+
+        log($"Models: {models.Count} in the catalog ({listed} marked visible, " +
+            $"{models.Count - listed} marked hidden)",
             string.Join("\n", models.Select(m =>
                 $"{m.Id}{(m.Listed ? "" : " (hidden)")}: effort " +
                 $"{string.Join(", ", m.Efforts)}; default {m.DefaultEffort ?? "not given"}")));
@@ -224,9 +259,7 @@ public class ModelSettings {
     // only fail.
     //
     void CheckEffort() {
-        if(IsEffortAllowed(Effort)) {
-            return;
-        }
+        if(IsEffortAllowed(Effort)) return;
         EffortNote = $"{Model} does not accept {Effort}";
         log($"Reasoning effort {Effort} is not one {Model} accepts, so requests now leave " +
             "effort out and the model uses its own default");
@@ -242,13 +275,19 @@ public class ModelSettings {
     //
     public JsonObject Reasoning() {
         var reasoning = new JsonObject();
-        if(Effort != null) {
-            reasoning["effort"] = Effort;
-        }
-        if(Summary != null) {
-            reasoning["summary"] = Summary;
-        }
-        return reasoning.Count > 0 ? reasoning : null;
+        if(Effort is not null) reasoning["effort"] = Effort;
+        if(Summary is not null) reasoning["summary"] = Summary;
+        return (reasoning.Count > 0) ? reasoning : null;
+    }
+
+
+    // TEXT
+    // 4. Returns the "text" object a request sends: how long the final answers are. Verbosity
+    //    is a hint, not a limit on tokens, and does not change how hard the model reasons.
+    //    Left out, there is no object at all, and this returns null.
+    //
+    public JsonObject Text() {
+        return (Verbosity is null) ? null : new JsonObject {["verbosity"]=Verbosity};
     }
 
 
@@ -260,18 +299,17 @@ public class ModelSettings {
     public string Compare(JsonNode response) {
         JsonNode reported = response["reasoning"];
         return $"asked for {Requested}; the API reports effort {Field(reported, "effort")}, " +
-               $"summary {Field(reported, "summary")}";
+               $"summary {Field(reported, "summary")}, " +
+               $"verbosity {Field(response["text"], "verbosity")}";
     }
 
 
     // FIELD
-    // Returns the field "name" of "reasoning", the response's "reasoning" object, as text:
-    // "null" if the server sent null, and "n/a" if it sent no such field.
+    // Returns the field "name" of "settings", the response's "reasoning" or "text" object, as
+    // text: "null" if the server sent null, and "n/a" if it sent no such field.
     //
-    static string Field(JsonNode reasoning, string name) {
-        if(reasoning is not JsonObject fields || !fields.ContainsKey(name)) {
-            return "n/a";
-        }
+    static string Field(JsonNode settings, string name) {
+        if(settings is not JsonObject fields || !fields.ContainsKey(name)) return "n/a";
         return fields[name]?.ToString() ?? "null";
     }
 
@@ -283,9 +321,7 @@ public class ModelSettings {
     // encrypted. Does not throw.
     //
     public static string ReasoningSummary(JsonNode item) {
-        if(item?["summary"] is not JsonArray parts) {
-            return "";
-        }
+        if(item?["summary"] is not JsonArray parts) return "";
         return string.Join("\n\n", parts
             .Where(part => (string)part?["type"] == "summary_text")
             .Select(part => (string)part["text"]));
@@ -298,12 +334,10 @@ public class ModelSettings {
     //
     public static string DescribeItem(JsonObject item) {
         string type = (string)item["type"];
-        if(type != "reasoning") {
-            return type;
-        }
+        if(type != "reasoning") return type;
         string summary = ReasoningSummary(item);
         string encrypted = (string)item["encrypted_content"] ?? "";
-        string summarySize = summary.Length == 0 ? "none" : $"{summary.Length:N0} chars";
+        string summarySize = (summary.Length == 0) ? "none" : $"{summary.Length:N0} chars";
         return $"reasoning (summary {summarySize}; " +
                $"encrypted content {encrypted.Length:N0} chars)";
     }

@@ -93,9 +93,8 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
     // Does not throw.
     //
     public static string Describe(IReadOnlyList<RequestStats> requests) {
-        if(requests.Count == 0) {
-            return "no requests";
-        }
+        if(requests.Count == 0) return "no requests";
+
         int toolCalls = requests.Sum(request => request.ToolCalls);
         string described =
             $"API: input {Sum(requests, r => r.Usage.Input)} " +
@@ -108,7 +107,7 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
             InferredWrites(requests) +
             $"{requests.Sum(request => request.Seconds):0.0} s · " +
             $"{toolCalls} tool call{(toolCalls == 1 ? "" : "s")}";
-        return requests.Count == 1 ? described : $"{requests.Count} requests · {described}";
+        return (requests.Count==1) ? described : $"{requests.Count} requests · {described}";
     }
 
 
@@ -125,28 +124,36 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
     // Does not throw.
     //
     public static string DescribeLines(IReadOnlyList<RequestStats> requests) {
-        if(requests.Count == 0) {
-            return "No requests";
-        }
+        if(requests.Count == 0) return "No requests";
+
         List<RequestStats> inferred =
             requests.Where(request => request.Usage.CacheWriteInferred).ToList();
+
         var lines = new List<string>();
-        if(requests.Count > 1) {
-            lines.Add($"Requests: {requests.Count}");
-        }
+
+        if(requests.Count > 1) lines.Add($"Requests: {requests.Count}");
+
         lines.Add($"API input: {Sum(requests, r => r.Usage.Input)} " +
                   $"(cached {Sum(requests, r => r.Usage.Cached)})");
+
         lines.Add($"API output: {Sum(requests, r => r.Usage.Output)} " +
                   $"(reasoning {Sum(requests, r => r.Usage.Reasoning)})");
+
         lines.Add($"API total: {Sum(requests, r => r.Usage.Total)}");
+
         lines.Add($"minihax uncached input: {Sum(requests, r => r.Usage.Uncached)}");
+
         lines.Add($"minihax non-reasoning output: {Sum(requests, r => r.Usage.NonReasoning)}");
+
         if(inferred.Count > 0) {
             lines.Add("minihax inferred cache writes: " +
                       $"{inferred.Sum(r => r.Usage.CacheWrite.Value):N0}");
         }
+
         lines.Add($"Time: {requests.Sum(request => request.Seconds):0.0} s");
+
         lines.Add($"Tool calls: {requests.Sum(request => request.ToolCalls)}");
+
         return string.Join("\n", lines);
     }
 
@@ -158,8 +165,9 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
     static string InferredWrites(IReadOnlyList<RequestStats> requests) {
         List<RequestStats> inferred =
             requests.Where(request => request.Usage.CacheWriteInferred).ToList();
-        return inferred.Count == 0 ? ""
-            : $"inferred cache writes {inferred.Sum(r => r.Usage.CacheWrite.Value):N0} · ";
+        return (inferred.Count==0) ?
+                    "" :
+                    $"inferred cache writes {inferred.Sum(r => r.Usage.CacheWrite.Value):N0} · ";
     }
 
 
@@ -180,13 +188,12 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
                       System.Func<RequestStats, long?> count) {
         List<long> reported = requests.Select(count).Where(value => value != null)
                                       .Select(value => value.Value).ToList();
-        if(reported.Count == 0) {
-            return "n/a";
-        }
+        if(reported.Count == 0) return "n/a";
+
         string sum = reported.Sum().ToString("N0");
-        return reported.Count == requests.Count
-            ? sum
-            : $"{sum} from {reported.Count} of {requests.Count} requests";
+
+        return (reported.Count==requests.Count) ?
+              sum : $"{sum} from {reported.Count} of {requests.Count} requests";
     }
 }
 
@@ -244,25 +251,28 @@ public class UsageTotals {
     // the request after it, reads more from it than that one did, the difference is what the
     // previous one wrote. It cannot have written more than it did not read itself. Updates
     // the previous request, and its cost, with that figure. Returns it, or null if none could
-    // be inferred.
+    // be inferred. Nothing is inferred if the previous request did not report its cache writes
+    // at all: only a reported 0 is taken to mean the API missed them. Nor is anything inferred
+    // if either request did not report what it read, or the next one read the same or less,
+    // as when the cache entry expired.
     //
     long? InferCacheWrite(Usage next) {
-        if(requests.Count == 0) {
-            return null;
-        }
-        RequestStats previous = requests[^1];
-        Usage usage = previous.Usage;
-        long? written = next.Cached - usage.Cached;
-        if(usage.CacheWrite != 0 || usage.CacheWriteInferred || usage.Uncached == null ||
-           !(written > 0)) {
-            return null;
-        }
+        if(requests.Count == 0) return null;
+
+        RequestStats prev = requests[^1];
+        Usage usage = prev.Usage;
+
+        long? written = next.Cached - usage.Cached; // null if either was not reported
+        if(   usage.CacheWrite != 0
+           || usage.CacheWriteInferred
+           || usage.Uncached == null
+           || written == null || written <= 0) return null;
+
         written = System.Math.Min(written.Value, usage.Uncached.Value);
-        Usage inferred = usage with { CacheWrite = written, CacheWriteInferred = true };
-        requests[^1] = previous with {
-            Usage = inferred,
-            Cost = InvocationCost.Of(inferred, pricedAt[^1]),
-        };
+
+        Usage inferred = usage with {CacheWrite=written, CacheWriteInferred=true};
+        requests[^1] = prev with {Usage=inferred, Cost=InvocationCost.Of(inferred, pricedAt[^1])};
+
         return written;
     }
 
@@ -271,9 +281,9 @@ public class UsageTotals {
     // Forgets every request and turn, for a new conversation. The price list stays.
     //
     public void Clear() {
-        requests = new List<RequestStats>();
-        pricedAt = new List<ModelPrice>();
+        requests  = new List<RequestStats>();
+        pricedAt  = new List<ModelPrice>();
         turnStart = 0;
-        turns = 0;
+        turns     = 0;
     }
 }

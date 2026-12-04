@@ -35,8 +35,6 @@ public record Charge(TokenCategory Category, long? Tokens, decimal? Rate) {
 // cost more than reading saved. Null if it cannot be worked out.
 //
 public record InvocationCost(IReadOnlyList<Charge> Charges, decimal? CacheSavings) {
-
-
     // OF
     // Prices one request from "usage", its token counts as the API reported them, at
     // "price", the model's entry in the price list; null means the model is not in it, and

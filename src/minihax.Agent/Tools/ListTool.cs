@@ -44,9 +44,7 @@ public class ListTool: Tool {
                 .Select(Path.GetFileName)
                 .Order(StringComparer.OrdinalIgnoreCase))
             .ToList();
-        if(entries.Count == 0) {
-            return "(empty folder)";
-        }
+        if(entries.Count == 0) return "(empty folder)";
         string text = string.Join("\n", entries.Take(MaxEntries)) + "\n";
         if(entries.Count > MaxEntries) {
             text += $"\n[stopped after {MaxEntries} of {entries.Count} entries]";

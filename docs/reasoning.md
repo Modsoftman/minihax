@@ -19,7 +19,7 @@ The `reasoning.effort` field of a request tells the model roughly how much to th
 minihax starts at `medium`. **Model default** leaves the field out, so the model uses its own default, which the catalog gives. Either way, the response says which effort was used, and step 5 logs it apart from what was asked for:
 
 ```
-5. Reasoning: asked for effort (left out), summary auto; the API reports effort medium, summary detailed
+5. Settings: asked for effort (left out), summary auto, verbosity low; the API reports effort medium, summary detailed, verbosity low
 ```
 
 minihax never sends an effort the current model does not accept. If you change to a model that does not accept the chosen effort, minihax leaves effort out and says so in the log and the status bar. It does not pick a nearby effort for you.
