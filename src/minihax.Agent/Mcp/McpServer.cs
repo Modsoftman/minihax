@@ -15,7 +15,8 @@
 //
 // These numbers are MCP's, not the loop's. Connecting is done when the agent is created
 // (McpServerConnections.ConnectAll), before step 1, so that the servers' instructions can be
-// in the system prompt and their tools in step 2's list. Every message sent and received is logged, as "MCP <server>: ...".
+// in the system prompt and their tools in step 2's list. Every message sent and received is
+// logged, as "MCP <server>: ...".
 
 using System;
 using System.Collections.Generic;
@@ -25,6 +26,11 @@ using System.Linq;
 using System.Net.Http;
 using System.Text.Json.Nodes;
 
+
+// MCP SERVER
+// One server from mcp.json: its connection, what it said in the handshake, and its tools.
+// Dispose ends the connection, and the process if minihax started one.
+//
 public class McpServer: IDisposable {
     // The version of MCP minihax speaks. A server may answer with another; minihax uses only
     // tools, which every version since the first has had in the same shape.
@@ -62,13 +68,23 @@ public class McpServer: IDisposable {
     // The server's tools, as the model will see them.
     public IReadOnlyList<McpTool> Tools { get; private set; } = new McpTool[0];
 
+
+    // CONSTRUCTOR
+    // Keeps "config", the server's entry in mcp.json, and "log", where every message is
+    // reported. It does not connect yet: Connect does.
+    //
     public McpServer(McpServerConfig config, Logger log) {
         Config = config;
         this.log = log;
     }
 
-    // Starts the server or opens its URL, does the handshake and lists the tools. Never
-    // throws: if anything fails, Error says why and the server has no tools.
+
+    // CONNECT
+    // Starts the server or opens its URL, does the handshake and lists the tools. Tests pass
+    // "httpHandler", which answers in place of the network; otherwise it is null. Never
+    // throws: if anything fails, Error says why and the server has no tools, because minihax
+    // works without MCP servers.
+    //
     public void Connect(HttpMessageHandler httpHandler) {
         if(Config.Error != null) {
             Fail(Config.Error);
@@ -112,6 +128,12 @@ public class McpServer: IDisposable {
         }
     }
 
+
+    // FAIL
+    // Closes any connection and forgets the tools and instructions, so the server is left
+    // unused, and keeps "message" as Error. Logs "message", with "detail", such as the
+    // exception, or null.
+    //
     void Fail(string message, string detail = null) {
         transport?.Dispose();
         transport = null;
@@ -121,8 +143,13 @@ public class McpServer: IDisposable {
         log($"MCP {Name}: not connected: {message}", detail);
     }
 
-    // A server can have more tools than fit in one reply, and then gives a cursor for the
-    // next page.
+
+    // LIST TOOLS
+    // MCP's step 3, tools/list. A server can have more tools than fit in one reply, and then
+    // gives a cursor for the next page, so this asks for page after page, at most 100. Returns
+    // the tools that can be offered; one that cannot is logged and left out. Throws if a
+    // request fails or times out.
+    //
     List<McpTool> ListTools() {
         var tools = new List<McpTool>();
         string cursor = null;
@@ -148,10 +175,15 @@ public class McpServer: IDisposable {
         return tools;
     }
 
-    // 4. tools/call: runs one of the server's tools and returns the text the model sees. The
-    //    server says a failure of the tool itself with isError, and the model is told it as
-    //    an error, as it is told one of minihax's own. A failure to reach the server throws,
-    //    and Tool.Execute turns that into an error too.
+
+    // CALL TOOL
+    // MCP's step 4, tools/call, which the loop's step 6 reaches through McpTool. Runs the
+    // server's tool "toolName" on "arguments", the model's arguments, and returns the text
+    // the model sees. The server says a failure of the tool itself with isError, and the
+    // model is told it as an error, as it is told one of minihax's own. Throws if the server
+    // is not connected, cannot be reached or does not answer in time; Tool.Execute turns that
+    // into an error too.
+    //
     public string CallTool(string toolName, JsonObject arguments) {
         if(!Connected) {
             throw new InvalidOperationException($"MCP server {Name} is not connected: {Error}");
@@ -164,9 +196,13 @@ public class McpServer: IDisposable {
         return (bool?)result["isError"] == true ? "error: " + text : text;
     }
 
-    // A tool's result is a list of content items. The model reads only text here, so other
-    // kinds, such as images, are described rather than sent. A result with no text may still
-    // have structuredContent, a JSON value, which is sent as JSON.
+
+    // CONTENT TEXT
+    // Returns "result", a tool's result, as text for the model. A result is a list of content
+    // items. The model reads only text here, so other kinds, such as images, are described
+    // rather than sent. A result with no text may still have structuredContent, a JSON value,
+    // which is sent as JSON. Does not throw.
+    //
     static string ContentText(JsonObject result) {
         var parts = new List<string>();
         foreach(JsonNode item in result["content"] as JsonArray ?? new JsonArray()) {
@@ -186,8 +222,13 @@ public class McpServer: IDisposable {
         return string.Join("\n", parts);
     }
 
-    // Sends a JSON-RPC request and returns its result. A JSON-RPC error, which says the
-    // request itself failed, such as an unknown tool, throws.
+
+    // CALL
+    // Sends a JSON-RPC request for "method" with "parameters", waits up to "timeout" for the
+    // response, and logs both. Returns the response's result. Throws if the response is a
+    // JSON-RPC error, which says the request itself failed, such as an unknown tool, or if
+    // the transport fails or times out.
+    //
     JsonObject Call(string method, JsonObject parameters, TimeSpan timeout) {
         var request = new JsonObject {
             ["jsonrpc"] = "2.0",
@@ -206,16 +247,25 @@ public class McpServer: IDisposable {
         return response["result"] as JsonObject ?? new JsonObject();
     }
 
+
+    // NOTIFY
+    // Sends a JSON-RPC notification for "method", one with no id, which gets no reply, and
+    // logs it. Throws if the transport fails.
+    //
     void Notify(string method) {
         var notification = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method };
         log($"MCP {Name}: sent {method}", notification.ToJsonString(Json.Readable));
         transport.Send(notification);
     }
 
-    // A message from the server that is not the response being waited for. A server may ask
-    // the client something, and must get an answer: ping gets an empty result, and anything
-    // else, such as sampling, is refused, since minihax offered none of it. Notifications,
-    // such as progress or log messages, need no answer and are only logged.
+
+    // ON SERVER MESSAGE
+    // Handles "message", one from the server that is not the response being waited for. A
+    // server may ask the client something, and must get an answer: ping gets an empty
+    // result, and anything else, such as sampling, is refused, since minihax offered none of
+    // it. Notifications, such as progress or log messages, need no answer and are only
+    // logged. Throws if an answer cannot be sent.
+    //
     void OnServerMessage(JsonObject message) {
         string method = (string)message["method"];
         log($"MCP {Name}: received {method ?? "a reply nobody is waiting for"}",
@@ -235,6 +285,12 @@ public class McpServer: IDisposable {
         transport.Send(answer);
     }
 
+
+    // CUT
+    // Returns "text", a server's instructions, cut to MaxInstructions characters with a note
+    // saying so, or null if there is no text. Every request sends them, so a long one would
+    // cost tokens on every request.
+    //
     static string Cut(string text) {
         if(string.IsNullOrWhiteSpace(text)) {
             return null;
@@ -244,6 +300,10 @@ public class McpServer: IDisposable {
             : text.Substring(0, MaxInstructions) + "\n[cut: longer than minihax allows]";
     }
 
+
+    // DISPOSE
+    // Closes the connection, which for a stdio server ends its process.
+    //
     public void Dispose() {
         transport?.Dispose();
         transport = null;

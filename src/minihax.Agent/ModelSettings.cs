@@ -16,6 +16,11 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+
+// MODEL SETTINGS
+// The model and its reasoning settings, kept together with the catalog that says which
+// settings the model accepts, so that a request never asks for one it would refuse.
+//
 public class ModelSettings {
     const string StandardModel = "gpt-6-luna"; // override with MINIHAX_MODEL
 
@@ -35,8 +40,12 @@ public class ModelSettings {
 
     readonly Logger log; // the agent's log callback
 
-    // Starts with minihax's defaults, then fetches the endpoint's model catalog with codex,
-    // the agent's login. That is a web request, made once, here.
+
+    // CONSTRUCTOR
+    // Starts with minihax's defaults, then fetches the endpoint's model catalog with "codex",
+    // the agent's login. That is a web request, made once, here. Every change is logged to
+    // "log". A catalog that cannot be had is only logged, so this does not throw for it.
+    //
     public ModelSettings(Logger log, CodexClient codex) {
         this.log = log;
         DefaultModel = Environment.GetEnvironmentVariable("MINIHAX_MODEL") ?? StandardModel;
@@ -69,8 +78,12 @@ public class ModelSettings {
     public string Requested =>
         $"effort {Effort ?? "(left out)"}, summary {Summary ?? "(left out)"}";
 
+
+    // SET MODEL
+    // Switches to the model "id", and leaves effort out if the new model does not accept it.
     // Called by Agent.SetModel, once it has checked that there is no conversation. Any id is
-    // accepted; the endpoint says whether it knows it on the next request.
+    // accepted; the endpoint says whether it knows it on the next request. Does not throw.
+    //
     public void SetModel(string id) {
         Model = id;
         log($"Model set to {id}" + (ModelInfo == null
@@ -80,9 +93,12 @@ public class ModelSettings {
         CheckEffort();
     }
 
-    // Whether a request may ask for this effort with the current model. Leaving effort out
-    // (null) always may, and so may minihax's default for a model the catalog does not
-    // describe. Otherwise the catalog must list the effort for this model.
+
+    // IS EFFORT ALLOWED
+    // Returns true if a request may ask for "effort" with the current model. Leaving effort
+    // out (null) always may, and so may minihax's default for a model the catalog does not
+    // describe. Otherwise the catalog must list the effort for this model. Does not throw.
+    //
     public bool IsEffortAllowed(string effort) {
         if(effort == null) {
             return true;
@@ -91,8 +107,12 @@ public class ModelSettings {
         return info == null ? effort == DefaultEffort : info.Efforts.Contains(effort);
     }
 
-    // Choose the reasoning effort for the next request, or null to leave it out. Refuses one
-    // the current model does not accept, rather than sending something else instead.
+
+    // SET EFFORT
+    // Chooses "effort", the reasoning effort for the next request, or null to leave it out.
+    // Throws if "effort" is not a reasoning effort at all, or if the current model does not
+    // accept it: it refuses rather than sending something else instead.
+    //
     public void SetEffort(string effort) {
         if(effort != null && !EffortValues.Contains(effort)) {
             throw new ArgumentException(
@@ -111,7 +131,11 @@ public class ModelSettings {
             "from the next request");
     }
 
-    // Choose the reasoning summary for the next request, or null to ask for none.
+
+    // SET SUMMARY
+    // Chooses "summary", the reasoning summary setting for the next request, or null to ask
+    // for none. Throws if "summary" is not a summary setting.
+    //
     public void SetSummary(string summary) {
         if(summary != null && !SummaryValues.Contains(summary)) {
             throw new ArgumentException(
@@ -123,9 +147,13 @@ public class ModelSettings {
             "request");
     }
 
-    // Fetches the endpoint's model catalog (see Models.cs) and uses it. The constructor calls
-    // this. minihax works without a catalog, offering only the default efforts, so a failure
-    // is only logged, and AvailableModels stays null.
+
+    // DISCOVER
+    // Fetches the endpoint's model catalog (see Models.cs) with "codex" and uses it. The
+    // constructor calls this. minihax works without a catalog, offering only the default
+    // efforts, so a failure is only logged, and AvailableModels stays null. Does not throw
+    // for a catalog that cannot be had.
+    //
     void Discover(CodexClient codex) {
         try {
             Fetch(codex);
@@ -134,8 +162,12 @@ public class ModelSettings {
         }
     }
 
-    // Discover's work. Each failure is logged with its detail where it happens, then thrown
-    // for Discover to sum up.
+
+    // FETCH
+    // Discover's work: gets the catalog with "codex" and uses it. Each failure is logged with
+    // its detail where it happens, then thrown for Discover to sum up. So this throws if the
+    // request fails, the endpoint refuses it, or the reply is not a catalog.
+    //
     void Fetch(CodexClient codex) {
         string url = codex.ModelsUrl;
         string body;
@@ -158,7 +190,12 @@ public class ModelSettings {
         UseCatalog(body);
     }
 
-    // Reads a fetched catalog and keeps it. Throws if the text is not a catalog.
+
+    // USE CATALOG
+    // Reads "body", a fetched catalog, keeps it as AvailableModels and logs what it holds.
+    // Then leaves effort out if the current model does not accept it. Throws if the text is
+    // not a catalog.
+    //
     void UseCatalog(string body) {
         List<ModelInfo> models;
         try {
@@ -180,8 +217,12 @@ public class ModelSettings {
         CheckEffort();
     }
 
+
+    // CHECK EFFORT
     // After the model or the catalog changes: if the current model does not accept the chosen
-    // effort, leave effort out instead, and say so. Sending it would only fail.
+    // effort, leave effort out instead, and say so in the log and EffortNote. Sending it would
+    // only fail.
+    //
     void CheckEffort() {
         if(IsEffortAllowed(Effort)) {
             return;
@@ -192,9 +233,13 @@ public class ModelSettings {
         Effort = null;
     }
 
-    // The "reasoning" object a request sends: how hard the model thinks, and whether it writes
-    // a readable summary of that thinking. A setting left at the model's default is left out,
-    // so the server picks; with both left out there is no object at all, and this is null.
+
+    // REASONING
+    // 4. Returns the "reasoning" object a request sends: how hard the model thinks, and
+    //    whether it writes a readable summary of that thinking. A setting left at the model's
+    //    default is left out, so the server picks; with both left out there is no object at
+    //    all, and this returns null.
+    //
     public JsonObject Reasoning() {
         var reasoning = new JsonObject();
         if(Effort != null) {
@@ -206,16 +251,23 @@ public class ModelSettings {
         return reasoning.Count > 0 ? reasoning : null;
     }
 
-    // What was asked for and what the server says it used, side by side, for step 5's log.
-    // They can differ, as when effort was left out and the model chose its own.
+
+    // COMPARE
+    // 5. Returns what was asked for and what "response" says the server used, side by side,
+    //    for step 5's log. They can differ, as when effort was left out and the model chose
+    //    its own. Does not throw.
+    //
     public string Compare(JsonNode response) {
         JsonNode reported = response["reasoning"];
         return $"asked for {Requested}; the API reports effort {Field(reported, "effort")}, " +
                $"summary {Field(reported, "summary")}";
     }
 
-    // A field of the response's "reasoning" object as text: "null" if the server sent null,
-    // and "n/a" if it sent no such field.
+
+    // FIELD
+    // Returns the field "name" of "reasoning", the response's "reasoning" object, as text:
+    // "null" if the server sent null, and "n/a" if it sent no such field.
+    //
     static string Field(JsonNode reasoning, string name) {
         if(reasoning is not JsonObject fields || !fields.ContainsKey(name)) {
             return "n/a";
@@ -223,9 +275,13 @@ public class ModelSettings {
         return fields[name]?.ToString() ?? "null";
     }
 
-    // The readable summary of a reasoning item: the text of its "summary_text" parts, joined
-    // by blank lines, or "" if it has none. A summary is written for people by the server
-    // from the model's reasoning. It is not the reasoning itself, which stays encrypted.
+
+    // REASONING SUMMARY
+    // Returns the readable summary of "item", a reasoning item: the text of its "summary_text"
+    // parts, joined by blank lines, or "" if it has none. A summary is written for people by
+    // the server from the model's reasoning. It is not the reasoning itself, which stays
+    // encrypted. Does not throw.
+    //
     public static string ReasoningSummary(JsonNode item) {
         if(item?["summary"] is not JsonArray parts) {
             return "";
@@ -235,7 +291,11 @@ public class ModelSettings {
             .Select(part => (string)part["text"]));
     }
 
-    // An output item's type, and for reasoning what it holds, for step 5's log.
+
+    // DESCRIBE ITEM
+    // 5. Returns the type of "item", an output item, and for reasoning what it holds, for
+    //    step 5's log. Does not throw.
+    //
     public static string DescribeItem(JsonObject item) {
         string type = (string)item["type"];
         if(type != "reasoning") {

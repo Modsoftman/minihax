@@ -2,12 +2,21 @@
 
 using System.Linq;
 
+
+// MODELS COMMAND
 // /models: lists the models in the endpoint's catalog, which the agent fetched as it started.
+//
 public class ModelsCommand: Command {
     public override string Name => "/models";
 
     public override string Description => "list the endpoint's models";
 
+
+    // RUN
+    // Lists the models in the catalog of "agent", one line each with the efforts it accepts,
+    // and marks the current one. "parameter" is ignored. Returns the reply, which says so if
+    // there is no catalog. Does not throw.
+    //
     public override CommandResult Run(Agent agent, string parameter) {
         ModelSettings settings = agent.Settings;
         if(settings.AvailableModels == null) {

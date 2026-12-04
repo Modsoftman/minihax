@@ -8,8 +8,11 @@
 using System;
 using System.Text.Json.Nodes;
 
+
+// TOOL
 // One tool the model can call. Subclasses say what the tool is and do the work in Run; this
 // class turns that into the definition the model receives and the text it reads back.
+//
 public abstract class Tool {
     // The name the model calls the tool by.
     public abstract string Name { get; }
@@ -21,12 +24,20 @@ public abstract class Tool {
     // A JSON schema for the tool's arguments: an object with one property per parameter.
     protected abstract string ParametersJson { get; }
 
-    // Does the work and returns the text the model sees. Throwing is fine: Execute turns the
-    // exception into an error message.
+
+    // RUN
+    // Does the work, with "args", the arguments the model passed, as a JSON object. Returns
+    // the text the model sees. Throwing is fine, for any mistake in the arguments or failure
+    // of the work: Execute turns the exception into an error message.
+    //
     protected abstract string Run(JsonObject args);
 
-    // The tool's definition exactly as a request sends it. "strict": false keeps optional
-    // parameters optional: in strict mode the API makes every parameter required.
+
+    // DEFINITION
+    // Returns the tool's definition exactly as a request sends it: step 2 logs it, and step 4
+    // sends it. "strict": false keeps optional parameters optional: in strict mode the API
+    // makes every parameter required. Throws only if the subclass's ParametersJson is not JSON.
+    //
     public JsonObject Definition() {
         return new JsonObject {
             ["type"] = "function",
@@ -37,8 +48,12 @@ public abstract class Tool {
         };
     }
 
-    // Runs the tool on the model's JSON arguments. Errors are returned as text, not thrown:
-    // the model reads them and can try something else, and the loop goes on.
+
+    // EXECUTE
+    // 6. Runs the tool on "argumentsJson", the arguments of the model's call as JSON text.
+    //    Returns the text the model sees. Errors are returned as text, not thrown: the model
+    //    reads them and can try something else, and the loop goes on.
+    //
     public string Execute(string argumentsJson) {
         try {
             return Run(JsonNode.Parse(argumentsJson).AsObject());
@@ -47,7 +62,11 @@ public abstract class Tool {
         }
     }
 
-    // A string argument the model must pass. Throws with a message the model can act on.
+
+    // REQUIRED
+    // Returns the string argument called "name" in "args", one the model must pass. Throws if
+    // it is missing, with a message the model can act on.
+    //
     protected static string Required(JsonObject args, string name) {
         return (string)args[name] ??
             throw new ArgumentException($"missing '{name}' argument");

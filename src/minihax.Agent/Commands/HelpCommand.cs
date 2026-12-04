@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-// /help: lists the commands.
+
+// HELP COMMAND
+// /help: lists the commands, one line each, from what Commands found by reflection.
+//
 public class HelpCommand: Command {
     public override string Name => "/help";
 

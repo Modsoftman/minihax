@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-// /exit: asks the front end to quit. Only the front end knows how.
+
+// EXIT COMMAND
+// /exit: asks the front end to quit, by setting Exit in its result. The agent does not quit
+// itself, because only the front end knows how.
+//
 public class ExitCommand: Command {
     public override string Name => "/exit";
 

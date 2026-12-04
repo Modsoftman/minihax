@@ -14,6 +14,10 @@
 using System;
 using System.IO;
 
+
+// MINIHAX HOME
+// Where ~/.minihax is, how to set it up, and how to show a path in it.
+//
 public static class MinihaxHome {
     // The folder's full path. Read each time, so a test can change $MINIHAX_HOME.
     public static string Folder =>
@@ -21,9 +25,13 @@ public static class MinihaxHome {
                          Path.Combine(Environment.GetFolderPath(
                              Environment.SpecialFolder.UserProfile), ".minihax"));
 
+
+    // ENSURE CREATED
     // Creates the folder if need be, and writes the default mcp.json, built into this library,
     // if there is no mcp.json. One that is there is left exactly as it is, so a server the
-    // user took out stays out. Writing it is logged, with the file as the detail.
+    // user took out stays out. Writing it is logged to "log", with the file as the detail.
+    // Throws if the folder or the file cannot be written.
+    //
     public static void EnsureCreated(Logger log) {
         Directory.CreateDirectory(Folder);
         string mcp = McpConfig.FilePath;
@@ -38,8 +46,12 @@ public static class MinihaxHome {
         log($"MCP: wrote the default {Display(mcp)}", File.ReadAllText(mcp));
     }
 
-    // A path in the folder as people see it, such as ~/.minihax/mcp.json, with / between
-    // folders. Another path is returned as it is.
+
+    // DISPLAY
+    // Returns "path", if it is in the folder, as people see it, such as ~/.minihax/mcp.json,
+    // with / between folders. Another path is returned as it is. Throws only if "path" is not
+    // a valid path.
+    //
     public static string Display(string path) {
         string relative = Path.GetRelativePath(Folder, path);
         if(relative == ".") {

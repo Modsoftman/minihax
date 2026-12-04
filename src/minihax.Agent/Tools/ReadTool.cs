@@ -4,7 +4,12 @@ using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
 
-// Returns a file's lines in `cat -n` style, from hax's read tool (src/tools/read.c).
+
+// READ TOOL
+// Returns a file's lines in `cat -n` style, from hax's read tool (src/tools/read.c). The line
+// numbers let the model point at a line, and offset and limit let it read a long file in
+// pieces rather than fill the context with all of it.
+//
 public class ReadTool: Tool {
     const int MaxLines = 2000;   // the caps, as in hax
     const int MaxChars = 100000;
@@ -32,6 +37,13 @@ public class ReadTool: Tool {
         }
         """;
 
+
+    // RUN
+    // Returns the lines of the file "args" path, numbered, from line "args" offset for at most
+    // "args" limit lines, and never more than MaxLines lines or about MaxChars characters.
+    // Throws if there is no path or the file cannot be read; Execute turns that into an error
+    // for the model.
+    //
     protected override string Run(JsonObject args) {
         string path = Required(args, "path");
         int offset = (int?)args["offset"] ?? 1;

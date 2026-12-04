@@ -17,9 +17,17 @@ using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 
+
+// PROMPT PART
 // One part of the system prompt: its name, where its text came from, and the text.
+//
 public record PromptPart(string Name, string Source, string Text);
 
+
+// SYSTEM CONTEXT
+// Which parts of the system context are included, and how the system prompt's parts are
+// made for step 1.
+//
 public class SystemContext {
     // The seven parts: five that can be in the system prompt, MCP Tools, then the tool
     // definitions of step 2. MCP Tools is everything from the MCP servers: their instructions,
@@ -70,9 +78,14 @@ public class SystemContext {
     readonly string publicIp; // as the internet sees this machine (PublicIp.cs)
     readonly HashSet<string> omittedParts = new HashSet<string> { ModelGuidance };
 
-    // Finds this machine's public IP address, for the Environment part, by asking a web
-    // service. That is done once, here, not each time the prompt is built, since it means a
-    // web request. httpHandler is for tests, as in Agent.
+
+    // CONSTRUCTOR
+    // Keeps "log", "settings", the model the Environment part names, and "mcpServers", whose
+    // instructions are the MCP Tools part. Finds this machine's public IP address, for the
+    // Environment part, by asking a web service. That is done once, here, not each time the
+    // prompt is built, since it means a web request. "httpHandler" is for tests, as in Agent.
+    // An address that cannot be found is only logged, so this does not throw for it.
+    //
     public SystemContext(Logger log, ModelSettings settings,
                          McpServerConnections mcpServers, HttpMessageHandler httpHandler) {
         this.log = log;
@@ -96,9 +109,14 @@ public class SystemContext {
                    : tool is MemoryTool ? MemoryPart
                    : ToolDefinitionsPart);
 
-    // Puts one of PartNames in every request, or leaves it out. Including one guidance part
-    // leaves the other out. Returns false if the part was already so. Throws if it would
-    // change during a conversation, which the agent says.
+
+    // INCLUDE
+    // Puts "name", one of PartNames, in every request if "included" is true, or leaves it
+    // out. Including one guidance part leaves the other out. "duringConversation", which the
+    // agent says, is true if a conversation has started. Returns false if the part was
+    // already so, and true if it changed. Throws if there is no such part, if it would change
+    // during a conversation, or if it is Model guidance and the model has none.
+    //
     public bool Include(string name, bool included, bool duringConversation) {
         if(!PartNames.Contains(name)) {
             throw new ArgumentException($"There is no part called {name}.");
@@ -127,11 +145,14 @@ public class SystemContext {
         return true;
     }
 
-    // The parts of the system prompt, in order: guidance (Fixed or Model), facts about this
-    // machine, ./AGENTS.md if there is one, the memory index (Memories.cs), then what
-    // the MCP servers asked the model to know, if any did. Each is logged, or logged as
-    // omitted; only the included ones are returned. conversationId is the conversation the
-    // memory tools save in.
+
+    // BUILD
+    // 1. Makes the parts of the system prompt, in order: guidance (Fixed or Model), facts
+    //    about this machine, ./AGENTS.md if there is one, the memory index (Memories.cs), then
+    //    what the MCP servers asked the model to know, if any did. Each is logged, or logged
+    //    as omitted. "conversationId" is the conversation the memory tools save in. Returns
+    //    only the included parts. Throws if AGENTS.md or the memory index cannot be read.
+    //
     public List<PromptPart> Build(string conversationId) {
         FallBackToFixedGuidance();
         var parts = new List<PromptPart>();
@@ -157,9 +178,12 @@ public class SystemContext {
         return parts;
     }
 
-    // Model guidance can stop being available while it is included: after a switch to a model
-    // the catalog has none for, or a new catalog. Fixed guidance then takes its place. It does
-    // not switch back by itself.
+
+    // FALL BACK TO FIXED GUIDANCE
+    // 1. Model guidance can stop being available while it is included: after a switch to a
+    //    model the catalog has none for, or a new catalog. Fixed guidance then takes its
+    //    place, and the log says so. It does not switch back by itself.
+    //
     void FallBackToFixedGuidance() {
         if(IsIncluded(ModelGuidance) && !IsAvailable(ModelGuidance)) {
             omittedParts.Add(ModelGuidance);
@@ -169,6 +193,11 @@ public class SystemContext {
         }
     }
 
+
+    // MAKE ENVIRONMENT
+    // Returns the Environment part: facts about this machine that the model cannot find with
+    // its tools, such as the working directory and the model's own name.
+    //
     PromptPart MakeEnvironment() =>
         new PromptPart(EnvironmentPart, "this machine, read when the prompt is built",
             "# Environment\n\n" +
@@ -178,7 +207,12 @@ public class SystemContext {
             $"- Public IP address: {publicIp}\n" +
             $"- Model: {settings.Model}");
 
-    // Coding models tend to open AGENTS.md first, so say it is already here in full.
+
+    // MAKE PROJECT CONTEXT
+    // Returns the Project Context part: the whole of ./AGENTS.md. Coding models tend to open
+    // AGENTS.md first, so it says it is already here in full. Throws if the file cannot be
+    // read.
+    //
     static PromptPart MakeProjectContext() =>
         new PromptPart(ProjectContext, AgentsMd,
             "# Project Context\n\n" +
@@ -187,8 +221,12 @@ public class SystemContext {
             $"## {AgentsMd}\n\n" +
             File.ReadAllText(AgentsMd));
 
-    // A server's instructions are text it wrote, which goes to the model unchecked, as its
-    // tools' descriptions do. Claude Code does the same.
+
+    // MAKE MCP INSTRUCTIONS
+    // Returns the MCP Tools part: the instructions the MCP servers gave. A server's
+    // instructions are text it wrote, which goes to the model unchecked, as its tools'
+    // descriptions do. Claude Code does the same.
+    //
     PromptPart MakeMcpInstructions() =>
         new PromptPart(McpToolsPart, "replies from MCP servers",
             "# MCP Server Instructions\n\n" +
@@ -196,8 +234,11 @@ public class SystemContext {
             "instructions for using their tools:\n\n" +
             mcpServers.Instructions);
 
-    // Logs each part that is included, with its text as the detail; then each that was left
-    // out, and each included part that has nothing to hold.
+
+    // LOG PARTS
+    // 1. Logs each of "parts" that is included, with its text as the detail; then each part
+    //    that was left out, and each included part that has nothing to hold.
+    //
     void LogParts(List<PromptPart> parts) {
         foreach(PromptPart part in parts.Where(part => IsIncluded(part.Name))) {
             log($"1. System prompt part: {part.Name}, from {part.Source} " +

@@ -6,7 +6,10 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 
+
+// LIST TOOL
 // Lists one folder's entries: folders first, then files.
+//
 public class ListTool: Tool {
     const int MaxEntries = 1000;
 
@@ -26,6 +29,12 @@ public class ListTool: Tool {
         }
         """;
 
+
+    // RUN
+    // Returns the entries of the folder "args" path, or the working directory, one to a line,
+    // at most MaxEntries of them. Throws if the folder does not exist or cannot be read;
+    // Execute turns that into an error for the model.
+    //
     protected override string Run(JsonObject args) {
         string path = (string)args["path"] ?? ".";
         List<string> entries = Directory.EnumerateDirectories(path, "*", Files.Enumeration)

@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 
+
+// STAT TOOL
 // Describes a file or folder without reading it, one `name: value` per line. A file's line
 // count tells the model whether read will need offset and limit.
+//
 public class StatTool: Tool {
     public override string Name => "stat";
 
@@ -24,6 +27,13 @@ public class StatTool: Tool {
         }
         """;
 
+
+    // RUN
+    // Returns a description of "args" path: for a file its size, lines and when it changed,
+    // for a folder how much it holds directly. A path that does not exist gets an error as
+    // text. Throws if there is no path or the file cannot be read; Execute turns that into an
+    // error for the model.
+    //
     protected override string Run(JsonObject args) {
         string path = Required(args, "path");
         if(File.Exists(path)) {

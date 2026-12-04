@@ -13,6 +13,10 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 
+
+// PUBLIC IP
+// Asks a web service for this machine's public IP address.
+//
 public static class PublicIp {
     // Answers a GET with the caller's address and nothing else. It is free and needs no key.
     public const string Url = "https://api.ipify.org";
@@ -20,8 +24,13 @@ public static class PublicIp {
     // Short, because the agent waits for this before it can start.
     static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
-    // Returns the address, or "unknown" with the reason, for example when offline. Tests
-    // pass httpHandler, which answers in place of the network.
+
+    // FIND
+    // Asks Url for the address and logs what it found to "log". Tests pass "httpHandler",
+    // which answers in place of the network; otherwise it is null. Returns the address, or
+    // "unknown" with the reason, for example when offline. The address is only a detail for
+    // the model, so a failure is logged and returned rather than thrown.
+    //
     public static string Find(Logger log, HttpMessageHandler httpHandler) {
         try {
             using var http = httpHandler == null ? new HttpClient()

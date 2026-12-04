@@ -16,6 +16,10 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 
+
+// MCP STDIO TRANSPORT
+// The connection to one MCP server that minihax runs as a child process.
+//
 public class McpStdioTransport: McpTransport {
     const int MaxStderr = 4000; // characters of the server's standard error kept
 
@@ -26,7 +30,13 @@ public class McpStdioTransport: McpTransport {
     // time limit, so the thread reads and Request waits on this, which can.
     readonly BlockingCollection<string> lines = new BlockingCollection<string>();
 
-    // Starts the server. Throws Win32Exception if the command cannot be found.
+
+    // CONSTRUCTOR
+    // Starts the server: runs "command" with "args", in the working directory, with "env"
+    // added to minihax's own environment variables. Then starts the thread that reads its
+    // output, and collects its standard error. Throws if the command cannot be found or
+    // started.
+    //
     public McpStdioTransport(string command, IReadOnlyList<string> args,
                              IReadOnlyDictionary<string, string> env) {
         var start = new ProcessStartInfo(command) {
@@ -55,6 +65,11 @@ public class McpStdioTransport: McpTransport {
         new Thread(ReadLines) { IsBackground = true, Name = "MCP " + command }.Start();
     }
 
+
+    // READ LINES
+    // Runs on its own thread: adds each line the server writes to lines, until the process
+    // closes its output, then marks lines complete so Request knows the server has ended.
+    //
     void ReadLines() {
         string line;
         while((line = process.StandardOutput.ReadLine()) != null) {
@@ -63,6 +78,11 @@ public class McpStdioTransport: McpTransport {
         lines.CompleteAdding(); // the process has closed its output, so it has ended
     }
 
+
+    // KEEP STDERR
+    // Adds "line", one the server wrote to standard error, to the last MaxStderr characters
+    // kept; null, which means the stream ended, is ignored.
+    //
     void KeepStderr(string line) {
         if(line == null) {
             return;
@@ -75,7 +95,11 @@ public class McpStdioTransport: McpTransport {
         }
     }
 
-    // What the server last wrote to standard error, for an error message.
+
+    // STDERR NOTE
+    // Returns what the server last wrote to standard error, as a sentence to add to an error
+    // message, or "" if it wrote nothing.
+    //
     string StderrNote() {
         lock(stderr) {
             string text = stderr.ToString().Trim();
@@ -83,6 +107,12 @@ public class McpStdioTransport: McpTransport {
         }
     }
 
+
+    // REQUEST
+    // Writes "request" to the server and reads its lines until the response to it. Other
+    // messages go to "other". Returns the response. Throws if "timeout" passes first, or if
+    // the server's process has ended.
+    //
     public override JsonObject Request(JsonObject request, TimeSpan timeout,
                                        Action<JsonObject> other) {
         Send(request);
@@ -110,6 +140,11 @@ public class McpStdioTransport: McpTransport {
         }
     }
 
+
+    // SEND
+    // Writes "message" to the server's standard input as one line. Throws if the server's
+    // process has ended.
+    //
     public override void Send(JsonObject message) {
         try {
             process.StandardInput.WriteLine(message.ToJsonString());
@@ -118,8 +153,11 @@ public class McpStdioTransport: McpTransport {
         }
     }
 
+
+    // DISPOSE
     // Closing standard input asks the server to stop. One that does not is ended, with any
     // processes it started, such as the node behind npx.
+    //
     public override void Dispose() {
         try {
             process.StandardInput.Close();

@@ -25,10 +25,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
+
+// MCP SERVER CONFIG
 // One server's entry. An "http" server has Url and Headers; a "stdio" server has Command, Args
 // and Env, the environment variables its process gets besides minihax's own. An entry that
 // cannot be used has only its Name and the Error that says why, so the other servers still
 // connect.
+//
 public record McpServerConfig(
     string Name, string Type,
     string Url, IReadOnlyDictionary<string, string> Headers,
@@ -40,6 +43,10 @@ public record McpServerConfig(
                          : McpConfig.DisplayPath;
 }
 
+
+// MCP CONFIG
+// Reads ~/.minihax/mcp.json into one McpServerConfig per server.
+//
 public static class McpConfig {
     // The file's full path, and as it is shown to people and the model: ~/.minihax/mcp.json.
     public static string FilePath => Path.Combine(MinihaxHome.Folder, "mcp.json");
@@ -49,9 +56,13 @@ public static class McpConfig {
     // the API allows only these characters in a tool's name.
     static readonly Regex ServerName = new Regex("^[A-Za-z0-9_-]{1,32}$");
 
-    // Reads the file. No file means no servers. Throws InvalidOperationException, with a
-    // message that says what is wrong, for a file that cannot be used at all; an entry that
-    // cannot be used comes back with its Error.
+
+    // LOAD
+    // Reads the file at "path", or at FilePath if it is null; the tests pass their own.
+    // Returns its servers, in the file's order; no file means no servers. An entry that
+    // cannot be used comes back with its Error. Throws, with a message that says what is
+    // wrong, only for a file that cannot be used at all.
+    //
     public static List<McpServerConfig> Load(string path = null) {
         path ??= FilePath;
         string shown = MinihaxHome.Display(path);
@@ -79,6 +90,12 @@ public static class McpConfig {
         return servers;
     }
 
+
+    // PARSE
+    // Reads "entry", the JSON of the server called "name", with each ${NAME} expanded.
+    // Returns the server's config. Throws, with a message that names the server, if the name
+    // or the entry cannot be used, so that Load can keep the message as the entry's Error.
+    //
     static McpServerConfig Parse(string name, JsonObject entry) {
         string where = $"Server \"{name}\" in {DisplayPath}";
         if(!ServerName.IsMatch(name)) {
@@ -113,7 +130,12 @@ public static class McpConfig {
                                    command, args, Strings(entry["env"]));
     }
 
-    // A JSON object of strings, such as "headers" or "env", with each value expanded.
+
+    // STRINGS
+    // Returns "node", a JSON object of strings such as "headers" or "env", as a dictionary,
+    // with each value expanded; an empty one if "node" is not an object. Throws if a value
+    // uses an environment variable that is not set.
+    //
     static Dictionary<string, string> Strings(JsonNode node) {
         var strings = new Dictionary<string, string>();
         foreach(var (key, value) in node as JsonObject ?? new JsonObject()) {
@@ -122,9 +144,12 @@ public static class McpConfig {
         return strings;
     }
 
-    // Replaces each ${NAME} with the environment variable NAME. An unset variable is an
-    // error, because a header such as "Bearer " with no key would only fail later, and less
-    // clearly.
+
+    // EXPAND
+    // Returns "value" with each ${NAME} replaced by the environment variable NAME, or null if
+    // "value" is null. Throws if a variable is not set, because a header such as "Bearer "
+    // with no key would only fail later, and less clearly.
+    //
     static string Expand(string value) {
         if(value == null) {
             return null;

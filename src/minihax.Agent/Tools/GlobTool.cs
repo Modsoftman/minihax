@@ -5,7 +5,11 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
+
+// GLOB TOOL
 // Finds files under a folder whose path, relative to that folder, matches a glob pattern.
+// It is how the model finds files by name without listing folder after folder.
+//
 public class GlobTool: Tool {
     const int MaxFiles = 1000;
 
@@ -30,6 +34,12 @@ public class GlobTool: Tool {
         }
         """;
 
+
+    // RUN
+    // Returns the paths of the files under "args" path whose relative path matches "args"
+    // pattern, one to a line, at most MaxFiles of them. Throws if there is no pattern or the
+    // folder cannot be read; Execute turns that into an error for the model.
+    //
     protected override string Run(JsonObject args) {
         Regex pattern = Files.GlobToRegex(Required(args, "pattern"));
         string path = (string)args["path"] ?? ".";

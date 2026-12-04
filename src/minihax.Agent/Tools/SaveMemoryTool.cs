@@ -2,8 +2,12 @@
 
 using System.Text.Json.Nodes;
 
+
+// SAVE MEMORY TOOL
 // Saves a memory (Memories.cs): writes its file, with front matter the harness makes,
-// and adds or updates its line in the index.
+// and adds or updates its line in the index. The model gives only the facts, so every
+// memory file has the same shape whichever model wrote it.
+//
 public class SaveMemoryTool: MemoryTool {
     public override string Name => "save_memory";
 

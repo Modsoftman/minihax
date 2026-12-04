@@ -14,6 +14,10 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
+
+// MCP TOOL
+// One tool of one MCP server, offered to the model under a name that says which server.
+//
 [NotDiscovered]
 public class McpTool: Tool {
     const int MaxNameLength = 64;
@@ -21,6 +25,12 @@ public class McpTool: Tool {
     readonly McpServer server;
     readonly string parametersJson;
 
+
+    // CONSTRUCTOR
+    // Keeps "server", which runs the tool, "name", the name the model sees, "serverName", the
+    // name the server knows, "description" and "parametersJson", the tool's schema. Only From
+    // calls it, once it has checked the definition.
+    //
     McpTool(McpServer server, string name, string serverName, string description,
             string parametersJson) {
         this.server = server;
@@ -43,8 +53,12 @@ public class McpTool: Tool {
 
     protected override string Run(JsonObject args) => server.CallTool(ServerName, args);
 
-    // A tool from one entry of a tools/list reply, or null, with the reason, if it cannot be
-    // offered to the model.
+
+    // FROM
+    // Makes a tool of "server" from "definition", one entry of its tools/list reply. Returns
+    // the tool, or null if it cannot be offered to the model, with "problem" set to the
+    // reason; "problem" is null otherwise. Does not throw for a bad entry.
+    //
     public static McpTool From(McpServer server, JsonObject definition, out string problem) {
         string serverName = (string)definition["name"];
         problem = null;

@@ -10,7 +10,10 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
+
+// FILES
 // Helpers for the tools that look at files.
+//
 public static class Files {
     // Folders that Under() does not walk into: version control data and build output. They
     // are large and almost never what the model is looking for. The list tool still shows
@@ -24,8 +27,12 @@ public static class Files {
         AttributesToSkip = 0,
     };
 
-    // Every file under a folder, depth first: the folder's own files in name order, then each
-    // subfolder in name order. It yields as it goes, so a caller can stop early.
+
+    // UNDER
+    // Returns every file under "folder", depth first: the folder's own files in name order,
+    // then each subfolder in name order, leaving out SkippedFolders. It yields as it goes, so
+    // a caller can stop early. Throws, as the caller reads it, if "folder" does not exist.
+    //
     public static IEnumerable<string> Under(string folder) {
         foreach(string file in Directory.EnumerateFiles(folder, "*", Enumeration)
                                         .Order(StringComparer.OrdinalIgnoreCase)) {
@@ -42,9 +49,12 @@ public static class Files {
         }
     }
 
-    // Turns a glob pattern into a regular expression that must match a whole path, with /
-    // between folders. "**/" may match no folders at all, so **/*.cs also finds a .cs file
-    // at the top.
+
+    // GLOB TO REGEX
+    // Returns "glob", a glob pattern, as a regular expression that must match a whole path,
+    // with / between folders. "**/" may match no folders at all, so **/*.cs also finds a .cs
+    // file at the top. Every other character matches only itself, so this does not throw.
+    //
     public static Regex GlobToRegex(string glob) {
         glob = glob.Replace('\\', '/');
         var regex = new StringBuilder("^");
@@ -70,8 +80,12 @@ public static class Files {
         return new Regex(regex.ToString(), RegexOptions.IgnoreCase);
     }
 
-    // A file is treated as binary if its first 8 KB hold a zero byte, which text almost
-    // never does. Its "lines" would only be noise to the model.
+
+    // IS BINARY
+    // Returns true if "file" is treated as binary: its first 8 KB hold a zero byte, which text
+    // almost never does. Its "lines" would only be noise to the model. Throws if the file
+    // cannot be opened.
+    //
     public static bool IsBinary(string file) {
         var buffer = new byte[8192];
         using FileStream stream = File.OpenRead(file);
@@ -79,8 +93,12 @@ public static class Files {
         return Array.IndexOf(buffer, (byte)0, 0, count) >= 0;
     }
 
-    // How tool results show a path: relative to the working directory, where the model's own
-    // relative paths resolve, with / between folders. A path outside it is shown in full.
+
+    // DISPLAY
+    // Returns "path" as tool results show it: relative to the working directory, where the
+    // model's own relative paths resolve, with / between folders. A path outside it is shown
+    // in full. Throws only if "path" is not a valid path.
+    //
     public static string Display(string path) {
         string relative = Path.GetRelativePath(Environment.CurrentDirectory, path);
         if(relative.StartsWith("..")) {

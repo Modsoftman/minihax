@@ -12,14 +12,24 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 
+
+// MCP SERVER CONNECTIONS
+// The list of MCP servers, made by ConnectAll, with what the agent needs from all of them
+// together.
+//
 public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
     McpServerConnections(IList<McpServer> servers): base(servers) {
     }
 
-    // Connects to every server in ~/.minihax/mcp.json, one after another. A server that cannot
-    // be reached is logged and kept, with no tools, so that /mcp can say why; the whole file is
-    // logged and left out if it cannot be read. MCP servers add tools, and minihax works
-    // without them. httpHandler is for tests.
+
+    // CONNECT ALL
+    // Connects to every server in ~/.minihax/mcp.json, one after another, and logs it all to
+    // "log". A server that cannot be reached is logged and kept, with no tools, so that /mcp
+    // can say why; the whole file is logged and left out if it cannot be read. MCP servers add
+    // tools, and minihax works without them, so this does not throw for any of that.
+    // "httpHandler" is for tests, which answer in place of the network; otherwise it is null.
+    // Returns the servers, in the file's order.
+    //
     public static McpServerConnections ConnectAll(Logger log,
                                         HttpMessageHandler httpHandler) {
         var servers = new List<McpServer>();
@@ -62,8 +72,11 @@ public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
         }
     }
 
+
+    // DISPOSE
     // Ends the servers minihax started, and tells HTTP servers that keep sessions that this
     // one is over.
+    //
     public void Dispose() {
         foreach(McpServer server in this) {
             server.Dispose();

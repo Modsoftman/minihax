@@ -22,9 +22,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 
+
+// CODEX CLIENT
 // The Codex endpoint, reached with the codex CLI's saved login. Every call is synchronous.
 // Only the constructor logs, and never the login itself: the headers hold the login, and the
 // agent logs what it sends and receives.
+//
 public class CodexClient {
     // Override with MINIHAX_API_URL.
     public const string DefaultApiUrl = "https://chatgpt.com/backend-api/codex/responses";
@@ -49,10 +52,14 @@ public class CodexClient {
     public string ModelsUrl => ApiUrl.Substring(0, ApiUrl.LastIndexOf('/')) +
                                "/models?client_version=" + CodexClientVersion;
 
-    // Reads the codex CLI's saved login, and logs where it came from and where requests go.
+
+    // CONSTRUCTOR
+    // Reads the codex CLI's saved login, and logs to "log" where it came from and where
+    // requests go. Tests pass the last two arguments: "httpHandler" answers requests in place
+    // of the network, and "authPath" replaces the codex login file. Null means the real ones.
     // Logs and throws if there is no login, or it cannot be read: minihax cannot work without
-    // one. Tests pass the last two arguments: httpHandler answers requests in place of the
-    // network, and authPath replaces the codex login file. Null means the real ones.
+    // one.
+    //
     public CodexClient(Logger log, HttpMessageHandler httpHandler,
                        string authPath) {
         // The smoke tests point the built apps at a fake server on localhost with this.
@@ -87,17 +94,27 @@ public class CodexClient {
         log($"Credentials read from {AuthPath}; requests go to {ApiUrl}");
     }
 
-    // Logs why there is no login, and returns the error for the constructor to throw.
+
+    // LOGIN ERROR
+    // Logs "message", why there is no login, to "log", and returns it as the error for the
+    // constructor to throw.
+    //
     static InvalidOperationException LoginError(Logger log, string message) {
         log(message);
         return new InvalidOperationException(message);
     }
 
-    // POST a JSON body and return the entire response body, once its last event has arrived.
-    // Along the way, each server-sent event of a successful reply is parsed and passed to
-    // onEvent (if not null) as soon as its line arrives, so a front end can show the reply
-    // while it is still being written. sessionId goes in the session-id header: the same id
-    // as the body's prompt_cache_key, as hax and the codex CLI send it.
+
+    // POST
+    // 4. Sends "body", the request's JSON, and 5. receives the reply. Returns the entire
+    //    response body, once its last event has arrived, and sets "status" to the HTTP
+    //    status. Along the way, each server-sent event of a successful reply is parsed and
+    //    passed to "onEvent" (if not null) as soon as its line arrives, so a front end can
+    //    show the reply while it is still being written. "sessionId" goes in the session-id
+    //    header: the same id as the body's prompt_cache_key, as hax and the codex CLI send
+    //    it. An error status is returned, not thrown; this throws if the endpoint cannot be
+    //    reached or the reply takes more than ten minutes.
+    //
     public string Post(string body, string sessionId, Action<JsonNode> onEvent, out int status) {
         var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl);
         AddHeaders(request);
@@ -125,9 +142,13 @@ public class CodexClient {
         return whole.ToString();
     }
 
-    // GET the model catalog (ModelsUrl) and return the entire response body. A model list is
-    // small, so this gives up after 30 seconds rather than the ten minutes a model's answer
-    // may take.
+
+    // GET MODELS
+    // Gets the model catalog (ModelsUrl). Returns the entire response body, and sets "status"
+    // to the HTTP status. A model list is small, so this gives up after 30 seconds rather
+    // than the ten minutes a model's answer may take. An error status is returned, not
+    // thrown; this throws if the endpoint cannot be reached in time.
+    //
     public string GetModels(out int status) {
         var request = new HttpRequestMessage(HttpMethod.Get, ModelsUrl);
         AddHeaders(request);
@@ -137,9 +158,12 @@ public class CodexClient {
         return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
     }
 
-    // The headers hax sends to the Codex endpoint (codex_auth_headers in
+
+    // ADD HEADERS
+    // Adds to "request" the headers hax sends to the Codex endpoint (codex_auth_headers in
     // src/providers/codex_auth.c, plus the codex entry in src/providers/registry.c). They hold
     // the login, so they are never logged.
+    //
     void AddHeaders(HttpRequestMessage request) {
         request.Headers.Add("Authorization", "Bearer " + accessToken);
         request.Headers.Add("chatgpt-account-id", accountId);
@@ -148,12 +172,16 @@ public class CodexClient {
         request.Headers.Add("User-Agent", $"codex_cli_rs/{CodexClientVersion} minihax");
     }
 
-    // Turn a buffered server-sent-event stream back into the single response object a
-    // non-streaming API would have returned. Each event is a "data: {json}" line.
-    // "response.output_item.done" events carry finished output items. The last
-    // "response.completed" (or failed/incomplete) event carries the response's status, its
-    // settings and its token usage. Every other event is an incremental piece of an item that
-    // a done event repeats in full, reasoning summary text included.
+
+    // SSE TO RESPONSE
+    // 5. Turns "sse", a buffered server-sent-event stream, back into the single response
+    //    object a non-streaming API would have returned. Each event is a "data: {json}" line.
+    //    "response.output_item.done" events carry finished output items. The last
+    //    "response.completed" (or failed/incomplete) event carries the response's status, its
+    //    settings and its token usage. Every other event is an incremental piece of an item
+    //    that a done event repeats in full, reasoning summary text included. Returns the
+    //    response, or null if the stream has no final event. Throws if an event is not JSON.
+    //
     public static JsonNode SseToResponse(string sse) {
         var output = new JsonArray();
         JsonNode response = null;

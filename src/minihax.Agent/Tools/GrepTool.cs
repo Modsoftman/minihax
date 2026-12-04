@@ -8,8 +8,11 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
+
+// GREP TOOL
 // Finds the lines that match a regular expression, in one file or in every file under a
-// folder.
+// folder. It is how the model finds where something is used without reading every file.
+//
 public class GrepTool: Tool {
     const int MaxMatches = 200;
     const int MaxLineChars = 300; // longer lines, such as minified code, are shortened
@@ -36,6 +39,14 @@ public class GrepTool: Tool {
         }
         """;
 
+
+    // RUN
+    // Searches "args" path, a file or a folder, for lines that match "args" pattern, in the
+    // files whose name matches "args" glob if one is given. Returns each match as
+    // path:line:text, at most MaxMatches of them. Throws if the pattern is missing or not a
+    // regular expression, a match takes too long, or a file cannot be read; Execute turns
+    // that into an error for the model.
+    //
     protected override string Run(JsonObject args) {
         // A badly written pattern can take practically forever on some lines. The loop cannot
         // cancel a tool, so each match gets a time limit instead.

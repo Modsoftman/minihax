@@ -22,19 +22,31 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 
+
+// MODEL INFO
 // One model in the endpoint's catalog. Listed is false for the models the catalog marks
 // "hide", which the codex CLI leaves out of its own model picker; they can still be typed in.
 // Efforts are the reasoning effort values the catalog says the model accepts, and
 // DefaultEffort the one it uses when a request leaves effort out (null if the catalog does
 // not say). BaseInstructions is the model's own guidance, or null if the catalog has none.
+//
 public record ModelInfo(string Id, string DisplayName, string Description, bool Listed,
                         IReadOnlyList<string> Efforts, string DefaultEffort,
                         string BaseInstructions = null);
 
+
+// MODELS
+// Reads the endpoint's model catalog, and finds a model in it.
+//
 public static class Models {
-    // Reads the catalog's JSON: {"models": [{"slug": ..., "supported_reasoning_levels":
-    // [{"effort": ...}], ...}]}. Keeps the catalog's order. Entries without a slug are skipped,
-    // and every other field may be missing. Throws if the text is not JSON or has no "models".
+
+
+    // PARSE
+    // Reads "json", the catalog's JSON: {"models": [{"slug": ..., "supported_reasoning_levels":
+    // [{"effort": ...}], ...}]}. Returns one ModelInfo for each entry, in the catalog's order.
+    // Entries without a slug are skipped, and every other field may be missing. Throws if the
+    // text is not JSON or has no "models".
+    //
     public static List<ModelInfo> Parse(string json) {
         JsonArray models = JsonNode.Parse(json)?["models"]?.AsArray()
             ?? throw new System.FormatException("The reply has no \"models\" list.");
@@ -65,8 +77,11 @@ public static class Models {
         return result;
     }
 
-    // The catalog's entry for this model, or null if the catalog has none (or there is no
-    // catalog yet, because discovery has not run or failed).
+
+    // FIND
+    // Returns the entry in "catalog" for the model "id", or null if the catalog has none, or
+    // if "catalog" is null because discovery has not run or failed. Does not throw.
+    //
     public static ModelInfo Find(IReadOnlyList<ModelInfo> catalog, string id) {
         return catalog?.FirstOrDefault(model => model.Id == id);
     }

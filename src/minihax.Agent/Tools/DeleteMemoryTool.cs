@@ -2,7 +2,11 @@
 
 using System.Text.Json.Nodes;
 
-// Deletes a memory (Memories.cs): its file and its line in the index.
+
+// DELETE MEMORY TOOL
+// Deletes a memory (Memories.cs): its file and its line in the index. Without it, a memory
+// that turned out wrong would mislead every later conversation.
+//
 public class DeleteMemoryTool: MemoryTool {
     public override string Name => "delete_memory";
 

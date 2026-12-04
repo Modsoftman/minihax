@@ -32,8 +32,11 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
+
+// MEMORIES
 // Reads and writes the memories, and builds the part of the system prompt that
 // describes them.
+//
 public static class Memories {
     public const string IndexName = "MEMORY.md";
 
@@ -122,10 +125,14 @@ public static class Memories {
         it still exists.
         """;
 
-    // The Memory part of the system prompt (a PromptPart, hence the name): the
-    // guidance above, then the index as it is on disk now, or a note that there is none.
-    // Step 1 calls this once per conversation and passes that conversation's id, which saved
-    // memories record. It never throws: an index that cannot be read is reported in the part.
+
+    // PROMPT PART
+    // 1. Returns the Memory part of the system prompt (a PromptPart, hence the name): the
+    //    guidance above, then the index as it is on disk now, or a note that there is none.
+    //    Step 1 calls this once per conversation and passes "sessionId", that conversation's
+    //    id, which saved memories record. It never throws: an index that cannot be read is
+    //    reported in the part.
+    //
     public static PromptPart PromptPart(string sessionId) {
         SessionId = sessionId;
         string text = "# Memory\n\n" + Guidance + "\n\n";
@@ -150,15 +157,26 @@ public static class Memories {
         return new PromptPart(SystemContext.MemoryPart, source, text);
     }
 
-    // The index with LF line endings, or null if there is none or it lists nothing. A missing
-    // folder or index is normal: it means nothing has been saved yet.
+
+    // READ INDEX
+    // Returns the index with LF line endings, or null if there is none or it lists nothing. A
+    // missing folder or index is normal: it means nothing has been saved yet. Throws if the
+    // index is there but cannot be read.
+    //
     public static string ReadIndex() {
         string text = string.Join("\n", IndexLines()).Trim();
         return text.Length == 0 ? null : text;
     }
 
-    // Writes a memory, replacing any memory of that name, and adds or updates its line in the
-    // index. Returns what changed and the index as it now stands, for the model.
+
+    // SAVE
+    // 6. The work of save_memory. Writes the memory "name", replacing any memory of that
+    //    name, with "description", its line in the index, "type", one of Types, and
+    //    "content", the fact itself in Markdown. Adds or updates its line in the index.
+    //    Returns what changed and the index as it now stands, for the model. Throws, with a
+    //    message the model can act on, if an argument is not allowed, or if a file cannot be
+    //    written.
+    //
     public static string Save(string name, string description, string type, string content) {
         string file = MemoryPath(name);
         description = description.Trim();
@@ -215,7 +233,12 @@ public static class Memories {
                $"{MinihaxHome.Display(file)}.\n\n{IndexReport()}";
     }
 
-    // A memory's whole file, front matter included.
+
+    // RECALL
+    // 6. The work of recall_memory. Returns the whole file of the memory "name", front matter
+    //    included. Throws if the name is not allowed or there is no such memory, with a
+    //    message that lists the memories there are.
+    //
     public static string Recall(string name) {
         string file = MemoryPath(name);
         if(!File.Exists(file)) {
@@ -224,8 +247,13 @@ public static class Memories {
         return File.ReadAllText(file);
     }
 
-    // Deletes a memory and its line in the index. An index line whose file has gone, or a
-    // file with no line, is still a memory to delete.
+
+    // DELETE
+    // 6. The work of delete_memory. Deletes the memory "name" and its line in the index. An
+    //    index line whose file has gone, or a file with no line, is still a memory to delete.
+    //    Returns what changed and the index as it now stands. Throws if the name is not
+    //    allowed, there is no such memory, or a file cannot be changed.
+    //
     public static string Delete(string name) {
         string file = MemoryPath(name);
         bool hadFile = File.Exists(file);
@@ -246,14 +274,21 @@ public static class Memories {
         return $"{what}\n\n{IndexReport()}";
     }
 
-    // The title an index line shows: build-environment becomes "Build environment".
+
+    // TITLE OF
+    // Returns the title an index line shows for the memory "name": build-environment becomes
+    // "Build environment".
+    //
     public static string TitleOf(string name) {
         string words = name.Replace('-', ' ');
         return char.ToUpperInvariant(words[0]) + words.Substring(1);
     }
 
-    // A value as YAML: plain when that is safe, as Claude Code writes them, otherwise in
-    // double quotes with backslash escapes.
+
+    // YAML
+    // Returns "value" as YAML: plain when that is safe, as Claude Code writes them, otherwise
+    // in double quotes with backslash escapes. Does not throw.
+    //
     public static string Yaml(string value) {
         if(PlainYaml.IsMatch(value) && !value.EndsWith(' ') &&
            !YamlKeywords.Contains(value.ToLowerInvariant())) {
@@ -272,8 +307,11 @@ public static class Memories {
         return quoted.Append('"').ToString();
     }
 
-    // The full path of a memory's file. Throws, with a message the model can act on, for a
-    // name that is not allowed.
+
+    // MEMORY PATH
+    // Returns the full path of the file of the memory "name". Throws, with a message the
+    // model can act on, for a name that is not allowed.
+    //
     static string MemoryPath(string name) {
         if(name.Length > MaxNameLength || !NamePattern.IsMatch(name)) {
             throw new ArgumentException(
@@ -298,7 +336,11 @@ public static class Memories {
         return path;
     }
 
-    // The error for a name with no memory, listing the memories there are.
+
+    // NO MEMORY
+    // Returns the error for "name" when there is no memory of that name, listing the
+    // memories there are, for the caller to throw.
+    //
     static ArgumentException NoMemory(string name) {
         string[] names = Directory.Exists(Folder)
             ? Directory.GetFiles(Folder, "*.md")
@@ -312,15 +354,23 @@ public static class Memories {
             : $"no memory named '{name}'; the memories are: {string.Join(", ", names)}");
     }
 
-    // The index as tool results report it, so the model knows the current state without the
-    // system prompt changing during the conversation.
+
+    // INDEX REPORT
+    // Returns the index as tool results report it, so the model knows the current state
+    // without the system prompt changing during the conversation. Throws if the index cannot
+    // be read.
+    //
     static string IndexReport() {
         string index = ReadIndex();
         return index == null ? "MEMORY.md now lists no memories." : $"MEMORY.md now:\n\n{index}";
     }
 
-    // The index's lines, or none if it does not exist. Reads an index edited by hand too:
-    // ReadAllText drops a byte order mark, and CRLF line endings become LF.
+
+    // INDEX LINES
+    // Returns the index's lines, or none if it does not exist. Reads an index edited by hand
+    // too: ReadAllText drops a byte order mark, and CRLF line endings become LF. Throws if the
+    // index is there but cannot be read.
+    //
     static List<string> IndexLines() {
         if(!File.Exists(IndexPath)) {
             return new List<string>();
@@ -333,21 +383,33 @@ public static class Memories {
         return lines;
     }
 
-    // Writes the index with LF line endings and no byte order mark. Lines that are not
-    // memory entries, such as notes written by hand, are kept as they were.
+
+    // WRITE INDEX
+    // Writes "lines" as the index, with LF line endings and no byte order mark. Lines that
+    // are not memory entries, such as notes written by hand, are kept as they were. Throws if
+    // the index cannot be written.
+    //
     static void WriteIndex(List<string> lines) {
         File.WriteAllText(IndexPath, lines.Count == 0 ? "" : string.Join("\n", lines) + "\n",
                           Utf8);
     }
 
-    // True if an index line is the entry for this memory: it starts "- [title](name.md)".
-    // The title may not hold an unescaped "]", so a link later in another memory's
-    // description never matches.
+
+    // IS ENTRY FOR
+    // Returns true if "line", a line of the index, is the entry for the memory "name": it
+    // starts "- [title](name.md)". The title may not hold an unescaped "]", so a link later in
+    // another memory's description never matches.
+    //
     static bool IsEntryFor(string line, string name) {
         return Regex.IsMatch(line, @"\A- \[(?:[^\]\\]|\\.)*\]\(" + Regex.Escape(name) + @"\.md\)",
                              RegexOptions.IgnoreCase);
     }
 
+
+    // IS LINE BREAK OR CONTROL
+    // Returns true if "c" is a control character or a Unicode line or paragraph separator,
+    // any of which would break a one-line value in the index or the front matter.
+    //
     static bool IsLineBreakOrControl(char c) {
         return char.IsControl(c) || c == '\u2028' || c == '\u2029'; // char.IsControl has U+0085
     }

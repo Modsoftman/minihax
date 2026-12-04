@@ -15,26 +15,50 @@
 using System;
 using System.Text.Json.Nodes;
 
+
+// MCP TRANSPORT
+// The base class of the two transports: what McpServer needs from a connection, whichever
+// way its messages travel.
+//
 public abstract class McpTransport: IDisposable {
-    // Sends a request and waits for its response: the message with the same id. A server may
+
+
+    // REQUEST
+    // Sends "request" and waits for its response: the message with the same id. A server may
     // send other messages first, such as a progress notification or a ping of its own, and
-    // each of those goes to other. Throws TimeoutException if no response comes in time.
+    // each of those goes to "other". Returns the response. Throws if no response comes within
+    // "timeout", or if the connection fails.
+    //
     public abstract JsonObject Request(JsonObject request, TimeSpan timeout,
                                        Action<JsonObject> other);
 
-    // Sends a message that gets no reply: a notification, or the answer to a server's request.
+
+    // SEND
+    // Sends "message", one that gets no reply: a notification, or the answer to a server's
+    // request. Throws if the connection fails.
+    //
     public abstract void Send(JsonObject message);
 
+
+    // DISPOSE
     // Closes the connection, and for a process, ends it.
+    //
     public abstract void Dispose();
 
-    // True if message is the response to request: it has the same id, and no method, since a
-    // message with a method is a request or notification from the server.
+
+    // IS RESPONSE TO
+    // Returns true if "message" is the response to "request": it has the same id, and no
+    // method, since a message with a method is a request or notification from the server.
+    //
     protected static bool IsResponseTo(JsonObject message, JsonObject request) {
         return message["method"] == null && JsonNode.DeepEquals(message["id"], request["id"]);
     }
 
-    // One message read from the server, or null if the text is not a JSON object.
+
+    // PARSE
+    // Returns "text", one message read from the server, as a JSON object, or null if it is not
+    // one. A server's stray output should not break the connection, so this does not throw.
+    //
     protected static JsonObject Parse(string text) {
         try {
             return JsonNode.Parse(text) as JsonObject;
