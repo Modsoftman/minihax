@@ -247,7 +247,7 @@ public class McpTests {
         string script = t.WriteFile("fake-mcp.ps1", StdioServerScript);
         t.WriteMcpConfig(new JsonObject {
             ["shout"] = new JsonObject {
-                ["command"] = "powershell",
+                ["command"] = Shell,
                 ["args"] = new JsonArray("-NoProfile", "-ExecutionPolicy", "Bypass",
                                          "-File", script),
             },
@@ -271,10 +271,16 @@ public class McpTests {
     public void StdioServer_ThatExits_ReportsItsStandardError() {
         using var t = new TestSetup();
         t.WriteMcpConfig(new JsonObject {
-            ["dies"] = new JsonObject {
-                ["command"] = "cmd",
-                ["args"] = new JsonArray("/c", "echo cannot start 1>&2 & exit 1"),
-            },
+            ["dies"] = OperatingSystem.IsWindows()
+                ? new JsonObject {
+                    ["command"] = "cmd",
+                    ["args"] = new JsonArray("/c", "echo cannot start 1>&2 & exit 1"),
+                  }
+                : new JsonObject {
+                    ["command"] = "pwsh",
+                    ["args"] = new JsonArray("-NoProfile", "-Command",
+                                             "[Console]::Error.WriteLine('cannot start'); exit 1"),
+                  },
         });
 
         McpServer server = t.CreateAgent().McpServers.Single();
@@ -283,6 +289,10 @@ public class McpTests {
         Assert.Contains("process ended", server.Error);
         Assert.Contains("cannot start", server.Error);
     }
+
+    // The same script has a different name on Windows, powershell, and elsewhere, where
+    // PowerShell 7 is pwsh.
+    static readonly string Shell = OperatingSystem.IsWindows() ? "powershell" : "pwsh";
 
     // The smallest stdio MCP server: answers initialize, tools/list and tools/call for one
     // tool, shout, which upper-cases its text. Notifications get no answer.
