@@ -701,4 +701,10 @@ There are two test projects. Run both with `dotnet test` from the top-level fold
 
 ### Conventions
 
-How the code is written, from principles to brace placement, is in [conventions.md](conventions.md).
+How the code is written, from principles to brace placement, is in [conventions.md](conventions.md). It is written to be used in other projects too, so these rules of minihax's own are here:
+
+- minihax is for teaching, so clarity matters more than features. Don't add retries, abstractions or extra files unless the change is the point of the lesson. Comments are written for a reader learning how agents work.
+- Agent logic goes in `minihax.Agent`, and UI code goes in `minihax.GUI`. Keep the library free of Windows-only packages, and keep it targeting plain `net10.0`.
+- The loop's steps are numbered 1–9. The numbers in `Agent.cs` comments, the log summaries, this document and `docs/literate/Agent.cs.html` must stay in step.
+- Every file in `src/minihax.Agent/` uses the fuller class and method comments, and tests for null with `is null` and `is not null`.
+- `Agent.cs` is the one literate file. Its literate document is [literate/Agent.cs.html](literate/Agent.cs.html), and any change to `Agent.cs` changes it in the same commit.

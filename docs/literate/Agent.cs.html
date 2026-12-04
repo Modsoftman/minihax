@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent.cs, literate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,650;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical essay, read slowly, like a chapter of a well-set programming book
+   IDEA Knuth's literate programs: prose that carries the code inline, in the code's own order
+   PICTURE the agent loop as a ring of steps 4-8, with 3 entering and 9 leaving
+   COLOUR white page, black ink, warm grey code panels, one vermilion for step numbers
+   TYPE Literata for reading, JetBrains Mono for code
+   LAYOUT one column: prose up to 68ch, code panels a little wider; stacks as is on a phone */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#141312);
+  --ink:light-dark(#1b1a19,#e8e5e0);
+  --mute:light-dark(#625e58,#a29d95);
+  --rule:light-dark(#e3e0db,#302d2a);
+  --panel:light-dark(#f6f5f2,#1c1b19);
+  --acc:light-dark(#c8341a,#ff7d5c);
+  --tint:light-dark(#f6d3c9,#5a2a1f);
+  --grey1:light-dark(#cfcbc4,#4a4642);
+  --grey2:light-dark(#e6e3de,#34312e);
+  --model:light-dark(#6b665f,#8f8981)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Literata,Georgia,"Times New Roman",serif;font-optical-sizing:auto;overflow-x:clip}
+main{max-width:900px;margin:0 auto;padding:clamp(28px,5vw,72px) max(5vw,16px) 96px}
+.prose,h1,h2,h3,p,ul,ol,dl,figure figcaption{max-width:68ch}
+h1{font-size:clamp(34px,5vw,50px);line-height:1.05;letter-spacing:-.02em;font-weight:650;margin:0 0 18px;text-wrap:balance}
+h2{font-size:27px;line-height:1.15;letter-spacing:-.01em;font-weight:650;margin:72px 0 6px;text-wrap:balance}
+h2 .sig{display:block;font:400 14px/1.5 "JetBrains Mono",Consolas,monospace;color:var(--mute);letter-spacing:0;margin-top:8px;overflow-wrap:anywhere}
+h3{font-size:19px;font-weight:650;margin:36px 0 4px}
+p{margin:0 0 14px}
+.lede{font-size:20px;line-height:1.55;color:var(--ink)}
+.meta{color:var(--mute);font-size:15px;margin-bottom:28px}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:.86em "JetBrains Mono",Consolas,monospace;overflow-wrap:anywhere}
+pre.code{margin:6px 0 26px;padding:14px 18px;background:var(--panel);border:1px solid var(--rule);border-radius:6px;overflow-x:auto;font:13.5px/1.6 "JetBrains Mono",Consolas,monospace;tab-size:4}
+pre.code code{font:inherit;overflow-wrap:normal}
+.k{font-weight:600}
+.s{color:var(--acc)}
+.c{color:var(--mute);font-style:italic}
+.step{display:inline-flex;align-items:center;justify-content:center;min-width:1.6em;height:1.6em;padding:0 .35em;border-radius:1em;background:var(--acc);color:var(--bg);font:600 13px/1 "JetBrains Mono",Consolas,monospace;vertical-align:.12em;margin-right:.35em;white-space:nowrap}
+nav.toc{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;padding:14px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin:8px 0 40px}
+nav.toc a{text-decoration:none;color:var(--mute);white-space:nowrap}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--ink);text-decoration:underline;text-decoration-color:var(--acc)}
+figure{margin:28px 0 34px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{color:var(--mute);font-size:15px;margin-top:10px}
+.wide{overflow-x:auto}
+dl.cast{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 22px;margin:10px 0 22px}
+dl.cast dt{font:14px/1.75 "JetBrains Mono",Consolas,monospace}
+dl.cast dd{margin:0}
+table.api{border-collapse:collapse;width:100%;max-width:68ch;margin:8px 0 24px;font-size:16px}
+table.api td{padding:7px 10px 7px 0;border-top:1px solid var(--rule);vertical-align:top}
+table.api td:first-child{font:13.5px/1.9 "JetBrains Mono",Consolas,monospace;white-space:nowrap;padding-right:18px}
+table.api tr.grp td{border-top:none;padding-top:18px;font:600 15px/1.4 Literata,Georgia,serif;color:var(--mute)}
+.bars{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;align-items:center;font-size:14px}
+.bar{display:flex;height:30px;border-radius:3px;overflow:hidden}
+.bar span{display:block;height:100%;border-right:2px solid var(--bg)}
+.under{position:relative;height:22px;font-size:13px;color:var(--mute)}
+.under i{position:absolute;left:0;top:3px;height:7px;border:1.5px solid var(--mute);border-top:none;font-style:normal}
+.under b{position:absolute;top:8px;left:0;font-weight:400;white-space:nowrap;padding-top:2px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin:0 0 12px}
+.key span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+ol.ctx{list-style:none;padding:0;margin:0;max-width:none;font:13.5px/1.5 "JetBrains Mono",Consolas,monospace;border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+ol.ctx li{display:grid;grid-template-columns:2.2em minmax(0,1fr) max-content;gap:12px;padding:9px 14px;border-top:1px solid var(--rule);align-items:baseline}
+ol.ctx li:first-child{border-top:none}
+ol.ctx .i{color:var(--mute)}
+ol.ctx .w{overflow-wrap:anywhere}
+ol.ctx .pl{color:var(--mute);white-space:nowrap}
+ol.ctx li.user{background:color-mix(in srgb,var(--tint) 45%,transparent)}
+ol.ctx li.tool{background:var(--panel)}
+.end{margin-top:72px;padding-top:18px;border-top:1px solid var(--rule);color:var(--mute);font-size:15px}
+@media(max-width:600px){body{font-size:16px}.lede{font-size:18px}pre.code{font-size:12.5px;padding:12px 12px;margin-inline:-4px}dl.cast{grid-template-columns:minmax(0,1fr);gap:0}dl.cast dd{margin-bottom:10px}ol.ctx li{grid-template-columns:1.6em minmax(0,1fr)}ol.ctx .pl{grid-column:2}table.api td:first-child{white-space:normal}}
+</style>
+</head>
+<body>
+<main>
+
+<h1>The agent, read from top to bottom</h1>
+<p class="lede">This is <code>src/minihax.Agent/Agent.cs</code> written out as an essay, in the manner of Donald Knuth's literate programming. The prose takes the place of the file's comment blocks, and the code appears exactly where it stands in the file, with the short comments at the ends of its lines. Join the code boxes together and you have the whole of <code>Agent.cs</code>, minus its comment lines, with nothing left out and nothing moved.</p>
+<p class="meta">Kept in step with Agent.cs: a change to the file changes this page too. If the two ever disagree, believe the code.</p>
+
+<figure>
+<div class="wide">
+<svg viewBox="0 0 920 440" role="img" aria-label="The agent loop. Once, in the constructor: step 1 builds the system prompt and step 2 defines the tools. For each prompt: step 3 appends it; steps 4 to 8 go round once per request while the model asks for tools; when it asks for none, step 9 returns the answer." style="min-width:620px;font-family:Literata,Georgia,serif">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker>
+</defs>
+<line x1="30" y1="190" x2="890" y2="190" stroke="var(--rule)" stroke-width="1.5"/>
+<g fill="none" stroke-width="2">
+<path d="M90,84 V124" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M90,174 V214" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M114,240 H304" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M354,240 H534" stroke="var(--acc)" marker-end="url(#aa)"/>
+<path d="M584,240 C690,240 770,252 770,279" stroke="var(--acc)" marker-end="url(#aa)"/>
+<path d="M770,329 C770,360 690,370 586,370" stroke="var(--acc)" marker-end="url(#aa)"/>
+<path d="M536,370 H356" stroke="var(--acc)" marker-end="url(#aa)"/>
+<path d="M313,353 C266,330 266,280 311,258" stroke="var(--acc)" stroke-dasharray="6 5" marker-end="url(#aa)"/>
+<path d="M306,370 H116" stroke="var(--ink)" marker-end="url(#ah)"/>
+</g>
+<g stroke-width="2" fill="var(--bg)">
+<circle cx="90" cy="60" r="22" stroke="var(--ink)"/>
+<circle cx="90" cy="150" r="22" stroke="var(--ink)"/>
+<circle cx="90" cy="240" r="22" stroke="var(--ink)"/>
+<circle cx="330" cy="240" r="22" stroke="var(--acc)"/>
+<circle cx="560" cy="240" r="22" stroke="var(--acc)"/>
+<circle cx="770" cy="305" r="22" stroke="var(--acc)"/>
+<circle cx="560" cy="370" r="22" stroke="var(--acc)"/>
+<circle cx="330" cy="370" r="22" stroke="var(--acc)"/>
+<circle cx="90" cy="370" r="22" stroke="var(--ink)"/>
+</g>
+<g font-family="JetBrains Mono,Consolas,monospace" font-size="17" font-weight="600" text-anchor="middle" fill="var(--ink)">
+<text x="90" y="66">1</text><text x="90" y="156">2</text><text x="90" y="246">3</text><text x="330" y="246">4</text><text x="560" y="246">5</text><text x="770" y="311">6</text><text x="560" y="376">7</text><text x="330" y="376">8</text><text x="90" y="376">9</text>
+</g>
+<g font-size="15" text-anchor="middle" fill="var(--ink)">
+<text x="124" y="65" text-anchor="start">Build the system prompt</text>
+<text x="124" y="155" text-anchor="start">Define the tools</text>
+<text x="124" y="228" text-anchor="start">Append the prompt</text>
+<text x="330" y="208">Submit the context</text>
+<text x="560" y="208">Receive the response</text>
+<text x="804" y="310" text-anchor="start">Run tools</text>
+<text x="560" y="416">Append output, results</text>
+<text x="330" y="416">Tool calls?</text>
+<text x="90" y="416">Return the answer</text>
+</g>
+<g font-size="14" fill="var(--mute)">
+<text x="890" y="66" text-anchor="end">once, in the constructor</text>
+<text x="890" y="416" text-anchor="end">for each prompt, in Ask()</text>
+<text x="256" y="310" text-anchor="end">yes: again</text>
+<text x="211" y="360" text-anchor="middle">no</text>
+<text x="545" y="310" text-anchor="middle">one request each time round</text>
+</g>
+</svg>
+</div>
+<figcaption>Steps 1 and 2, the system prompt and the tools, are done once, by the constructor. Then each prompt is one turn: step 3 adds the prompt to the context, steps 4 to 8 make a request and go round again for as long as the model asks for tools, and step 9 returns the answer.</figcaption>
+</figure>
+
+<nav class="toc" aria-label="Sections">
+<a href="#essay">What a harness is</a><a href="#usings">Usings</a><a href="#class">The class</a><a href="#fields">Fields</a><a href="#constructor">Constructor</a><a href="#start">StartConversation</a><a href="#clear">Clear</a><a href="#build-system-prompt">BuildSystemPrompt</a><a href="#ask">Ask</a><a href="#build-request">BuildRequest</a><a href="#submit">Submit</a><a href="#record-usage">RecordUsage</a><a href="#log-output">LogOutput</a><a href="#run-tool-calls">RunToolCalls</a><a href="#run-tool-call">RunToolCall</a><a href="#append">AppendOutputAndResults</a><a href="#final-answer">FinalAnswer</a><a href="#add-to-context">AddToContext</a><a href="#include-part">IncludePart</a><a href="#set-model">SetModel</a><a href="#report-context">ReportContext</a><a href="#dispose">Dispose</a>
+</nav>
+
+<h2 id="essay">What a harness is</h2>
+<p>The file opens with its licence, MIT, and a note that it is written in the literate style. minihax is a small agentic coding harness for teaching, derived from Oleksandr Chekhovskyi's <a href="https://github.com/OleksandrChekhovskyi/hax">hax</a>. This file is the agent itself, and like this page it is meant to be read from top to bottom.</p>
+<p>A language model only turns tokens into tokens. It remembers nothing between requests, and it cannot touch anything: not a file, not a network, not a clock. A harness supplies both of the things it lacks. It keeps the conversation and sends all of it with every request, which is how the model appears to remember. And when the model's reply asks for a tool to be run, the harness runs it and sends back the result, which is how the model appears to act. Doing that until the model has nothing more to ask for is the <em>agent loop</em>, and it has nine steps:</p>
+<ol>
+<li>construct the system prompt</li>
+<li>define the tools</li>
+<li>append the user prompt</li>
+<li>submit the context to the model</li>
+<li>receive and process the response</li>
+<li>execute the requested tool calls</li>
+<li>append the response and the tool results to the context</li>
+<li>repeat 4 to 8 until a response has no tool calls</li>
+<li>return the final response</li>
+</ol>
+<p>The constructor does steps 1 and 2 (and <code>Clear()</code> does step 1 again), while <code>Ask()</code> does steps 3 to 9 for each prompt. The comments in the source, the lines of the log, <code>docs/architecture.md</code> and this page all use these same numbers.</p>
+<p>The conversation is called the <em>context</em>. It is a single JSON array of items in the order they happened: the user's prompts, what the model produced, and the results of the tools it called. It is sent as the <code>input</code> of a request in the OpenAI Responses format, which the Codex endpoint (<code>chatgpt.com/backend-api/codex/responses</code>) accepts. The server is told to store nothing (<code>store:false</code>), so this array is the only copy of the conversation anywhere. A second prompt is simply another item appended to it, and that is all "chat memory" is.</p>
+<p>One prompt is one <em>turn</em>. A turn makes one request to the model, then another after each response that asks for tools, so a turn may be several requests.</p>
+<p>There is no user-interface code in this file. Everything the agent does is reported back through callbacks passed to it, so the same agent serves the window and the command line alike. And it leaves the details to helpers, each in a file of its own:</p>
+<dl class="cast">
+<dt>MinihaxHome</dt><dd>The folder <code>~/.minihax</code>, where <code>mcp.json</code> and the memories are kept. It is created, with a default <code>mcp.json</code>, on the first run.</dd>
+<dt>SystemContext</dt><dd>What goes into the system prompt, and which of its parts are sent.</dd>
+<dt>McpServerConnections</dt><dd>The MCP servers listed in <code>~/.minihax/mcp.json</code>. They are connected before step 1, so that what they say can go into steps 1 and 2.</dd>
+<dt>Memories</dt><dd>Facts kept for later conversations, in <code>~/.minihax/memories</code>. Step 1 puts their index into the Memory part of the system prompt, and the memory tools read and change them.</dd>
+<dt>Toolbox</dt><dd>Every tool offered: minihax's own (from the Tools folder), then the MCP servers', then the memory tools. Step 6 runs any of them by name.</dd>
+<dt>ModelSettings</dt><dd>Which model is used, and how it reasons.</dd>
+<dt>Usage, RequestStats, UsageTotals</dt><dd>The token counts of each request, which the <code>Cost</code> class prices, and their totals for the turn and the conversation.</dd>
+<dt>CodexClient</dt><dd>How a request reaches the model, using the login the codex CLI saved.</dd>
+<dt>Json</dt><dd>The options used to write requests and log entries readably.</dd>
+<dt>Logger</dt><dd>The callback everything is reported through: a one-line summary, and optionally the detail behind it.</dd>
+</dl>
+
+<h2 id="usings">What the file uses</h2>
+<p>The agent needs nothing beyond .NET itself. Each <code>using</code> line says, at its end, what the file takes from it. The last matters most: the context and every request are plain JSON nodes.</p>
+<pre class="code" data-lines="70-76"><code>using System;                      // Action, Guid, IDisposable, and the exceptions thrown
+using System.Collections.Generic;  // List and IReadOnlyList, for places and tool results
+using System.Diagnostics;          // Stopwatch, to time each request
+using System.Linq;                 // Select and Count, over the prompt parts and output items
+using System.Net.Http;             // HttpMessageHandler the tests pass in place of the network
+using System.Text;                 // StringBuilder, to join the final answer's text
+using System.Text.Json.Nodes;      // JsonNode, JsonObject and JsonArray: the context and requests</code></pre>
+
+<h2 id="class">The class, and what it offers</h2>
+<p>The agent is one class. It holds the system prompt, the tools and the conversation's context, and its method <code>Ask()</code> runs the agent loop for one prompt. It does all its work synchronously, and leaves it to the caller to pick the thread. A front end, the window or the command line, uses it through the members below and nothing else.</p>
+<table class="api">
+<tr><td>Agent(log, …)</td><td>Logs in, connects the MCP servers, and does steps 1 and 2. All it does is reported to <code>log</code> as a summary line and its detail.</td></tr>
+<tr><td>Ask(prompt)</td><td>Runs steps 3 to 9 for one prompt, and returns the final answer.</td></tr>
+<tr><td>Clear()</td><td>Forgets the conversation and starts a new one, which means step 1 again.</td></tr>
+<tr><td>SetModel(id)</td><td>Switches model. Only while there is no conversation; otherwise it throws.</td></tr>
+<tr><td>IncludePart(name, on)</td><td>Puts a part of the system prompt into requests, or leaves it out. Only while there is no conversation; otherwise it throws.</td></tr>
+<tr><td>Dispose()</td><td>Ends the MCP servers the agent started.</td></tr>
+<tr class="grp"><td colspan="2">Callbacks, each run on the thread of the method that causes it</td></tr>
+<tr><td>log</td><td>Called whenever the agent does anything worth reporting, with a one-line summary and, optionally, the detail behind it. Passed to the constructor.</td></tr>
+<tr><td>ContextChanged</td><td>Called when the context changes (steps 3 and 7, and <code>Clear</code>), with a copy of it and each item's <code>ItemPlace</code>.</td></tr>
+<tr><td>StreamEvent</td><td>Called with each event of a streamed reply as it arrives, during step 4.</td></tr>
+<tr class="grp"><td colspan="2">What a front end can show</td></tr>
+<tr><td>Instructions, InstructionParts</td><td>The system prompt, whole and in its parts.</td></tr>
+<tr><td>ToolDefinitions, SendsTools</td><td>The tools that requests offer, as JSON, and whether there are any.</td></tr>
+<tr><td>HasConversation</td><td>Whether a prompt has been added since the last <code>Clear</code>.</td></tr>
+<tr><td>Settings</td><td>The model and its reasoning. A front end may also set its effort, summary and verbosity (<code>SetEffort</code>, <code>SetSummary</code>, <code>SetVerbosity</code>) at any time.</td></tr>
+<tr><td>Stats</td><td>Token counts and timing, for the turn and for the conversation.</td></tr>
+<tr><td>SystemContext</td><td>The parts the system prompt is built from, and which of them are sent.</td></tr>
+<tr><td>McpServers</td><td>The MCP servers, and whether each is connected.</td></tr>
+<tr class="grp"><td colspan="2">Types</td></tr>
+<tr><td>ItemPlace</td><td>Where a context item belongs: its turn, and its request numbered across the conversation. <code>ContextChanged</code> passes one per item.</td></tr>
+</table>
+<p>The class is disposable because it may have started MCP server processes, which should end with it. Its first member is the most requests a single turn may make.</p>
+<pre class="code" data-lines="120-121"><code>public class Agent: IDisposable {
+    const int MaxRequests = 20; // guard against a model that never stops calling tools</code></pre>
+
+<h2 id="fields">What the agent holds</h2>
+<h3>How it reports</h3>
+<p><code>log</code> is the callback the agent reports everything through: a one-line summary and, optionally, the full detail behind it. The window shows the summaries as a log and the detail when you open one. <code>ContextChanged</code> is called with a copy of the whole context each time it changes, which is after steps 3 and 7 and on <code>Clear</code>, together with where each item belongs (see <code>places</code>, below). It receives copies so that the caller can read them on any thread while the loop goes on changing the originals.</p>
+<p><code>StreamEvent</code> is called with each server-sent event of a reply as soon as it arrives, while step 4 waits for the rest, so that the window can show the model's reply as it is being written. The agent itself never looks at these events: step 5 works from the whole reply, once it is complete. The callback runs on the loop's thread.</p>
+<pre class="code" data-lines="123-136"><code>    readonly Logger log;
+
+    public Action&lt;JsonArray, IReadOnlyList&lt;ItemPlace>> ContextChanged { get; set; }
+
+    public Action&lt;JsonNode> StreamEvent { get; set; }</code></pre>
+
+<h3>The model, the servers and the tools</h3>
+<p><code>codex</code> is the way to the model: the codex CLI's saved login, and the endpoint that requests are posted to. <code>SystemContext</code> says which parts of the system context requests send and holds what each part says; it is changed through <code>Agent.IncludePart(…)</code>. <code>McpServers</code> are the servers from <code>~/.minihax/mcp.json</code>, in that file's order, each either connected or with the reason it is not. Their tools go into every request, after minihax's own.</p>
+<p><code>toolbox</code> holds every tool the agent can run. Which of them a particular request offers is up to <code>SystemContext.Offers</code>, because some parts of the system context bring tools with them.</p>
+<p><code>ToolDefinitions</code> is what the model is told about the tools on offer, in the JSON the API asks for: each tool's name, what it is for, and a schema for its arguments. The model never sees a tool's code. This description is all it has to decide when to call a tool, and how. <code>SendsTools</code> is true if requests offer any tools at all. With none, the model can only answer from what it already has.</p>
+<pre class="code" data-lines="138-161"><code>    readonly CodexClient codex;
+
+    public SystemContext SystemContext { get; }
+
+    public McpServerConnections McpServers { get; }
+
+    readonly Toolbox toolbox;
+
+    public string ToolDefinitions =>
+        toolbox.Definitions(SystemContext.Offers).ToJsonString(Json.Readable);
+
+    public bool SendsTools => toolbox.Definitions(SystemContext.Offers).Count > 0;</code></pre>
+
+<h3>The conversation</h3>
+<p>Here is the context itself. A request is made of three things: the system prompt (<code>Instructions</code>), the tools on offer (<code>ToolDefinitions</code>), and this array. Items are only ever appended to it, until <code>Clear</code> starts again with none. <code>HasConversation</code> is true once a prompt has been added, until <code>Clear</code>.</p>
+<p><code>conversationId</code> is a random name for the conversation. Every request sends it, so that the server knows which requests share a beginning and can serve that beginning from its prompt cache. Without it, the endpoint makes up a new key for each request and nothing is ever found in the cache. <code>Clear</code> picks a new one.</p>
+<p><code>ItemPlace</code> records where an item of the context belongs in the conversation: the turn it was added in, and the request, numbered from 1 across the whole conversation. A prompt or a tool result belongs to the request that first sends it; an output item belongs to the request that returned it. <code>places[i]</code> is the place of <code>context[i]</code>. Places are never sent to the model. They exist only so that the window can show the context grouped by turn and by request.</p>
+<pre class="code" data-lines="163-183"><code>    JsonArray context;
+
+    public bool HasConversation => context.Count > 0;
+
+    string conversationId;
+
+    public record ItemPlace(int Turn, int Request);
+    List&lt;ItemPlace> places;</code></pre>
+
+<h3>The system prompt</h3>
+<p><code>InstructionParts</code> are the parts of the system prompt, in order, as step 1 built them. They are a snapshot, kept for the whole conversation. The parts are read from files that can change while a conversation goes on (the memory index changes on every <code>save_memory</code>), but the prompt cache helps only while the start of every request stays exactly the same. So only step 1 ever makes a new snapshot. <code>Instructions</code> is the system prompt as it is sent: those parts, joined by blank lines.</p>
+<pre class="code" data-lines="185-192"><code>    public IReadOnlyList&lt;PromptPart> InstructionParts { get; private set; }
+
+    public string Instructions => string.Join("\n\n", InstructionParts.Select(part => part.Text));</code></pre>
+
+<h3>Settings and statistics</h3>
+<p><code>Settings</code> are the model and its reasoning settings, which every request is made with, and the endpoint's catalog of models they are checked against. <code>Stats</code> holds the token counts and timing of each request, for the current turn and for the conversation.</p>
+<pre class="code" data-lines="194-199"><code>    public ModelSettings Settings { get; }
+
+    public UsageTotals Stats { get; }</code></pre>
+
+<h2 id="constructor">Constructor: everything before the first prompt<span class="sig">public Agent(Logger log, HttpMessageHandler httpHandler = null, string authPath = null)</span></h2>
+<p>The constructor reads the codex CLI's saved login, fetches the model catalog, connects to the MCP servers, and then does steps 1 and 2. Everything it does is reported to <code>log</code>, as a one-line summary and the full detail, or <code>null</code> when there is none. Only the tests pass the last two arguments: <code>httpHandler</code> answers requests in place of the network, the MCP servers' requests as well as the model's, and <code>authPath</code> replaces the codex login file. It throws if there is no saved login. A model catalog or an MCP server that cannot be reached is only logged, because minihax can work without them.</p>
+<p>Nothing works without the model, so the login comes first, and that is the one thing here that throws.</p>
+<pre class="code" data-lines="210-216"><code>    public Agent( Logger                 log,
+                  HttpMessageHandler     httpHandler = null,
+                  string                 authPath = null      ) {
+        this.log = log;
+
+        codex = new CodexClient(log, httpHandler, authPath);</code></pre>
+<p>Next, the statistics, and the model settings. Creating the settings fetches the endpoint's model catalog: which reasoning efforts each model accepts, and each model's own guidance, which step 1 may put in the system prompt. minihax works without the catalog, so a failure is only logged, and <code>Settings.AvailableModels</code> is then <code>null</code>. Then <code>~/.minihax</code> is made sure of, with a default <code>mcp.json</code> if it has none, so that even a first run has the default servers.</p>
+<pre class="code" data-lines="218-227"><code>        Stats = new UsageTotals();
+
+        Settings = new ModelSettings(log, codex);
+
+        MinihaxHome.EnsureCreated(log);</code></pre>
+<p>The MCP servers are connected before steps 1 and 2, because both steps need them: the servers' instructions go into the system prompt, and their tools into the toolbox. This can take a while, since a server may have to be started or reached over the network, which is why a responsive front end constructs the agent in the background. Then comes the <code>SystemContext</code>, what the system prompt will be built from. Making it also finds this machine's public IP address, which means a web request.</p>
+<pre class="code" data-lines="229-237"><code>        McpServers = McpServerConnections.ConnectAll(log, httpHandler);
+
+        SystemContext = new SystemContext(log, Settings, McpServers, httpHandler);</code></pre>
+<p><span class="step">1</span>Construct the system prompt, as part of starting the first conversation. <span class="step">2</span>Define the available tools and their schemas. Each of minihax's own tools is a class of its own in the Tools folder, and the toolbox finds them all; the MCP servers' tools come after them. In step 6 the toolbox will run any of them by name.</p>
+<pre class="code" data-lines="239-246"><code>        StartConversation();
+
+        toolbox = new Toolbox(log, McpServers.Tools);
+    }</code></pre>
+
+<h2 id="start">StartConversation: a clean slate<span class="sig">void StartConversation()</span></h2>
+<p>A conversation starts empty, with a new id and no requests counted, and with step 1 run so that it sees the memory index as it is now. The constructor starts the first conversation, and <code>Clear</code> each one after that.</p>
+<pre class="code" data-lines="249-260"><code>    void StartConversation() {
+        context = new JsonArray();
+        places = new List&lt;ItemPlace>();
+        conversationId = Guid.NewGuid().ToString();
+        Stats.Clear();
+        BuildSystemPrompt(); // step 1
+    }</code></pre>
+
+<h2 id="clear">Clear: forgetting is emptying the array<span class="sig">public void Clear()</span></h2>
+<p>Forget the conversation and its statistics. Since the context is the only copy of the conversation, emptying it is all that forgetting takes. The tools and the settings stay; step 1 runs again, inside <code>StartConversation</code>, and anyone watching the context is shown the empty one.</p>
+<pre class="code" data-lines="263-272"><code>    public void Clear() {
+        log("Context cleared");
+        StartConversation();
+        ReportContext();
+    }</code></pre>
+
+<h2 id="build-system-prompt">BuildSystemPrompt: step 1, between conversations only<span class="sig">void BuildSystemPrompt()</span></h2>
+<p><span class="step">1</span>Construct the system prompt from the parts that <code>SystemContext.Build</code> makes, each logged there, joined by blank lines. A part left out with <code>IncludePart</code> is logged as omitted instead.</p>
+<p>The system prompt is included in every request, so changing it in the middle of a conversation would lose the prompt cache. It is therefore built only between conversations: by the constructor and by <code>Clear</code>, so that each conversation reads the memory index afresh; by <code>SetModel</code>, because the prompt names the model and may hold its guidance; and by <code>IncludePart</code>.</p>
+<pre class="code" data-lines="275-289"><code>    void BuildSystemPrompt() {
+        InstructionParts = SystemContext.Build(conversationId);
+        string prompt = Instructions;
+        log($"1. System prompt built from {InstructionParts.Count} parts, joined by blank " +
+            $"lines ({prompt.Length:N0} chars)", prompt);
+    }</code></pre>
+
+<h2 id="ask">Ask: the loop itself<span class="sig">public string Ask(string userPrompt)</span></h2>
+<p>This is the agent loop for one prompt, steps 3 to 9. Notice who decides how long it runs: not the harness, but the model. As long as its responses ask for tools, their results are sent back to it, and the first response that asks for none is its answer. <code>Ask</code> blocks until then, so a front end that must stay responsive runs it on a background thread. It returns the final answer, in Markdown. It throws if a request cannot be sent or fails, or if the model is still calling tools after <code>MaxRequests</code> requests.</p>
+<p><span class="step">3</span>Append the user prompt to the context. After earlier prompts, the context still holds that whole conversation, so this new item simply goes on the end of it. It is first sent by the next request, which is why its place is the number of requests so far, plus one.</p>
+<pre class="code" data-lines="292-311"><code>    public string Ask(string userPrompt) {
+        Stats.StartTurn();
+
+        JsonObject jPrompt = new JsonObject {
+                                 ["type"] = "message",
+                                 ["role"] = "user",
+                                 ["content"] = userPrompt };
+        AddToContext(jPrompt, Stats.Conversation.Count+1);
+        log($"3. User prompt appended; context has {context.Count} items", userPrompt);
+        ReportContext(); // (because the context just changed)</code></pre>
+<p>Now steps 4 to 8, once per request, until a response has no tool calls. A model could go on calling tools for ever, so there are at most <code>MaxRequests</code> requests. <code>output</code> and <code>toolResults</code> are declared outside the loop, because what the last time round left in them decides what happens after it.</p>
+<pre class="code" data-lines="313-317"><code>        JsonArray output = null;
+        List&lt;JsonObject> toolResults = null;
+        for(int requestNumber = 1; requestNumber &lt;= MaxRequests; requestNumber++) {</code></pre>
+<p><span class="step">4</span>Submit the system prompt, the tools and the entire context: all of it, every time, because the model has no other way to know what came before. <span class="step">5</span>Receive the response, pieced together from the stream.</p>
+<pre class="code" data-lines="318-321"><code>            JsonNode response = Submit(BuildRequest(), requestNumber, out double seconds);</code></pre>
+<p><span class="step">5</span>Process the response. Its <code>output</code> array holds the items the model produced: <code>reasoning</code>, <code>message</code> (text), and <code>function_call</code> (requests for tools). Their tokens are counted, and each item is logged.</p>
+<pre class="code" data-lines="323-327"><code>            output = response["output"].AsArray();
+            RecordUsage(response, output, seconds);
+            LogOutput(output);</code></pre>
+<p><span class="step">6</span>Execute each tool call the response asked for. The model has only said what it wants run. Running it is the harness's job.</p>
+<pre class="code" data-lines="329-331"><code>            toolResults = RunToolCalls(output);</code></pre>
+<p><span class="step">7</span>Append the response's output items, then the tool results, to the context, so that the next request shows the model what it asked for and what came back.</p>
+<pre class="code" data-lines="333-335"><code>            AppendOutputAndResults(output, toolResults);</code></pre>
+<p><span class="step">8</span>Repeat until a response has no tool calls. A response with tool calls needs another request, so that the model can read the results. A response without them is the final answer.</p>
+<pre class="code" data-lines="337-341"><code>            if(toolResults.Count == 0) break;
+            log($"8. {toolResults.Count} tool call(s), so the results go back to the model");
+        }</code></pre>
+<p>The loop ended in one of two ways: with a response that had no tool calls (the <code>break</code>), or after <code>MaxRequests</code> requests that all called tools. The second has no answer to give, so the turn stops with an exception.</p>
+<pre class="code" data-lines="343-349"><code>        if(toolResults.Count > 0) {
+            string stopped = $"The model was still calling tools after {MaxRequests} requests.";
+            log($"8. {stopped} The turn stops without a final answer.");
+            throw new InvalidOperationException(stopped);
+        }</code></pre>
+<p><span class="step">9</span>Return the final response. It is already in the context, put there by step 7, so the next prompt carries on from it. The turn's usage, and the conversation's so far, are logged on the way out.</p>
+<pre class="code" data-lines="351-358"><code>        string answer = FinalAnswer(output);
+        log($"8-9. No tool calls, so this is the final answer ({answer.Length:N0} chars)", answer);
+        log("9. Usage: this turn", RequestStats.DescribeLines(Stats.Turn));
+        log("9. Usage: this conversation", RequestStats.DescribeLines(Stats.Conversation));
+        return answer;
+    }</code></pre>
+
+<h2 id="build-request">BuildRequest: every request repeats the last<span class="sig">string BuildRequest()</span></h2>
+<p><span class="step">4</span>The body of the next request holds the model, the system prompt, the tools and the whole context. Each request is longer than the last, but begins with exactly the same text, and that is what lets the server's prompt cache (<code>prompt_cache_key</code>) save most of the cost.</p>
+<figure>
+<div class="key"><span style="--c:var(--grey1)">System prompt</span><span style="--c:var(--grey2)">Tools</span><span style="--c:var(--acc)">User prompt</span><span style="--c:var(--model)">Model output</span><span style="--c:var(--tint)">Tool result</span></div>
+<div class="bars" role="img" aria-label="Three requests of one turn. Each begins with the whole of the one before it, then adds the model's last output and the tool results.">
+<span>Request 1</span>
+<div class="bar"><span style="width:30%;background:var(--grey1)"></span><span style="width:16%;background:var(--grey2)"></span><span style="width:4%;background:var(--acc)"></span></div>
+<span></span><div class="under"></div>
+<span>Request 2</span>
+<div class="bar"><span style="width:30%;background:var(--grey1)"></span><span style="width:16%;background:var(--grey2)"></span><span style="width:4%;background:var(--acc)"></span><span style="width:8%;background:var(--model)"></span><span style="width:12%;background:var(--tint)"></span></div>
+<span></span><div class="under"><i style="width:50%"></i><b style="left:51%">request 1 again</b></div>
+<span>Request 3</span>
+<div class="bar"><span style="width:30%;background:var(--grey1)"></span><span style="width:16%;background:var(--grey2)"></span><span style="width:4%;background:var(--acc)"></span><span style="width:8%;background:var(--model)"></span><span style="width:12%;background:var(--tint)"></span><span style="width:8%;background:var(--model)"></span><span style="width:12%;background:var(--tint)"></span></div>
+<span></span><div class="under"><i style="width:70%"></i><b style="left:71%">request 2 again</b></div>
+</div>
+<figcaption>A turn in which the model calls a tool twice. Each request sends everything the last one sent, then the model's output and the tool results that followed. Only the new end is new to the server; the beginning can come from its cache. The proportions are illustrative.</figcaption>
+</figure>
+<p>With <code>store:false</code> the server keeps nothing between requests. So the encrypted reasoning it returns is asked for here, in <code>include</code>, and sent back with the context, so that the model keeps its chain of thought across tool calls. The Codex endpoint only streams, so <code>stream</code> must be true. The method returns the body as JSON text.</p>
+<p>First, what every request sends. A JSON node can belong to only one parent, so the request gets a deep copy of the context rather than the context itself.</p>
+<pre class="code" data-lines="361-381"><code>    string BuildRequest() {
+        var request = new JsonObject {
+            ["model"]            = Settings.Model,
+            ["instructions"]     = Instructions,
+            ["input"]            = context.DeepClone(),
+            ["store"]            = false,
+            ["stream"]           = true,
+            ["prompt_cache_key"] = conversationId,
+            ["include"]          = new JsonArray("reasoning.encrypted_content"),
+        };</code></pre>
+<p>Then the tools on offer. <code>"auto"</code> leaves it to the model whether to call one. With every tool left out, the request offers no tools at all, not even an empty list.</p>
+<pre class="code" data-lines="383-389"><code>        JsonArray tools = toolbox.Definitions(SystemContext.Offers);
+        if(tools.Count > 0) {
+            request["tools"] = tools;
+            request["tool_choice"] = "auto";
+        }</code></pre>
+<p>Last come two optional settings from <code>ModelSettings.cs</code>. The <code>reasoning</code> object says how hard the model thinks and whether it writes a readable summary of that thinking; with both left at the model's defaults, there is no <code>reasoning</code> object at all. The <code>text</code> object says how long final answers are; left out, the API's default applies.</p>
+<pre class="code" data-lines="391-403"><code>        JsonObject reasoning = Settings.Reasoning();
+        if(reasoning is not null) request["reasoning"] = reasoning;
+
+        JsonObject text = Settings.Text();
+        if(text is not null) request["text"] = text;
+
+        return request.ToJsonString(Json.Readable);
+    }</code></pre>
+
+<h2 id="submit">Submit: one request, one streamed reply<span class="sig">JsonNode Submit(string requestBody, int requestNumber, out double seconds)</span></h2>
+<p><span class="step">4</span>Send the request, and <span class="step">5</span>receive the response. <code>Submit</code> sends <code>requestBody</code>, the JSON that <code>BuildRequest</code> made, as request number <code>requestNumber</code> of this turn, and sets <code>seconds</code> to how long the reply took.</p>
+<p>The reply arrives as a stream of events. <code>codex.Post()</code> hands each one to <code>StreamEvent</code> as it comes, but the loop needs the reply whole, so it waits for the end, and <code>SseToResponse</code> pieces the events back together. (SSE is Server-Sent Events, part of the HTML Living Standard.)</p>
+<pre class="code" data-lines="406-422"><code>    JsonNode Submit(string requestBody, int requestNumber, out double seconds) {
+        log($"4. Request {requestNumber}: sending {requestBody.Length:N0} chars to " +
+            $"{Settings.Model}; asking for {Settings.Requested}", requestBody);
+
+        var clock = Stopwatch.StartNew();
+        string responseBody = codex.Post(requestBody, conversationId, StreamEvent, out int status);
+        seconds = clock.Elapsed.TotalSeconds;</code></pre>
+<p>Only a reply with HTTP status 200 is pieced together; anything else leaves <code>response</code> null.</p>
+<pre class="code" data-lines="424-431"><code>        log($"5. HTTP {status}: received {responseBody.Length:N0} chars in {seconds:0.0} s",
+            responseBody);
+
+        JsonNode response = (status==200) ? CodexClient.SseToResponse(responseBody) : null ;
+        if(response is not null) {
+            log($"5. Response {(string)response["status"]}, assembled from the stream",
+                response.ToJsonString(Json.Readable));
+        }</code></pre>
+<p>Anything but a completed response ends the turn: minihax does not retry. An expired login gets its own message, since it is the one failure the user can fix at once. The method returns the response, and throws if the request could not be sent or the response did not complete.</p>
+<pre class="code" data-lines="433-441"><code>        if( (string)response?["status"] != "completed" ) {
+            throw new InvalidOperationException(status == 401
+                ? CodexClient.LoginExpired
+                : $"The request failed (HTTP {status}). The log has the full response.");
+        }
+
+        return response;
+    }</code></pre>
+
+<h2 id="record-usage">RecordUsage: what the request cost<span class="sig">void RecordUsage(JsonNode response, JsonArray output, double seconds)</span></h2>
+<p><span class="step">5</span>Log the reasoning settings and the token counts of <code>response</code>, and add them to <code>Stats</code>. Because every request resends the whole context, tokens are what a conversation costs, and they grow with each request. <code>output</code> is the response's output items, whose tool calls are counted, and <code>seconds</code> is how long the reply took.</p>
+<p>What was asked for and what the server says it used are logged side by side, because they can differ, as when the effort was left out and the model chose its own. Then come the token counts the API reports, together with what minihax measured itself (<code>Usage.cs</code>).</p>
+<pre class="code" data-lines="444-460"><code>    void RecordUsage(JsonNode response, JsonArray output, double seconds) {
+        log($"5. Settings: {Settings.Compare(response)}");
+
+        var stats = new RequestStats(
+            Usage.FromResponse(response), seconds,
+            output.Count(item => (string)item["type"] == "function_call"));
+
+        long? written = Stats.Add(stats, Settings.Model); // which also prices it (Cost.cs)</code></pre>
+<p>The log line says only what the figures are for. Its detail has the figures, one to a line, then the usage object just as the API sent it. Last, when the API reported no cache writes but this request read back tokens the previous one must have written, the inferred figure is logged.</p>
+<pre class="code" data-lines="462-473"><code>        log("5. Usage: this request",
+            RequestStats.DescribeLines(new[] { stats }) + "\n\nAs the API sent it:\n" +
+            (response["usage"]?.ToJsonString(Json.Readable) ?? "none"));
+
+        if(written is not null) {
+            log($"5. Cache writes inferred: request {Stats.Conversation.Count - 1} wrote " +
+                $"at least {written:N0} tokens, which this request read back; the API " +
+                "reported 0");
+        }
+    }</code></pre>
+
+<h2 id="log-output">LogOutput: what the model produced<span class="sig">void LogOutput(JsonArray output)</span></h2>
+<p><span class="step">5</span>Log each item in <code>output</code>, the items the model produced, with a one-line description and the item's JSON as the detail.</p>
+<pre class="code" data-lines="476-484"><code>    void LogOutput(JsonArray output) {
+        foreach(JsonNode item in output) {
+            log($"5. Output item: {ModelSettings.DescribeItem(item.AsObject())}",
+                item.ToJsonString(Json.Readable));
+        }
+    }</code></pre>
+
+<h2 id="run-tool-calls">RunToolCalls: everything the model asked for<span class="sig">List&lt;JsonObject&gt; RunToolCalls(JsonArray output)</span></h2>
+<p><span class="step">6</span>Execute each tool call among <code>output</code>, the response's output items, in order. One response may ask for several. It returns their results, one <code>function_call_output</code> item for each call. An empty list means the model asked for nothing, and that is what ends the loop.</p>
+<pre class="code" data-lines="487-500"><code>    List&lt;JsonObject> RunToolCalls(JsonArray output) {
+        var toolResults = new List&lt;JsonObject>();
+        foreach(JsonNode item in output) {
+            if((string)item["type"] == "function_call") {
+                toolResults.Add(RunToolCall(item));
+            }
+        }
+        return toolResults;
+    }</code></pre>
+
+<h2 id="run-tool-call">RunToolCall: one tool, by name<span class="sig">JsonObject RunToolCall(JsonNode call)</span></h2>
+<p><span class="step">6</span>Execute <code>call</code>, one <code>function_call</code> item the model returned, and log it. The item is only a request: the name of a tool, and its arguments as JSON text. The toolbox finds the tool and runs it. A tool's failure comes back as text like any other result, so this does not throw, and the model can read what went wrong and try something else. The result is returned as a <code>function_call_output</code> item, linked to its call by <code>call_id</code>.</p>
+<pre class="code" data-lines="503-522"><code>    JsonObject RunToolCall(JsonNode call) {
+        string name      = (string)call["name"];
+        string arguments = (string)call["arguments"];
+        string result    = toolbox.Execute(name, arguments);
+
+        log($"6. Ran {name} {arguments}: {result.Length:N0} chars", result);
+
+        return new JsonObject {
+            ["type"]    = "function_call_output",
+            ["call_id"] = (string)call["call_id"],
+            ["output"]  = result,
+        };
+    }</code></pre>
+
+<h2 id="append">AppendOutputAndResults: the model's memory grows<span class="sig">void AppendOutputAndResults(JsonArray output, List&lt;JsonObject&gt; toolResults)</span></h2>
+<p><span class="step">7</span>Append each item in <code>output</code> to the context as it is, then each of <code>toolResults</code>. The model's own output goes in as well as the results, reasoning and tool calls included, because otherwise it will not remember what it thought or what it asked for, and each result must follow the call it answers. An output item belongs to the request that returned it; a tool result is first sent by the next request.</p>
+<figure>
+<ol class="ctx" aria-label="An example context after one turn with one tool call">
+<li class="user"><span class="i">0</span><span class="w">message · user · "What does README.md say about setup?"</span><span class="pl">turn 1, request 1</span></li>
+<li><span class="i">1</span><span class="w">reasoning · encrypted</span><span class="pl">turn 1, request 1</span></li>
+<li><span class="i">2</span><span class="w">function_call · read {"path":"README.md"}</span><span class="pl">turn 1, request 1</span></li>
+<li class="tool"><span class="i">3</span><span class="w">function_call_output · the file's lines</span><span class="pl">turn 1, request 2</span></li>
+<li><span class="i">4</span><span class="w">reasoning · encrypted</span><span class="pl">turn 1, request 2</span></li>
+<li><span class="i">5</span><span class="w">message · assistant · the answer</span><span class="pl">turn 1, request 2</span></li>
+</ol>
+<figcaption>An example context after one turn with one tool call, with each item's place. The prompt and the tool result belong to the request that first sends them; the model's items belong to the request that returned them.</figcaption>
+</figure>
+<p>Item ids refer to storage on the server, which <code>store:false</code> turned off, so each output item is copied and its id dropped before it goes in.</p>
+<pre class="code" data-lines="525-549"><code>    void AppendOutputAndResults(JsonArray output, List&lt;JsonObject> toolResults) {
+        foreach(JsonNode outputItem in output) {
+            JsonObject item = outputItem.DeepClone().AsObject();
+            item.Remove("id");
+            AddToContext(item, Stats.Conversation.Count);
+        }
+
+        foreach(JsonObject toolResult in toolResults) {
+            AddToContext(toolResult, Stats.Conversation.Count+1);
+        }
+
+        log($"7. Appended {output.Count} output items and {toolResults.Count} tool results; " +
+            $"context has {context.Count} items",
+            context.ToJsonString(Json.Readable));
+
+        ReportContext();
+    }</code></pre>
+
+<h2 id="final-answer">FinalAnswer: the text, and nothing else<span class="sig">static string FinalAnswer(JsonArray output)</span></h2>
+<p><span class="step">9</span>Return the final answer: the text parts of the message items in <code>output</code>, the last response's output items, one after another. Its other items, such as reasoning, are not part of the answer.</p>
+<pre class="code" data-lines="552-570"><code>    static string FinalAnswer(JsonArray output) {
+        var answer = new StringBuilder();
+        foreach(JsonNode item in output) {
+            if((string)item["type"] != "message") continue;
+
+            foreach(JsonNode part in item["content"].AsArray()) {
+                if((string)part["type"] == "output_text") {
+                    answer.Append((string)part["text"]).Append('\n');
+                }
+            }
+        }
+
+        return answer.ToString();
+    }</code></pre>
+
+<h2 id="add-to-context">AddToContext: an item and its place<span class="sig">void AddToContext(JsonNode item, int request)</span></h2>
+<p>Add <code>item</code> to <code>context</code>, and where it belongs to <code>places</code>, so that the two lists always stay the same length. <code>request</code> is the number of the request that first sends the item, or that returns it.</p>
+<pre class="code" data-lines="573-580"><code>    void AddToContext(JsonNode item, int request) {
+        context.Add(item);
+        places.Add(new ItemPlace(Stats.TurnNumber, request));
+    }</code></pre>
+
+<h2 id="include-part">IncludePart: changing the system prompt, carefully<span class="sig">public void IncludePart(string name, bool included)</span></h2>
+<p>Put <code>name</code>, one of <code>SystemContext.PartNames</code>, into every request if <code>included</code> is true, or leave it out. Like <code>SetModel</code>, this is allowed only between conversations, because the prompt cache needs what is sent to stay the same for a whole conversation. It rebuilds the system prompt. It throws if there is no such part, if a conversation has started, or if the part cannot be included with the current model.</p>
+<pre class="code" data-lines="583-592"><code>    public void IncludePart(string name, bool included) {
+        if(!SystemContext.Include(name, included, HasConversation)) return;</code></pre>
+<p>Three of the parts also decide which tools requests offer (<code>SystemContext.Offers</code>), so including or leaving out one of them is a change to step 2 as well, and the new tool definitions are logged.</p>
+<pre class="code" data-lines="594-609"><code>        string tools = name switch {
+            SystemContext.ToolDefinitionsPart => "minihax's read-only tools",
+            SystemContext.McpToolsPart        => "the MCP servers' tools",
+            SystemContext.MemoryPart          => "the memory tools",
+            _                                 => null,   // the other parts hold no tools
+        };
+
+        if(tools is not null) {
+            log($"2. {name} {(included ? "included" : "omitted")}: requests " +
+                $"{(included ? "offer" : "leave out")} {tools}", ToolDefinitions);
+        }
+
+        BuildSystemPrompt();
+    }</code></pre>
+
+<h2 id="set-model">SetModel: a new model means a new conversation<span class="sig">public void SetModel(string id)</span></h2>
+<p>Switch to the model <code>id</code>. This too is allowed only between conversations: a conversation's encrypted reasoning was written by its model and is re-sent with every request, and another model cannot read it. Any id is accepted; the endpoint says whether it knows it on the next request. The system prompt is built again, because it names the model. It throws if <code>id</code> is empty, or if it is a different model and a conversation has started.</p>
+<pre class="code" data-lines="612-628"><code>    public void SetModel(string id) {
+        id = id?.Trim() ?? "";
+        if(id.Length == 0) throw new ArgumentException("Give a model id.");
+        if(id == Settings.Model) return; // nothing changes, so the conversation can stay
+        if(HasConversation) throw new InvalidOperationException(
+                "Changing the model starts a new conversation. Clear this one first (/clear)."
+                );
+        Settings.SetModel(id);
+        BuildSystemPrompt();
+    }</code></pre>
+
+<h2 id="report-context">ReportContext: copies for the watcher<span class="sig">void ReportContext()</span></h2>
+<p>Hand a copy of the context, and of where each item belongs, to <code>ContextChanged</code>, if anyone is listening. It hands over copies because a listener may read them on another thread while the loop goes on changing the originals.</p>
+<pre class="code" data-lines="631-638"><code>    void ReportContext() {
+        ContextChanged?.Invoke(context.DeepClone().AsArray(), places.ToArray());
+    }</code></pre>
+
+<h2 id="dispose">Dispose: the end<span class="sig">public void Dispose()</span></h2>
+<p>End the MCP servers minihax started, and tell HTTP servers that keep sessions that this one is over. The front ends call it as they close. With it, the class, and the file, are complete.</p>
+<pre class="code" data-lines="641-648"><code>    public void Dispose() {
+        McpServers.Dispose();
+    }
+}</code></pre>
+
+<p class="end">That is all of <code>Agent.cs</code>. The helpers it names each have a file of their own, and <code>docs/architecture.md</code> describes how minihax is built, configured and tested.</p>
+</main>
+<script>
+{
+  const kw = new Set("using public private static readonly const class record new return if else for foreach in while break continue throw var void string int long bool double out null true false is not this get set switch".split(" "));
+  const esc = t => t.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+  const strEnd = (s, i) => {
+    const interp = s[i] === "$";
+    let j = interp ? i + 2 : i + 1, depth = 0;
+    while (j < s.length && s[j] !== "\n") {
+      const c = s[j];
+      if (c === "\\" && depth === 0) { j += 2; continue; }
+      if (interp && c === "{") depth++;
+      else if (interp && c === "}") depth--;
+      else if (c === '"' && depth > 0) { j = strEnd(s, j) ; continue; }
+      else if (c === '"') return j + 1;
+      j++;
+    }
+    return j;
+  };
+  const word = /[A-Za-z_]/, wordc = /[A-Za-z0-9_]/;
+  for (const pre of document.querySelectorAll("pre.code code")) {
+    const s = pre.textContent;
+    let out = "", i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (c === "/" && s[i + 1] === "/") {
+        let e = s.indexOf("
+", i); if (e < 0) e = s.length;
+        out += '<span class="c">' + esc(s.slice(i, e)) + "</span>"; i = e;
+      } else if (c === '"' || (c === "$" && s[i + 1] === '"')) {
+        const e = strEnd(s, i);
+        out += '<span class="s">' + esc(s.slice(i, e)) + "</span>"; i = e;
+      } else if (c === "'" && s[i + 2] === "'" ) {
+        out += '<span class="s">' + esc(s.slice(i, i + 3)) + "</span>"; i += 3;
+      } else if (c === "'" && s[i + 1] === "\\" && s[i + 3] === "'") {
+        out += '<span class="s">' + esc(s.slice(i, i + 4)) + "</span>"; i += 4;
+      } else if (word.test(c)) {
+        let e = i + 1; while (e < s.length && wordc.test(s[e])) e++;
+        const w = s.slice(i, e);
+        out += kw.has(w) ? '<span class="k">' + w + "</span>" : w; i = e;
+      } else { out += esc(c); i++; }
+    }
+    pre.innerHTML = out;
+  }
+}
+</script>
+</body>
+</html>

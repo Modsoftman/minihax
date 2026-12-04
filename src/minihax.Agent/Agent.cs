@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// STYLE: Literate
 //
 // minihax: a small agentic coding harness, for teaching.
 // Copyright (c) 2026 David Penny.
@@ -119,7 +120,7 @@ using System.Text.Json.Nodes;      // JsonNode, JsonObject and JsonArray: the co
 public class Agent: IDisposable {
     const int MaxRequests = 20; // guard against a model that never stops calling tools
 
-    // Callback function were the agent reports what it does: a one-line summary and,
+    // Callback function where the agent reports what it does: a one-line summary and,
     // optionally, the full detail behind it.
     readonly Logger log;
 

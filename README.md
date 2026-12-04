@@ -187,6 +187,8 @@ A few things worth knowing:
 
 See [docs/architecture.md](docs/architecture.md). It covers the nine-step agent loop, how each step maps to hax, and the tests (`dotnet test`). [docs/conventions.md](docs/conventions.md) says how the code is written. [docs/reasoning.md](docs/reasoning.md) explains reasoning effort, reasoning items and their summaries, and token counts, with experiments to try. One of the tests sends a real request with your ChatGPT login, so sign in to the ChatGPT app before running them.
 
+The most important class to understand is `Agent`, in `Agent.cs`. It is written in the style of Donald Knuth's literate programming. That file is intended to be read from top to bottom. In addition, it has been set out (with some extra AI judgment) as an essay, with diagrams. [Read it that way online](https://modsoftman.github.io/minihax/docs/literate/Agent.cs.html) (all the code is there, either way).
+
 ## License
 
 MIT. Copyright (c) 2026 David Penny. minihax is derived from hax, copyright (c) 2026 Oleksandr Chekhovskyi. See `LICENSE`.
