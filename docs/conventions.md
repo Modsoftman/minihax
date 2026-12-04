@@ -13,6 +13,7 @@ How to write code for minihax. [architecture.md](architecture.md) explains how m
 ## C#
 
 - `ImplicitUsings` and `Nullable` are disabled on purpose. Write explicit `using` lines and don't add nullable annotations.
+- Types go in the global namespace, with no `namespace` line. minihax is one small app, not a library others build on, so a namespace would only be one more thing between the reader and the code. `.editorconfig` turns off the warning (CA1050) about it.
 - Every source file starts with `// SPDX-License-Identifier: MIT`.
 - Indent with 4 spaces.
 - An opening brace goes on the same line as what it opens, whether a type, a method, a statement or an initializer, as in `void Clear() {`. `else`, `catch` and `finally` follow the closing brace: `} else {`.
@@ -24,7 +25,7 @@ How to write code for minihax. [architecture.md](architecture.md) explains how m
 
 ## Class and method comments
 
-The files a reader most needs to understand use a fuller comment above every class and every non-trivial method. For now that is `src/minihax.Agent/Agent.cs`. Elsewhere this shape is welcome but not required.
+Every file in `src/minihax.Agent/` uses a fuller comment above every class and every non-trivial method. Elsewhere this shape is welcome but not required.
 
 ```csharp
     (two blank lines)

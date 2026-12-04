@@ -36,3 +36,7 @@ csharp_space_around_binary_operators = ignore
 csharp_space_around_declaration_statements = ignore
 csharp_preserve_single_line_statements = true
 csharp_preserve_single_line_blocks = true
+
+# minihax's types are in the global namespace on purpose (docs/conventions.md), so don't warn
+# that they are not in one.
+dotnet_diagnostic.CA1050.severity = none
