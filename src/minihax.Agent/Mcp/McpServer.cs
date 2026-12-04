@@ -54,7 +54,7 @@ public class McpServer: IDisposable {
     public string Name => Config.Name;
 
     // True once the handshake is done and the tools are listed.
-    public bool Connected => transport != null;
+    public bool Connected => transport is not null;
 
     // Why the server could not be used, or null.
     public string Error { get; private set; }
@@ -89,7 +89,7 @@ public class McpServer: IDisposable {
     // works without MCP servers.
     //
     public void Connect(HttpMessageHandler httpHandler) {
-        if(Config.Error != null) {
+        if(Config.Error is not null) {
             Fail(Config.Error);
             return;
         }
@@ -119,7 +119,7 @@ public class McpServer: IDisposable {
             if(result["capabilities"]?["tools"] is not null) Tools = ListTools();
             log($"MCP {Name}: connected to {ServerInfo} (protocol {AgreedVersion}), " +
                 $"{Tools.Count} tool(s): {string.Join(", ", Tools.Select(tool => tool.Name))}",
-                Instructions == null ? null : "Instructions:\n" + Instructions);
+                Instructions is null ? null : "Instructions:\n" + Instructions);
         } catch(Exception ex) when(ex is InvalidOperationException || ex is TimeoutException ||
                                    ex is HttpRequestException || ex is IOException ||
                                    ex is Win32Exception) {
@@ -154,18 +154,18 @@ public class McpServer: IDisposable {
         string cursor = null;
         for(int page = 0; page < 100; page++) {
             var parameters = new JsonObject();
-            if(cursor != null) parameters["cursor"] = cursor;
+            if(cursor is not null) parameters["cursor"] = cursor;
             JsonObject result = Call("tools/list", parameters, ConnectTimeout);
             foreach(JsonNode definition in result["tools"] as JsonArray ?? new JsonArray()) {
                 McpTool tool = McpTool.From(this, definition.AsObject(), out string problem);
-                if(tool == null) {
+                if(tool is null) {
                     log($"MCP {Name}: tool left out: {problem}", definition.ToJsonString());
                 } else {
                     tools.Add(tool);
                 }
             }
             cursor = (string)result["nextCursor"];
-            if(cursor == null) break;
+            if(cursor is null) break;
         }
         return tools;
     }
@@ -213,7 +213,7 @@ public class McpServer: IDisposable {
                      "which minihax does not pass on]",
             });
         }
-        if(parts.Count == 0 && result["structuredContent"] != null) {
+        if(parts.Count == 0 && result["structuredContent"] is not null) {
             parts.Add(result["structuredContent"].ToJsonString());
         }
         return string.Join("\n", parts);

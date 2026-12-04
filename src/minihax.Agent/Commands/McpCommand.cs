@@ -33,7 +33,7 @@ public class McpCommand: Command {
             }
             text.Append($"  connected to {server.ServerInfo}, protocol {server.AgreedVersion}, " +
                         $"{server.Tools.Count} tool(s)" +
-                        (server.Instructions == null ? "" : ", with instructions") + "\n");
+                        (server.Instructions is null ? "" : ", with instructions") + "\n");
             foreach(McpTool tool in server.Tools) {
                 string firstLine = tool.Description.Split('\n').First();
                 text.Append($"  {tool.Name}: {firstLine}\n");

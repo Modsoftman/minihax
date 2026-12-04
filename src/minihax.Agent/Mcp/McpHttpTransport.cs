@@ -47,7 +47,7 @@ public class McpHttpTransport: McpTransport {
 
         // The agent's other HttpClient shares a test's handler, so this one must not dispose
         // it. Each request has a time limit of its own, so the client needs none.
-        http = httpHandler == null ? new HttpClient()
+        http = httpHandler is null ? new HttpClient()
                                    : new HttpClient(httpHandler, disposeHandler: false);
         http.Timeout = Timeout.InfiniteTimeSpan;
     }
@@ -62,9 +62,11 @@ public class McpHttpTransport: McpTransport {
 
         foreach(var (name, value) in headers) message.Headers.TryAddWithoutValidation(name, value);
 
-        if(sessionId != null) message.Headers.Add("Mcp-Session-Id", sessionId);
+        if(sessionId is not null) message.Headers.Add("Mcp-Session-Id", sessionId);
 
-        if(ProtocolVersion != null) message.Headers.Add("MCP-Protocol-Version", ProtocolVersion);
+        if(ProtocolVersion is not null) {
+            message.Headers.Add("MCP-Protocol-Version", ProtocolVersion);
+        }
 
         return message;
     }
@@ -125,12 +127,12 @@ public class McpHttpTransport: McpTransport {
             // response, then stop: the server closes the stream after it anyway.
             var sseData = new SseDataReader();
             string line;
-            while((line = reader.ReadLineAsync(limit.Token).AsTask().Result) != null) {
+            while((line = reader.ReadLineAsync(limit.Token).AsTask().Result) is not null) {
                 string data = sseData.TakeLine(line);
-                if(data == null) continue;
+                if(data is null) continue;
                 JsonObject message = Parse(data);
-                if(message != null && IsResponseTo(message, request)) return message;
-                if(message != null) other(message);
+                if(message is not null && IsResponseTo(message, request)) return message;
+                if(message is not null) other(message);
             }
             throw new InvalidOperationException(
                 $"The event stream from {url} ended without a response.");
@@ -160,7 +162,7 @@ public class McpHttpTransport: McpTransport {
     // or refuses, there is nothing more to do: the session expires on its own.
     //
     public override void Dispose() {
-        if(sessionId != null) {
+        if(sessionId is not null) {
             try {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 http.Send(NewRequest(HttpMethod.Delete), limit.Token).Dispose();

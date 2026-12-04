@@ -66,7 +66,7 @@ public record InvocationCost(IReadOnlyList<Charge> Charges, decimal? CacheSaving
 
         // Reasoning tokens are part of the output and billed at the output rate. They are
         // taken out of the output, not added to it.
-        if(usage.Output != null && usage.Reasoning == null) {
+        if(usage.Output is not null && usage.Reasoning is null) {
             charges.Add(new Charge(TokenCategory.UnsplitOutput, usage.Output, tier?.Output));
         } else {
             charges.Add(new Charge(TokenCategory.NonReasoningOutput, usage.NonReasoning,
@@ -78,7 +78,7 @@ public record InvocationCost(IReadOnlyList<Charge> Charges, decimal? CacheSaving
     }
 
     // True if every token's cost is known.
-    public bool Complete => Charges.All(charge => charge.Cost != null);
+    public bool Complete => Charges.All(charge => charge.Cost is not null);
 }
 
 
@@ -117,15 +117,15 @@ public record CostSummary(int Requests, int PricedRequests, decimal Cost,
             // Unsplit output is missing from both halves of the output.
             bool missing = unsplit && (category == TokenCategory.NonReasoningOutput ||
                                        category == TokenCategory.ReasoningOutput);
-            List<Charge> priced = own.Where(c => c.Tokens > 0 && c.Rate != null).ToList();
+            List<Charge> priced = own.Where(c => c.Tokens > 0 && c.Rate is not null).ToList();
             long pricedTokens = priced.Sum(c => c.Tokens.Value);
             categories[category] = new CategoryTotal(
                 own.Sum(c => c.Tokens ?? 0),
-                !missing && own.All(c => c.Tokens != null),
+                !missing && own.All(c => c.Tokens is not null),
                 own.Sum(c => c.Cost ?? 0),
-                !missing && own.All(c => c.Cost != null),
+                !missing && own.All(c => c.Cost is not null),
                 // With no tokens at all, the listed rates are still worth showing.
-                (pricedTokens > 0 ? priced : own).Where(c => c.Rate != null)
+                (pricedTokens > 0 ? priced : own).Where(c => c.Rate is not null)
                     .Select(c => c.Rate.Value).Distinct().ToList(),
                 pricedTokens > 0 ? priced.Sum(c => c.Cost.Value) * 1_000_000m / pricedTokens
                                  : null);
@@ -136,7 +136,7 @@ public record CostSummary(int Requests, int PricedRequests, decimal Cost,
             .Select(cost => cost.Charges.Where(c =>
                 c.Category == TokenCategory.NonReasoningOutput ||
                 c.Category == TokenCategory.ReasoningOutput).ToList())
-            .Where(halves => halves.Count == 2 && halves.All(c => c.Cost != null))
+            .Where(halves => halves.Count == 2 && halves.All(c => c.Cost is not null))
             .ToList();
         decimal output = split.Sum(halves => halves.Sum(c => c.Cost.Value));
         decimal reasoning = split.Sum(halves => halves
@@ -147,7 +147,7 @@ public record CostSummary(int Requests, int PricedRequests, decimal Cost,
             costs.Count(cost => cost.Complete),
             charges.Sum(charge => charge.Cost ?? 0),
             costs.Sum(cost => cost.CacheSavings ?? 0),
-            costs.Count(cost => cost.CacheSavings != null),
+            costs.Count(cost => cost.CacheSavings is not null),
             output > 0 ? reasoning / output : null,
             split.Count,
             categories);

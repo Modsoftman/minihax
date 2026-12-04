@@ -391,12 +391,12 @@ public class Agent: IDisposable {
         // thinking (ModelSettings.cs). With both left at the model's defaults, there is no
         // "reasoning" object at all.
         JsonObject reasoning = Settings.Reasoning();
-        if(reasoning != null) request["reasoning"] = reasoning;
+        if(reasoning is not null) request["reasoning"] = reasoning;
 
         // How long the final answers are (ModelSettings.cs). Left out, the API's default
         // applies.
         JsonObject text = Settings.Text();
-        if(text != null) request["text"] = text;
+        if(text is not null) request["text"] = text;
 
         return request.ToJsonString(Json.Readable);
     }
@@ -424,7 +424,7 @@ public class Agent: IDisposable {
             responseBody);
 
         JsonNode response = (status==200) ? CodexClient.SseToResponse(responseBody) : null ;
-        if(response != null) {
+        if(response is not null) {
             log($"5. Response {(string)response["status"]}, assembled from the stream",
                 response.ToJsonString(Json.Readable));
         }
@@ -464,7 +464,7 @@ public class Agent: IDisposable {
             RequestStats.DescribeLines(new[] { stats }) + "\n\nAs the API sent it:\n" +
             (response["usage"]?.ToJsonString(Json.Readable) ?? "none"));
 
-        if(written != null) {
+        if(written is not null) {
             log($"5. Cache writes inferred: request {Stats.Conversation.Count - 1} wrote " +
                 $"at least {written:N0} tokens, which this request read back; the API " +
                 "reported 0");
@@ -599,7 +599,7 @@ public class Agent: IDisposable {
             _                                 => null,   // the other parts hold no tools
         };
 
-        if(tools != null) {
+        if(tools is not null) {
             log($"2. {name} {(included ? "included" : "omitted")}: requests " +
                 $"{(included ? "offer" : "leave out")} {tools}", ToolDefinitions);
         }

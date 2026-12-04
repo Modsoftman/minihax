@@ -49,7 +49,7 @@ public abstract class McpTransport: IDisposable {
     // method, since a message with a method is a request or notification from the server.
     //
     protected static bool IsResponseTo(JsonObject message, JsonObject request) {
-        return message["method"] == null && JsonNode.DeepEquals(message["id"], request["id"]);
+        return message["method"] is null && JsonNode.DeepEquals(message["id"], request["id"]);
     }
 
 

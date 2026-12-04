@@ -87,7 +87,7 @@ public class CodexClient {
             throw LoginError(log, $"The ChatGPT login in {AuthPath} cannot be read: " +
                                   $"{ex.Message} Sign in to the ChatGPT app again.");
         }
-        if(accessToken == null || accountId == null) {
+        if(accessToken is null || accountId is null) {
             throw LoginError(log,
                 $"No ChatGPT login in {AuthPath}. Sign in to the ChatGPT app first.");
         }
@@ -141,7 +141,7 @@ public class CodexClient {
         var whole = new StringBuilder();
         var sseData = new SseDataReader();
         string line;
-        while((line = reader.ReadLine()) != null) {
+        while((line = reader.ReadLine()) is not null) {
             // "whole" gets every line returned.
             whole.Append(line).Append('\n');
 
@@ -149,9 +149,9 @@ public class CodexClient {
             // (by the standard, completion is signalled by a blank line, which does not include an
             //  an end-of-stream)
             string data = sseData.TakeLine(line);
-            if(data != null && onEvent != null && status == 200) {
+            if(data is not null && onEvent is not null && status == 200) {
                 JsonNode sseEvent = DataAsJsonObject(data);
-                if(sseEvent != null) onEvent(sseEvent);
+                if(sseEvent is not null) onEvent(sseEvent);
             }
         }
         return whole.ToString();
@@ -204,10 +204,10 @@ public class CodexClient {
         var sseData = new SseDataReader();
         var lines = new StringReader(sse);
         string line;
-        while((line = lines.ReadLine()) != null) {
+        while((line = lines.ReadLine()) is not null) {
             string data = sseData.TakeLine(line);
-            JsonNode sseEvent = data == null ? null : DataAsJsonObject(data);
-            if(sseEvent == null) continue;
+            JsonNode sseEvent = data is null ? null : DataAsJsonObject(data);
+            if(sseEvent is null) continue;
 
             string type = (string)sseEvent["type"];
             if(type == "response.output_item.done") {

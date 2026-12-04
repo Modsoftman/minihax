@@ -33,7 +33,7 @@ public record ModelPrice(string Effective, string Note, IReadOnlyList<PriceTier>
     // and the price depends on it. Does not throw.
     //
     public PriceTier TierFor(long? input) {
-        if(input == null) {
+        if(input is null) {
             return Tiers.Count == 1 && Tiers[0].AboveInputTokens == 0 ? Tiers[0] : null;
         }
         return Tiers
@@ -98,8 +98,8 @@ public class PriceList {
         try {
             PriceFile read =
                 JsonSerializer.Deserialize<PriceFile>(File.ReadAllText(FilePath), Options);
-            if(read?.Models == null ||
-               read.Models.Values.Any(model => model?.Tiers == null ||
+            if(read?.Models is null ||
+               read.Models.Values.Any(model => model?.Tiers is null ||
                                                model.Tiers.Any(Invalid))) {
                 throw new JsonException(
                     "It needs \"models\", each with \"tiers\" whose rates are not negative.");
@@ -110,7 +110,7 @@ public class PriceList {
                                    ex is JsonException) {
             Error = $"Could not load {FilePath}: {ex.Message}";
         }
-        return Error == null;
+        return Error is null;
     }
 
 
@@ -119,7 +119,7 @@ public class PriceList {
     // be a mistake in the file.
     //
     static bool Invalid(PriceTier tier) {
-        return tier == null || tier.AboveInputTokens < 0 || tier.Input < 0 ||
+        return tier is null || tier.AboveInputTokens < 0 || tier.Input < 0 ||
                tier.CachedInput < 0 || tier.CacheWrite30m < 0 || tier.CacheWrite12h < 0 ||
                tier.Output < 0;
     }
@@ -131,7 +131,8 @@ public class PriceList {
     // throw.
     //
     public ModelPrice Find(string model) {
-        return file != null && model != null && file.Models.TryGetValue(model, out ModelPrice p)
+        return file is not null && model is not null &&
+               file.Models.TryGetValue(model, out ModelPrice p)
             ? p
             : null;
     }

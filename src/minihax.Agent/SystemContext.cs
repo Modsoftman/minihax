@@ -99,7 +99,7 @@ public class SystemContext {
     // Whether a part can be included now. Only Model guidance can be unavailable: when there
     // is no catalog, or it has no guidance for the current model.
     public bool IsAvailable(string name) =>
-        name != ModelGuidance || settings.ModelInfo?.BaseInstructions != null;
+        name != ModelGuidance || settings.ModelInfo?.BaseInstructions is not null;
 
     // Whether requests offer this tool: an MCP server's while MCP Tools is included, a memory
     // tool while Memory is, and minihax's other tools while Local Tools is. The memory tools go

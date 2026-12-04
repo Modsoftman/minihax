@@ -69,7 +69,7 @@ public static class Commands {
     //
     public static CommandResult Invoke(Agent agent, string name, string parameter) {
         Command command = All.FirstOrDefault(candidate => candidate.Name == name);
-        if(command == null) return new CommandResult("Unknown command. Type /help.");
+        if(command is null) return new CommandResult("Unknown command. Type /help.");
         return command.Run(agent, parameter);
     }
 }

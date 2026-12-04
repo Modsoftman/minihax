@@ -54,14 +54,14 @@ public class GrepTool: Tool {
                                 TimeSpan.FromSeconds(2));
         string path = (string)args["path"] ?? ".";
         string glob = (string)args["glob"];
-        Regex nameFilter = glob == null ? null : Files.GlobToRegex(glob);
+        Regex nameFilter = glob is null ? null : Files.GlobToRegex(glob);
 
         IEnumerable<string> files;
         if(File.Exists(path)) {
             files = new[] { path };
         } else if(Directory.Exists(path)) {
             files = Files.Under(path).Where(file =>
-                nameFilter == null || nameFilter.IsMatch(Path.GetFileName(file)));
+                nameFilter is null || nameFilter.IsMatch(Path.GetFileName(file)));
         } else {
             return $"error: {path} does not exist";
         }

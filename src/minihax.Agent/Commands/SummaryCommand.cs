@@ -54,7 +54,7 @@ public class SummaryCommand: Command {
     // minihax's default, or what leaving it out means if it is null. Does not throw.
     //
     public static string Show(string summary) {
-        return summary == null ? "off (left out of requests)"
+        return summary is null ? "off (left out of requests)"
              : summary == ModelSettings.DefaultSummary ? $"{summary} (minihax default)"
              : summary;
     }

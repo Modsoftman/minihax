@@ -29,11 +29,11 @@ public class EffortCommand: Command {
                 return new CommandResult(ex.Message);
             }
         }
-        string accepted = settings.ModelInfo == null
+        string accepted = settings.ModelInfo is null
             ? $"The catalog does not describe {settings.Model}, so it offers only " +
               $"{ModelSettings.DefaultEffort} and the model's default."
             : $"{settings.Model} accepts: {string.Join(", ", settings.ModelInfo.Efforts)}.";
-        string note = settings.EffortNote == null ? "" : $" ({settings.EffortNote})";
+        string note = settings.EffortNote is null ? "" : $" ({settings.EffortNote})";
         string all = string.Join(", ", ModelSettings.EffortValues.Where(settings.IsEffortAllowed));
         return new CommandResult(
             $"Reasoning effort: {Show(settings.Effort)}{note}\n{accepted}\n" +
@@ -60,7 +60,7 @@ public class EffortCommand: Command {
     // minihax's default, or what leaving it out means if it is null. Does not throw.
     //
     public static string Show(string effort) {
-        return effort == null ? "the model's default (left out of requests)"
+        return effort is null ? "the model's default (left out of requests)"
              : effort == ModelSettings.DefaultEffort ? $"{effort} (minihax default)"
              : effort;
     }

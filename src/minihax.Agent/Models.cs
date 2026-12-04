@@ -64,7 +64,7 @@ public static class Models {
                 model["supported_reasoning_levels"]?.AsArray() ?? new JsonArray() )
             {
                 string effort = (string)level?["effort"];
-                if(effort != null) efforts.Add(effort);
+                if(effort is not null) efforts.Add(effort);
             }
 
             string instructions = (string)model["base_instructions"];

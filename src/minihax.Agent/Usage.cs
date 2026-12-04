@@ -186,7 +186,7 @@ public record RequestStats(Usage Usage, double Seconds, int ToolCalls, Invocatio
     //
     static string Sum(IReadOnlyList<RequestStats> requests,
                       System.Func<RequestStats, long?> count) {
-        List<long> reported = requests.Select(count).Where(value => value != null)
+        List<long> reported = requests.Select(count).Where(value => value is not null)
                                       .Select(value => value.Value).ToList();
         if(reported.Count == 0) return "n/a";
 
@@ -265,8 +265,8 @@ public class UsageTotals {
         long? written = next.Cached - usage.Cached; // null if either was not reported
         if(   usage.CacheWrite != 0
            || usage.CacheWriteInferred
-           || usage.Uncached == null
-           || written == null || written <= 0) return null;
+           || usage.Uncached is null
+           || written is null || written <= 0) return null;
 
         written = System.Math.Min(written.Value, usage.Uncached.Value);
 

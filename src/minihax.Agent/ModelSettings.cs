@@ -99,7 +99,7 @@ public class ModelSettings {
     //
     public void SetModel(string id) {
         Model = id;
-        log($"Model set to {id}" + (ModelInfo == null
+        log($"Model set to {id}" + (ModelInfo is null
                 ? "; the endpoint's catalog does not describe it, so only the default efforts " +
                   "are offered"
                 : $"; it accepts effort {string.Join(", ", ModelInfo.Efforts)}"));
@@ -113,7 +113,7 @@ public class ModelSettings {
     // describe. Otherwise the catalog must list the effort for this model. Does not throw.
     //
     public bool IsEffortAllowed(string effort) {
-        if(effort == null) return true;
+        if(effort is null) return true;
         ModelInfo info = ModelInfo;
         return (info is null) ? effort==DefaultEffort : info.Efforts.Contains(effort);
     }
@@ -125,13 +125,13 @@ public class ModelSettings {
     // accept it: it refuses rather than sending something else instead.
     //
     public void SetEffort(string effort) {
-        if(effort != null && !EffortValues.Contains(effort)) {
+        if(effort is not null && !EffortValues.Contains(effort)) {
             throw new ArgumentException(
                 $"{effort} is not a reasoning effort. They are: " +
                 $"{string.Join(", ", EffortValues)}.");
         }
         if(!IsEffortAllowed(effort)) {
-            throw new ArgumentException(ModelInfo == null
+            throw new ArgumentException(ModelInfo is null
                 ? $"The catalog does not describe {Model}, so only {DefaultEffort} or the " +
                   "model's default can be asked for."
                 : $"{Model} accepts effort {string.Join(", ", ModelInfo.Efforts)}, not {effort}.");
@@ -148,7 +148,7 @@ public class ModelSettings {
     // for none. Throws if "summary" is not a summary setting.
     //
     public void SetSummary(string summary) {
-        if(summary != null && !SummaryValues.Contains(summary)) {
+        if(summary is not null && !SummaryValues.Contains(summary)) {
             throw new ArgumentException(
                 $"{summary} is not a summary setting. They are: " +
                 $"{string.Join(", ", SummaryValues)}.");
@@ -165,7 +165,7 @@ public class ModelSettings {
     // verbosity.
     //
     public void SetVerbosity(string verbosity) {
-        if(verbosity != null && !VerbosityValues.Contains(verbosity)) {
+        if(verbosity is not null && !VerbosityValues.Contains(verbosity)) {
             throw new ArgumentException(
                 $"{verbosity} is not a verbosity. They are: " +
                 $"{string.Join(", ", VerbosityValues)}.");
@@ -245,7 +245,7 @@ public class ModelSettings {
             string.Join("\n", models.Select(m =>
                 $"{m.Id}{(m.Listed ? "" : " (hidden)")}: effort " +
                 $"{string.Join(", ", m.Efforts)}; default {m.DefaultEffort ?? "not given"}")));
-        if(ModelInfo == null) {
+        if(ModelInfo is null) {
             log($"Models: {Model} is not in the catalog, so only the default efforts are " +
                 "offered for it");
         }

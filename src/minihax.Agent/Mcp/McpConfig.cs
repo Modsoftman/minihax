@@ -102,13 +102,13 @@ public static class McpConfig {
                 $"{where}: a name may have only letters, digits, - and _, at most 32.");
         }
 
-        if(entry == null) throw new InvalidOperationException($"{where} is not an object.");
+        if(entry is null) throw new InvalidOperationException($"{where} is not an object.");
 
         string url = Expand((string)entry["url"]);
         string command = Expand((string)entry["command"]);
 
         // Claude Code lets the type be left out when the entry makes it plain.
-        string type = (string)entry["type"] ?? (command != null ? "stdio" : "http");
+        string type = (string)entry["type"] ?? (command is not null ? "stdio" : "http");
 
         if(type == "sse") {
             throw new InvalidOperationException(
@@ -116,11 +116,11 @@ public static class McpConfig {
                 "offer it also offer Streamable HTTP, \"type\": \"http\", at another URL.");
         }
 
-        if(type == "http" && url == null) {
+        if(type == "http" && url is null) {
             throw new InvalidOperationException($"{where} has no \"url\".");
         }
 
-        if(type == "stdio" && command == null) {
+        if(type == "stdio" && command is null) {
             throw new InvalidOperationException($"{where} has no \"command\".");
         }
 
@@ -158,7 +158,7 @@ public static class McpConfig {
     // with no key would only fail later, and less clearly.
     //
     static string Expand(string value) {
-        if(value == null) return null;
+        if(value is null) return null;
 
         return Regex.Replace(value, @"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", match =>
             Environment.GetEnvironmentVariable(match.Groups[1].Value) ??

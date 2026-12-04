@@ -143,7 +143,7 @@ public static class Memories {
         string source;
         try {
             string index = ReadIndex();
-            if(index == null) {
+            if(index is null) {
                 source = $"no index yet at {ShownIndexPath}";
                 text += "There are no memories yet.";
             } else {
@@ -366,7 +366,7 @@ public static class Memories {
     //
     static string IndexReport() {
         string index = ReadIndex();
-        return index == null ? "MEMORY.md now lists no memories." : $"MEMORY.md now:\n\n{index}";
+        return index is null ? "MEMORY.md now lists no memories." : $"MEMORY.md now:\n\n{index}";
     }
 
 

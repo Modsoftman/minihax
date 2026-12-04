@@ -33,7 +33,7 @@ public static class PublicIp {
     //
     public static string Find(Logger log, HttpMessageHandler httpHandler) {
         try {
-            using var http = httpHandler == null ? new HttpClient()
+            using var http = httpHandler is null ? new HttpClient()
                                                  : new HttpClient(httpHandler, false);
             http.Timeout = Timeout;
             using var request = new HttpRequestMessage(HttpMethod.Get, Url);

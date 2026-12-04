@@ -26,7 +26,7 @@ public class ModelCommand: Command {
                 return new CommandResult(ex.Message);
             }
         }
-        string effort = settings.EffortNote == null ? "" : $" ({settings.EffortNote})";
+        string effort = settings.EffortNote is null ? "" : $" ({settings.EffortNote})";
         string isDefault = settings.Model == settings.DefaultModel ? " (minihax default)" : "";
         return new CommandResult(
             $"Model: {settings.Model}{isDefault}" +

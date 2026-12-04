@@ -19,7 +19,7 @@ public class ModelsCommand: Command {
     //
     public override CommandResult Run(Agent agent, string parameter) {
         ModelSettings settings = agent.Settings;
-        if(settings.AvailableModels == null) {
+        if(settings.AvailableModels is null) {
             return new CommandResult(
                 "The model catalog could not be had when minihax started (the log says why).\n" +
                 $"minihax still works: the model is {settings.Model}.");
@@ -31,7 +31,7 @@ public class ModelsCommand: Command {
             $"effort {string.Join(", ", model.Efforts)}" +
             $" (model default {model.DefaultEffort ?? "not given"})" +
             (model.Listed ? "" : " (hidden)")));
-        string current = settings.ModelInfo == null
+        string current = settings.ModelInfo is null
             ? $"\n{settings.Model}, the current model, is not in the catalog."
             : "";
         return new CommandResult(

@@ -64,7 +64,7 @@ public class Toolbox {
     //
     public string Execute(string name, string argumentsJson) {
         Tool tool = tools.FirstOrDefault(candidate => candidate.Name == name);
-        return tool == null ? "error: unknown tool" : tool.Execute(argumentsJson);
+        return tool is null ? "error: unknown tool" : tool.Execute(argumentsJson);
     }
 
     // The longest a parameter's value may be in a summary.

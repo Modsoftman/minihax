@@ -81,7 +81,7 @@ public class McpStdioTransport: McpTransport {
     // kept; null, which means the stream ended, is ignored.
     //
     void KeepStderr(string line) {
-        if(line == null) return;
+        if(line is null) return;
         lock(stderr) {
             stderr.Append(line).Append('\n');
             if(stderr.Length > MaxStderr) stderr.Remove(0, stderr.Length - MaxStderr);
@@ -124,8 +124,8 @@ public class McpStdioTransport: McpTransport {
             // something else there too. Such a line is skipped.
             JsonObject message = Parse(line);
 
-            if(message != null && IsResponseTo(message, request)) return message;
-            if(message != null) other(message);
+            if(message is not null && IsResponseTo(message, request)) return message;
+            if(message is not null) other(message);
         }
     }
 

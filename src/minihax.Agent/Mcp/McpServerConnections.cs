@@ -65,7 +65,7 @@ public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
     public string Instructions {
         get {
             List<string> sections = this
-                .Where(server => server.Instructions != null)
+                .Where(server => server.Instructions is not null)
                 .Select(server => $"## {server.Name}\n\n{server.Instructions}")
                 .ToList();
             return sections.Count == 0 ? null : string.Join("\n\n", sections);

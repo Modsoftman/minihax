@@ -22,6 +22,7 @@ How to write code for minihax. [architecture.md](architecture.md) explains how m
 - A base class or interface follows the type's name with no space before the colon, as in `class Agent: IDisposable {`, and so does a constructor's call to `base(…)` or `this(…)`, as in `PriceList(): this(path) {`.
 - Line up like things in columns when there are several of them together, as `Agent.cs` does: the types and names of a parameter list that runs over several lines, and the `=` of an initializer's keys.
 - `case` labels line up with their `switch`.
+- In `minihax.Agent`, test for null with `is null` and `is not null`, not `== null` and `!= null`. They read as words, and they always mean a null test, since a type cannot change what they do.
 
 ## Class and method comments
 
