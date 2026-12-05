@@ -1,5 +1,11 @@
 // Light syntax highlighting for the code boxes of the literate documents
 // (docs/literate.md): keywords bold, strings in the accent, end-of-line comments grey.
+// Also opens the [see Other.cs] links in the text, and links to other sites, in a new tab, so
+// the reader keeps their place.
+for (const a of document.querySelectorAll("a[href]"))
+  if (a.classList.contains("xref") || (/^https?:/.test(a.href) && a.host !== location.host)) {
+    a.target = "_blank"; a.rel = "noopener";
+  }
 {
   const kw = new Set("using public private static readonly const class record new return if else for foreach in while break continue throw var void string int long bool double out null true false is not this get set switch".split(" "));
   const esc = t => t.replace(/&/g,"&amp;").replace(/</g,"&lt;");
