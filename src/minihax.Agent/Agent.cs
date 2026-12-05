@@ -53,8 +53,9 @@
 //                            puts their index in the Memory part of the system prompt, and the
 //                            memory tools in the toolbox read and change them.
 //
-//   Toolbox                  Every tool offered: minihax's own (the Tools folder), then the MCP
-//                            servers', then the memory tools; step 6 runs any of them by name.
+//   Toolbox                  Every tool offered: minihax's own (the Tools folder), the memory
+//                            tools among them, then the MCP servers'; step 6 runs any of them
+//                            by name. [see Toolbox.cs]
 //
 //   ModelSettings            Which model is used, and how it reasons.
 //
@@ -255,6 +256,7 @@ public class Agent: IDisposable {
         // 2. Define the available tools and their schemas. Each of minihax's own tools is a
         //    class of its own in the Tools folder, and the toolbox finds them all; then come
         //    the MCP servers' tools. The toolbox runs any of them by name in step 6.
+    //    [see Toolbox.cs]
         toolbox = new Toolbox(log, McpServers.Tools);
     }
 
@@ -531,8 +533,9 @@ public class Agent: IDisposable {
     // RUN TOOL CALL
     // 6. Execute "call", one function_call item the model returned, and log it. The item is
     //    only a request: the name of a tool, and its arguments as JSON text. The toolbox finds
-    //    the tool and runs it. A tool's failure comes back as text like any other result, so
-    //    this does not throw, and the model can read what went wrong and try something else.
+    //    the tool and runs it [see Toolbox.cs]. A tool's failure comes back as text like any
+    //    other result, so this does not throw, and the model can read what went wrong and try
+    //    something else.
     //    Returns the result as a function_call_output item, linked to its call by call_id.
     //
     JsonObject RunToolCall(JsonNode call) {

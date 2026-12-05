@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toolbox.cs, literate</title>
+<!-- PICTURE every tool in one list: filled in step 2, offered in step 4, run by name in step 6 -->
+<link rel="stylesheet" href="../../../assets/literate.css">
+</head>
+<body>
+
+<main>
+
+<h1>The toolbox, read from top to bottom</h1>
+<p class="lede">This is <code>src/minihax.Agent/Tools/Toolbox.cs</code> written out as an essay, in the manner of Donald Knuth's literate programming. The prose takes the place of the file's comment blocks, and the code appears exactly where it stands in the file, with the short comments at the ends of its lines. Join the code boxes together and you have the whole of <code>Toolbox.cs</code>, minus its comment lines, with nothing left out and nothing moved.</p>
+<p class="meta">Kept in step with Toolbox.cs: a change to the file changes this page too. If the two ever disagree, believe the code.</p>
+<nav class="files" aria-label="Literate files">In <a href="index.html">src/minihax.Agent/Tools</a>: <a href="Tool.cs.html">Tool.cs</a> · <b>Toolbox.cs</b> · <a href="ReadTool.cs.html">ReadTool.cs</a></nav>
+<figure>
+<div class="wide">
+<svg viewBox="0 0 900 380" role="img" aria-label="Discovery finds minihax's eight tool classes, in name order, and the MCP servers' tools are added after them, all into the toolbox. Step 4 asks the toolbox for the definitions of the tools a request offers. Step 6 asks it to run a call by name; a name it does not know gets an error the model can read." style="min-width:640px;font-family:Literata,Georgia,serif">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker>
+</defs>
+<g font-size="14" fill="var(--mute)">
+<text x="20" y="28">found by reflection, in name order</text>
+<text x="20" y="300">added after them</text>
+</g>
+<rect x="20" y="50" width="200" height="200" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+<g xml:space="preserve" font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="var(--ink)">
+<text x="36" y="78">delete_memory</text>
+<text x="36" y="100">glob</text>
+<text x="36" y="122">grep</text>
+<text x="36" y="144">list</text>
+<text x="36" y="166">read</text>
+<text x="36" y="188">recall_memory</text>
+<text x="36" y="210">save_memory</text>
+<text x="36" y="232">stat</text>
+</g>
+<rect x="20" y="312" width="200" height="44" rx="6" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="36" y="339" font-family="JetBrains Mono,Consolas,monospace" font-size="12" fill="var(--ink)">mcp__time__get_…</text>
+<path d="M222,150 C280,150 280,180 330,180" stroke="var(--ink)" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<path d="M222,334 C290,334 280,210 330,206" stroke="var(--ink)" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<text x="250" y="132" font-size="13" fill="var(--mute)">step 2</text>
+<rect x="334" y="140" width="190" height="100" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+<text x="429" y="182" text-anchor="middle" font-size="17" fill="var(--ink)">the toolbox</text>
+<text x="429" y="206" text-anchor="middle" font-size="13" fill="var(--mute)">one list, looked up</text>
+<text x="429" y="224" text-anchor="middle" font-size="13" fill="var(--mute)">by name</text>
+<path d="M526,160 C580,160 580,90 630,90" stroke="var(--ink)" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<text x="560" y="74" font-size="13" fill="var(--mute)">step 4</text>
+<text x="636" y="84" font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="var(--ink)">Definitions(offered)</text>
+<text x="636" y="104" font-size="13" fill="var(--mute)">→ the request's "tools"</text>
+<path d="M526,210 C580,210 580,214 630,214" stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#aa)"/>
+<text x="560" y="198" font-size="13" fill="var(--mute)">step 6</text>
+<text x="636" y="208" font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="var(--acc)">Execute("read", "{…}")</text>
+<text x="636" y="228" font-size="13" fill="var(--mute)">→ the read tool's text</text>
+<text x="636" y="272" font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="var(--acc)">Execute("reed", "{…}")</text>
+<text x="636" y="292" font-size="13" fill="var(--mute)">→ "error: unknown tool"</text>
+<path d="M526,228 C580,228 580,266 630,266" stroke="var(--acc)" stroke-width="2" fill="none" stroke-dasharray="5 4" marker-end="url(#aa)"/>
+</svg>
+</div>
+<figcaption>Every tool in one list. Step 2 fills it: minihax's own tool classes, found by reflection and kept in name order, then the MCP servers' tools (here, one from the time server). Step 4 takes the definitions from it, and step 6 runs a call by name. A name the model gets wrong is answered, not thrown.</figcaption>
+</figure>
+
+<nav class="toc" aria-label="Sections">
+<a href="#essay">The tools, in one place</a><a href="#usings">Usings</a><a href="#class">The class</a><a href="#fields">Fields</a><a href="#constructor">Constructor</a><a href="#names">Names</a><a href="#definitions">Definitions</a><a href="#execute">Execute</a><a href="#summarize">Summarize</a><a href="#shorten">Shorten</a>
+</nav>
+
+<h2 id="essay">The tools, in one place</h2>
+<p>The file opens with its licence, MIT, and a note that it is written in the literate style. minihax is a small agentic coding harness for teaching. This file holds the tools the agent offers the model, and like this page it is meant to be read from top to bottom.</p>
+<p>The agent loop deals with tools in three of its steps <a class="xref" href="../Agent.cs.html#ask">[see Agent.cs]</a>. Step <span class="step">2</span> defines them, once, when the agent starts. Step <span class="step">4</span> sends their definitions with every request, so the model knows what it may call. Step <span class="step">6</span> runs each tool call the model's reply asks for, by name. All three go through the toolbox, which holds every tool.</p>
+<p>The toolbox finds minihax's own tools itself, by reflection (<code>Discovery.cs</code>): every class in this library that derives from <code>Tool</code> is one <a class="xref" href="Tool.cs.html#class">[see Tool.cs]</a>. No list of tools has to be kept anywhere, so adding a tool means only writing its class. The tools of MCP servers are added after them (<code>Mcp/McpTool.cs</code>); the toolbox runs both kinds the same way.</p>
+<p>Names matter here more than anywhere. The model calls a tool by its name and nothing else, so no two tools may share one, and a name the model makes up must be answered, not crash the loop. The toolbox refuses the first when it is made, and answers the second with an error the model can read.</p>
+<p>The toolbox also describes a call briefly for people, such as <code>read(path: Program.cs)</code>, which the window shows in place of the call's id.</p>
+
+<h2 id="usings">What the file uses</h2>
+<p>Five <code>using</code> lines, each with a comment that says what for.</p>
+<pre class="code" data-lines="27-34"><code>using System;                      // Func, Exception, ArgumentException, InvalidOperationException
+using System.Collections.Generic;  // List and IEnumerable, for the tools
+using System.Linq;                 // Any, Select, Where and FirstOrDefault over the tools
+using System.Text.Json;            // JsonException, for a call's arguments that are not JSON
+using System.Text.Json.Nodes;      // JsonArray, JsonObject and JsonNode: definitions and arguments</code></pre>
+
+<h2 id="class">The class, and what it offers</h2>
+<p>Every tool in this library, in name order, then any others the agent was given, such as the tools of MCP servers, in their order. Looked up by name. It offers:</p>
+<table class="api">
+<tr><td>Names</td><td>The names of all the tools, in order.</td></tr>
+<tr><td>Definitions(offered)</td><td>The definitions a request sends, of the tools it offers.</td></tr>
+<tr><td>Execute(name, json)</td><td>Runs one call from the model, and never throws.</td></tr>
+<tr><td>Summarize(name, json)</td><td>A short description of a call, for people.</td></tr>
+</table>
+<pre class="code" data-lines="35-43"><code>public class Toolbox {</code></pre>
+
+<h2 id="fields">What the toolbox holds</h2>
+<p>The tools, in the order the model is told of them.</p>
+<pre class="code" data-lines="44-47"><code>    readonly List&lt;Tool> tools;</code></pre>
+
+<h2 id="constructor">Constructor: every tool, each name once<span class="sig">public Toolbox(Logger log, IEnumerable&lt;Tool&gt; more = null)</span></h2>
+<p><span class="step">2</span>Finds and creates one instance of each tool class, in name order, then adds <code>more</code>, the tools from elsewhere, such as the MCP servers', or null for none. Logs them all to <code>log</code> as step 2, with every definition as the detail. Throws if two tools have the same name, since the model could not tell them apart, or if a tool class cannot be created.</p>
+<pre class="code" data-lines="48-66"><code>    public Toolbox(Logger log, IEnumerable&lt;Tool> more = null) {
+        tools = Discovery.CreateAll&lt;Tool>();
+        foreach(Tool tool in more ?? Enumerable.Empty&lt;Tool>()) {
+            if(tools.Any(existing => existing.Name == tool.Name)) {
+                throw new InvalidOperationException($"More than one tool is named '{tool.Name}'.");
+            }
+            tools.Add(tool);
+        }
+        log("2. Tools defined: " + string.Join(", ", Names),
+            Definitions(tool => true).ToJsonString(Json.Readable));
+    }</code></pre>
+
+<h2 id="names">Names<span class="sig">public IEnumerable&lt;string&gt; Names</span></h2>
+<p>The names of all the tools, in order.</p>
+<pre class="code" data-lines="67-70"><code>    public IEnumerable&lt;string> Names => tools.Select(tool => tool.Name);</code></pre>
+
+<h2 id="definitions">Definitions: what a request offers<span class="sig">public JsonArray Definitions(Func&lt;Tool, bool&gt; offered)</span></h2>
+<p><span class="step">4</span>Returns the definitions of the tools that <code>offered</code> says to offer, as the request's <code>"tools"</code> field. The selector comes from <code>SystemContext.Offers</code>, so leaving out a part of the system context can also leave out its tools <a class="xref" href="../SystemContext.cs.html#offers">[see SystemContext.cs]</a>.</p>
+<pre class="code" data-lines="71-81"><code>    public JsonArray Definitions(Func&lt;Tool, bool> offered) {
+        return new JsonArray(tools.Where(offered)
+                                  .Select(tool => (JsonNode)tool.Definition()).ToArray());
+    }</code></pre>
+
+<h2 id="execute">Execute: run a call by name<span class="sig">public string Execute(string name, string argumentsJson)</span></h2>
+<p><span class="step">6</span>Runs one tool call: the tool called <code>name</code>, with <code>argumentsJson</code>, the arguments the model passed as JSON text. Returns the text the model sees. A model can ask for a tool that does not exist, and it is told so, like any other error, so this does not throw.</p>
+<pre class="code" data-lines="82-92"><code>    public string Execute(string name, string argumentsJson) {
+        Tool tool = tools.FirstOrDefault(candidate => candidate.Name == name);
+        return tool is null ? "error: unknown tool" : tool.Execute(argumentsJson);
+    }</code></pre>
+<p>The longest a parameter's value may be in a summary.</p>
+<pre class="code" data-lines="93-96"><code>    public const int MaxSummaryValue = 40;</code></pre>
+
+<h2 id="summarize">Summarize: a call, for people<span class="sig">public static string Summarize(string name, string argumentsJson)</span></h2>
+<p>Returns a short description for people of a call to the tool <code>name</code> with <code>argumentsJson</code>, such as <code>read(path: Program.cs, offset: 10)</code>, which a front end can show in place of the call's id. Long values lose their middle, so a long path keeps both its first folders and its file name. Arguments that are not a JSON object are shown as they are, shortened the same way, so this does not throw.</p>
+<figure>
+<pre class="example"><code>{"path":"Program.cs","offset":10}
+  → read(path: Program.cs, offset: 10)
+{"path":"C:/Users/you/projects/minihax/src/minihax.Agent/Tools/Toolbox.cs"}
+  → read(path: C:/Users/you/projec…ent/Tools/Toolbox.cs)
+not JSON
+  → read(not JSON)</code></pre>
+<figcaption>Examples: the arguments of a call to <code>read</code>, and their summary. The long path keeps its first 19 characters and its last 20, either side of the "…".</figcaption>
+</figure>
+<pre class="code" data-lines="97-117"><code>    public static string Summarize(string name, string argumentsJson) {
+        string parameters;
+        try {
+            parameters = JsonNode.Parse(argumentsJson) is JsonObject args
+                ? string.Join(", ", args.Select(arg =>
+                    $"{arg.Key}: {Shorten(arg.Value?.ToString() ?? "null")}"))
+                : Shorten(argumentsJson);
+        } catch(Exception ex) when(ex is JsonException || ex is ArgumentException) {
+            parameters = Shorten(argumentsJson); // not JSON, or a parameter given twice
+        }
+        return $"{name}({parameters})";
+    }</code></pre>
+
+<h2 id="shorten">Shorten: keep both ends<span class="sig">static string Shorten(string value)</span></h2>
+<p>Returns <code>value</code> on one line, no longer than <code>MaxSummaryValue</code>: a longer one keeps its start and its end, with … in place of the middle. With that, the class, and the file, are complete.</p>
+<pre class="code" data-lines="118-129"><code>    static string Shorten(string value) {
+        value = value.ReplaceLineEndings(" ");
+        if(value.Length &lt;= MaxSummaryValue) return value;
+        int head = (MaxSummaryValue - 1) / 2;
+        int tail = MaxSummaryValue - 1 - head;
+        return value.Substring(0, head) + "…" + value.Substring(value.Length - tail);
+    }
+}</code></pre>
+
+<p class="end">That is all of <code>Toolbox.cs</code>. <a href="Tool.cs.html">Tool.cs, literate</a> says what each tool in it is, <a href="ReadTool.cs.html">ReadTool.cs, literate</a> is one of them, and <a href="../Agent.cs.html">Agent.cs, literate</a> is the loop that uses them.</p>
+</main>
+<script src="../../../assets/literate.js"></script>
+</body>
+</html>

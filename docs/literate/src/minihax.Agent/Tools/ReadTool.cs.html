@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReadTool.cs, literate</title>
+<!-- PICTURE a call with offset and limit takes a slice of a file, and it comes back numbered -->
+<link rel="stylesheet" href="../../../assets/literate.css">
+</head>
+<body>
+
+<main>
+
+<h1>The read tool, read from top to bottom</h1>
+<p class="lede">This is <code>src/minihax.Agent/Tools/ReadTool.cs</code> written out as an essay, in the manner of Donald Knuth's literate programming. The prose takes the place of the file's comment blocks, and the code appears exactly where it stands in the file, with the short comments at the ends of its lines. Join the code boxes together and you have the whole of <code>ReadTool.cs</code>, minus its comment lines, with nothing left out and nothing moved.</p>
+<p class="meta">Kept in step with ReadTool.cs: a change to the file changes this page too. If the two ever disagree, believe the code.</p>
+<nav class="files" aria-label="Literate files">In <a href="index.html">src/minihax.Agent/Tools</a>: <a href="Tool.cs.html">Tool.cs</a> · <a href="Toolbox.cs.html">Toolbox.cs</a> · <b>ReadTool.cs</b></nav>
+<figure>
+<div class="wide">
+<svg viewBox="0 0 900 330" role="img" aria-label="A call to read with offset 10 and limit 5 takes lines 10 to 14 of a longer file. They come back numbered, each line number followed by an arrow and the line, then a note that reading stopped at line 14 and the file has more." style="min-width:640px;font-family:Literata,Georgia,serif">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker>
+</defs>
+<text x="20" y="28" font-size="14" fill="var(--mute)">Program.cs, a line a bar</text>
+<rect x="28" y="42" width="174" height="254" rx="6" fill="none" stroke="var(--ink)" stroke-width="1.5"/>
+<rect x="40" y="52" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="64" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="76" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="88" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="100" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="112" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="124" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="136" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="148" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="160" width="150" height="9" rx="2" fill="var(--acc)"/>
+<rect x="40" y="172" width="150" height="9" rx="2" fill="var(--acc)"/>
+<rect x="40" y="184" width="150" height="9" rx="2" fill="var(--acc)"/>
+<rect x="40" y="196" width="150" height="9" rx="2" fill="var(--acc)"/>
+<rect x="40" y="208" width="150" height="9" rx="2" fill="var(--acc)"/>
+<rect x="40" y="220" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="232" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="244" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="256" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="268" width="150" height="9" rx="2" fill="var(--rule)"/>
+<rect x="40" y="280" width="150" height="9" rx="2" fill="var(--rule)"/>
+<text x="115" y="318" text-anchor="middle" font-size="13" fill="var(--mute)">… and more lines below</text>
+<text x="212" y="166" font-size="13" fill="var(--acc)">10</text>
+<text x="212" y="214" font-size="13" fill="var(--acc)">14</text>
+<text x="300" y="28" font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="var(--ink)">read(path: Program.cs, offset: 10, limit: 5)</text>
+<path d="M240,190 C290,190 290,150 340,150" stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#aa)"/>
+<rect x="344" y="70" width="540" height="190" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+<g xml:space="preserve" font-family="JetBrains Mono,Consolas,monospace" font-size="12.5" fill="var(--ink)">
+<text x="360" y="98">    10→static void Main(string[] args) {</text>
+<text x="360" y="120">    11→    var settings = Load(args);</text>
+<text x="360" y="142">    12→    if(settings is null) return;</text>
+<text x="360" y="164">    13→    Run(settings);</text>
+<text x="360" y="186">    14→}</text>
+<text x="360" y="226" fill="var(--acc)">[stopped at line 14; the file has more,</text>
+<text x="360" y="244" fill="var(--acc)"> so pass offset/limit to read more]</text>
+</g>
+<text x="614" y="290" text-anchor="middle" font-size="13" fill="var(--mute)">what the model reads back</text>
+</svg>
+</div>
+<figcaption>An example call. With an offset and a limit, the model reads only the lines it asked for, each with its number and an arrow, which are not part of the file. Because the file goes on, a note at the end says so, and how to read more.</figcaption>
+</figure>
+
+<nav class="toc" aria-label="Sections">
+<a href="#essay">Reading a file</a><a href="#usings">Usings</a><a href="#class">The class</a><a href="#definition">What the model is told</a><a href="#run">Run</a>
+</nav>
+
+<h2 id="essay">Reading a file</h2>
+<p>The file opens with its licence, MIT, and a note that it is written in the literate style. minihax is a small agentic coding harness for teaching. This file is one tool, <code>read</code>, which reads a file, and like this page it is meant to be read from top to bottom.</p>
+<p>A coding agent spends much of its time reading. The model cannot see the project, so it asks for files, and reads them in the conversation. This tool is how. It is also the simplest whole example of a tool <a class="xref" href="Tool.cs.html">[see Tool.cs]</a>: a name, a description written for the model, a schema for its arguments, and a <code>Run</code> method that does the work and returns text.</p>
+<p>Two things shape it. The context is not free: whatever a tool returns stays in the conversation, and is sent again with every later request, so a tool should not hand back more than the model needs. And the model needs to talk about what it has read, so each line comes back with its number. Both answers come from hax's read tool (<code>src/tools/read.c</code>), which this follows: lines numbered in <code>cat -n</code> style, an offset and a limit to read part of a file, and caps on how much one call returns.</p>
+
+<h2 id="usings">What the file uses</h2>
+<p>Three <code>using</code> lines, each with a comment that says what for.</p>
+<pre class="code" data-lines="21-26"><code>using System.IO;               // File.ReadLines, which reads a file a line at a time
+using System.Text;             // StringBuilder, for the text that goes back
+using System.Text.Json.Nodes;  // JsonObject: the arguments</code></pre>
+
+<h2 id="class">The class, and its caps</h2>
+<p>Returns a file's lines in <code>cat -n</code> style, from hax's read tool (<code>src/tools/read.c</code>). The line numbers let the model point at a line, and offset and limit let it read a long file in pieces rather than fill the context with all of it. Like every tool, it gives a name, a description, a schema and a <code>Run</code> method <a class="xref" href="Tool.cs.html#fields">[see Tool.cs]</a>.</p>
+<pre class="code" data-lines="27-36"><code>public class ReadTool: Tool {
+    const int MaxLines = 2000;   // the caps, as in hax
+    const int MaxChars = 100000;</code></pre>
+
+<h2 id="definition">What the model is told</h2>
+<p>The name the model calls it by.</p>
+<pre class="code" data-lines="37-38"><code>    public override string Name => "read";</code></pre>
+<p>What the model is told. It says the numbers and arrows are not part of the file, since a model that took them for the file's text would get every edit and quote wrong.</p>
+<pre class="code" data-lines="39-47"><code>    public override string Description =>
+        "Read a file from disk and return its contents in `cat -n` style: each line is " +
+        "prefixed with its 1-indexed line number, a → arrow, then the line's content. The " +
+        "prefix is presentation only; it is NOT part of the file on disk. Optional 1-indexed " +
+        "line `offset` and `limit` slice a range; without them, the whole file is returned " +
+        "(at most 2000 lines).";</code></pre>
+<p>One argument the model must pass, the path, and two it may, which pick a range of lines.</p>
+<pre class="code" data-lines="48-63"><code>    protected override string ParametersJson => """
+        {
+          "type": "object",
+          "properties": {
+            "path":   {"type": "string", "description": "Path to the file."},
+            "offset": {"type": "integer", "minimum": 1,
+                       "description": "1-indexed first line to return. Default 1."},
+            "limit":  {"type": "integer", "minimum": 1,
+                       "description": "Maximum number of lines to return. Default: to EOF."}
+          },
+          "required": ["path"]
+        }
+        """;</code></pre>
+
+<h2 id="run">Run: a numbered slice of the file<span class="sig">protected override string Run(JsonObject args)</span></h2>
+<p>Returns the lines of the file at the <code>path</code> in <code>args</code>, numbered, from line <code>offset</code> for at most <code>limit</code> lines, and never more than <code>MaxLines</code> lines or about <code>MaxChars</code> characters. Throws if there is no path or the file cannot be read; <code>Execute</code> turns that into an error for the model.</p>
+<pre class="code" data-lines="64-70"><code>    protected override string Run(JsonObject args) {</code></pre>
+<p>The model may leave out offset and limit, or pass numbers out of range. Neither is an error: each falls back to the whole file, within the caps.</p>
+<pre class="code" data-lines="71-78"><code>        string path = Required(args, "path");
+        int offset = (int?)args["offset"] ?? 1;
+        int limit = (int?)args["limit"] ?? MaxLines;
+        if(offset &lt; 1) offset = 1;
+        if(limit &lt; 1 || limit > MaxLines) limit = MaxLines;</code></pre>
+<p>A line at a time, so a large file is never read whole. Lines before the offset are skipped. Reading stops at the limit, or once the text passes <code>MaxChars</code>, with a note that tells the model there is more and how to read it.</p>
+<pre class="code" data-lines="79-96"><code>        var text = new StringBuilder();
+        int number = 0;
+        int shown = 0;
+        foreach(string line in File.ReadLines(path)) {
+            number++;
+            if(number &lt; offset) continue;
+            if(shown == limit || text.Length > MaxChars) {
+                text.Append($"\n[stopped at line {number - 1}; the file has more, " +
+                            "so pass offset/limit to read more]");
+                break;
+            }
+            text.Append($"{number,6}→{line}\n");
+            shown++;
+        }</code></pre>
+<p>Nothing to show is still an answer the model can act on, never an empty string. With that, the class, and the file, are complete.</p>
+<pre class="code" data-lines="97-102"><code>        if(number == 0) return "(empty file)";
+        if(shown == 0) return $"(file has {number} lines; offset {offset} is past the end)";
+        return text.ToString();
+    }
+}</code></pre>
+
+<p class="end">That is all of <code>ReadTool.cs</code>. <a href="Tool.cs.html">Tool.cs, literate</a> is the class it derives from, and <a href="Toolbox.cs.html">Toolbox.cs, literate</a> is where it is found and run.</p>
+</main>
+<script src="../../../assets/literate.js"></script>
+</body>
+</html>

@@ -1,17 +1,51 @@
 // SPDX-License-Identifier: MIT
+// STYLE: Literate
 //
-// What every tool is. A tool has a name, a description and a schema for its arguments, which
-// together are all the model knows about it, and a Run method that does the work. To add a
-// tool, derive a class from Tool in this library, with a public constructor that takes no
-// parameters. The Toolbox finds it by reflection; nothing else needs to change.
+// minihax: a small agentic coding harness, for teaching.
+// Copyright (c) 2026 David Penny.
+//
+// This file says what a tool is, and it is meant to be read from top to bottom.
+//
+// A model can only write text. It cannot open a file, search a folder or run a program. A tool
+// is how a harness lets it do those things anyway. With every request, the harness tells the
+// model which tools there are and what each one takes. The model can answer with a call, in
+// place of prose or as well as it: a tool's name, and its arguments as JSON text. The harness
+// runs the tool, and sends back what it returned, as text, in the next request. The model
+// never runs anything itself [see Agent.cs].
+//
+// So a tool has two sides. To the model it is only a definition: a name, a description and a
+// JSON schema for its arguments. Those three are all the model knows about it, so the
+// description has to say what comes back and where the limits are, as documentation would
+// for a person. To the harness it is a method that takes the arguments and returns text.
+//
+// This file is the base class that joins the two sides. A tool derives from it, gives its name,
+// its description and the schema of its arguments, and does its work in Run. The class turns
+// those into the definition a request sends, and turns whatever Run does, failing included,
+// into text the model can read. ReadTool, which reads a file, is a whole example
+// [see ReadTool.cs].
+//
+// To add a tool, derive a class from Tool in this library, with a public constructor that
+// takes no parameters. The Toolbox finds it by reflection; nothing else needs to change
+// [see Toolbox.cs].
 
-using System;
-using System.Text.Json.Nodes;
+using System;                  // Exception, and ArgumentException for a missing argument
+using System.Text.Json.Nodes;  // JsonObject and JsonNode: the definition, and the arguments
 
 
 // TOOL
 // One tool the model can call. Subclasses say what the tool is and do the work in Run; this
 // class turns that into the definition the model receives and the text it reads back.
+//
+// A subclass gives:
+//   Name                   the name the model calls the tool by
+//   Description            what the tool does, for the model
+//   ParametersJson         the JSON schema of its arguments
+//   Run(args)              the work, which returns the text the model sees
+//
+// And this class offers:
+//   Definition()           the tool's definition, as a request sends it
+//   Execute(json)          runs one call from the model, and never throws
+//   Required(args, name)   for subclasses: a string argument the model must pass
 //
 public abstract class Tool: INamed {
     // The name the model calls the tool by.

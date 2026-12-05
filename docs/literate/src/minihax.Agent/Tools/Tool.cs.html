@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool.cs, literate</title>
+<!-- PICTURE the two sides of a tool: its definition for the model, and Execute and Run for the harness -->
+<link rel="stylesheet" href="../../../assets/literate.css">
+</head>
+<body>
+
+<main>
+
+<h1>What a tool is, read from top to bottom</h1>
+<p class="lede">This is <code>src/minihax.Agent/Tools/Tool.cs</code> written out as an essay, in the manner of Donald Knuth's literate programming. The prose takes the place of the file's comment blocks, and the code appears exactly where it stands in the file, with the short comments at the ends of its lines. Join the code boxes together and you have the whole of <code>Tool.cs</code>, minus its comment lines, with nothing left out and nothing moved.</p>
+<p class="meta">Kept in step with Tool.cs: a change to the file changes this page too. If the two ever disagree, believe the code.</p>
+<nav class="files" aria-label="Literate files">In <a href="index.html">src/minihax.Agent/Tools</a>: <b>Tool.cs</b> · <a href="Toolbox.cs.html">Toolbox.cs</a> · <a href="ReadTool.cs.html">ReadTool.cs</a></nav>
+<figure>
+<div class="wide">
+<svg viewBox="0 0 900 360" role="img" aria-label="The two sides of a tool. Above, Definition turns the name, description and parameter schema into a definition, which step 4 sends to the model. Below, the model's call, a name and arguments as JSON text, goes to Execute, which runs Run, and the text it returns, or an error, goes back to the model in the next request." style="min-width:640px;font-family:Literata,Georgia,serif">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker>
+</defs>
+<g font-size="14" fill="var(--mute)">
+<text x="20" y="28">what the model knows</text>
+<text x="20" y="208">what the harness does</text>
+</g>
+<rect x="20" y="44" width="230" height="104" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+<g xml:space="preserve" font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="var(--ink)">
+<text x="36" y="72">Name</text>
+<text x="36" y="98">Description</text>
+<text x="36" y="124">ParametersJson</text>
+</g>
+<path d="M252,96 H352" stroke="var(--ink)" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<text x="302" y="86" text-anchor="middle" font-family="JetBrains Mono,Consolas,monospace" font-size="12" fill="var(--ink)">Definition()</text>
+<rect x="356" y="44" width="384" height="104" rx="6" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 3"/>
+<g xml:space="preserve" font-family="JetBrains Mono,Consolas,monospace" font-size="12" fill="var(--ink)">
+<text x="370" y="68">{"type": "function",</text>
+<text x="370" y="88"> "name": "read",</text>
+<text x="370" y="108"> "description": "Read a file …",</text>
+<text x="370" y="128"> "parameters": {…}, "strict": false}</text>
+</g>
+<path d="M742,96 H788" stroke="var(--ink)" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<text x="765" y="86" text-anchor="middle" font-size="13" fill="var(--mute)">step 4</text>
+<rect x="792" y="62" width="92" height="196" rx="46" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+<text x="838" y="165" text-anchor="middle" font-size="16" fill="var(--ink)">model</text>
+<path d="M790,232 C760,232 752,246 724,246" stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#aa)"/>
+<g xml:space="preserve" font-family="JetBrains Mono,Consolas,monospace" font-size="12" fill="var(--acc)">
+<text x="340" y="240">{"name": "read",</text>
+<text x="340" y="258"> "arguments": "{\"path\":\"Agent.cs\"}"}</text>
+</g>
+<text x="705" y="222" text-anchor="middle" font-size="13" fill="var(--mute)">its call</text>
+<path d="M334,250 H258" stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#aa)"/>
+<rect x="20" y="224" width="230" height="56" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+<g xml:space="preserve" font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="var(--ink)">
+<text x="36" y="248">Execute(json)</text>
+<text x="36" y="270">  → Run(args)</text>
+</g>
+<path d="M135,282 V318 H788" stroke="var(--acc)" stroke-width="2" fill="none"/>
+<path d="M788,318 H838 V262" stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#aa)"/>
+<g xml:space="preserve" font-family="JetBrains Mono,Consolas,monospace" font-size="12" fill="var(--acc)">
+<text x="160" y="310">"     1→// SPDX-License-Identifier: MIT …"   or   "error: …"</text>
+</g>
+<text x="560" y="342" text-anchor="middle" font-size="13" fill="var(--mute)">the text it returns, in the next request</text>
+</svg>
+</div>
+<figcaption>The two sides of a tool, with the read tool as the example. Above, what the model knows: <code>Definition()</code> turns the three things a tool gives into the definition that step 4 sends. Below, what the harness does: the model's call, a name and its arguments as JSON text, goes to <code>Execute</code>, which runs <code>Run</code>, and whatever comes back, an error included, is text for the model.</figcaption>
+</figure>
+
+<nav class="toc" aria-label="Sections">
+<a href="#essay">What a tool is</a><a href="#usings">Usings</a><a href="#class">The class</a><a href="#fields">What a tool gives</a><a href="#run">Run</a><a href="#definition">Definition</a><a href="#execute">Execute</a><a href="#required">Required</a>
+</nav>
+
+<h2 id="essay">What a tool is</h2>
+<p>The file opens with its licence, MIT, and a note that it is written in the literate style. minihax is a small agentic coding harness for teaching. This file says what a tool is, and like this page it is meant to be read from top to bottom.</p>
+<p>A model can only write text. It cannot open a file, search a folder or run a program. A tool is how a harness lets it do those things anyway. With every request, the harness tells the model which tools there are and what each one takes. The model can answer with a call, in place of prose or as well as it: a tool's name, and its arguments as JSON text. The harness runs the tool, and sends back what it returned, as text, in the next request. The model never runs anything itself <a class="xref" href="../Agent.cs.html#run-tool-call">[see Agent.cs]</a>.</p>
+<p>So a tool has two sides. To the model it is only a definition: a name, a description and a JSON schema for its arguments. Those three are all the model knows about it, so the description has to say what comes back and where the limits are, as documentation would for a person. To the harness it is a method that takes the arguments and returns text.</p>
+<p>This file is the base class that joins the two sides. A tool derives from it, gives its name, its description and the schema of its arguments, and does its work in <code>Run</code>. The class turns those into the definition a request sends, and turns whatever <code>Run</code> does, failing included, into text the model can read. <code>ReadTool</code>, which reads a file, is a whole example <a class="xref" href="ReadTool.cs.html">[see ReadTool.cs]</a>.</p>
+<p>To add a tool, derive a class from <code>Tool</code> in this library, with a public constructor that takes no parameters. The <code>Toolbox</code> finds it by reflection; nothing else needs to change <a class="xref" href="Toolbox.cs.html#constructor">[see Toolbox.cs]</a>.</p>
+
+<h2 id="usings">What the file uses</h2>
+<p>Two <code>using</code> lines, each with a comment that says what for.</p>
+<pre class="code" data-lines="30-34"><code>using System;                  // Exception, and ArgumentException for a missing argument
+using System.Text.Json.Nodes;  // JsonObject and JsonNode: the definition, and the arguments</code></pre>
+
+<h2 id="class">The class, and what it offers</h2>
+<p>One tool the model can call. Subclasses say what the tool is and do the work in <code>Run</code>; this class turns that into the definition the model receives and the text it reads back.</p>
+<table class="api">
+<tr class="grp"><td colspan="2">A subclass gives</td></tr>
+<tr><td>Name</td><td>The name the model calls the tool by.</td></tr>
+<tr><td>Description</td><td>What the tool does, for the model.</td></tr>
+<tr><td>ParametersJson</td><td>The JSON schema of its arguments.</td></tr>
+<tr><td>Run(args)</td><td>The work, which returns the text the model sees.</td></tr>
+<tr class="grp"><td colspan="2">This class offers</td></tr>
+<tr><td>Definition()</td><td>The tool's definition, as a request sends it.</td></tr>
+<tr><td>Execute(json)</td><td>Runs one call from the model, and never throws.</td></tr>
+<tr><td>Required(args, name)</td><td>For subclasses: a string argument the model must pass.</td></tr>
+</table>
+<pre class="code" data-lines="35-50"><code>public abstract class Tool: INamed {</code></pre>
+
+<h2 id="fields">What a tool gives</h2>
+<p>The name the model calls the tool by.</p>
+<pre class="code" data-lines="51-52"><code>    public abstract string Name { get; }</code></pre>
+<p>What the tool does, for the model. It is all the model knows about the tool, so it says what comes back and where the limits are.</p>
+<pre class="code" data-lines="53-56"><code>    public abstract string Description { get; }</code></pre>
+<p>A JSON schema for the tool's arguments: an object with one property per parameter.</p>
+<pre class="code" data-lines="57-61"><code>    protected abstract string ParametersJson { get; }</code></pre>
+
+<h2 id="run">Run: the work<span class="sig">protected abstract string Run(JsonObject args)</span></h2>
+<p>Does the work, with <code>args</code>, the arguments the model passed, as a JSON object. Returns the text the model sees. Throwing is fine, for any mistake in the arguments or failure of the work: <code>Execute</code> turns the exception into an error message.</p>
+<pre class="code" data-lines="62-69"><code>    protected abstract string Run(JsonObject args);</code></pre>
+
+<h2 id="definition">Definition: the tool as the model sees it<span class="sig">public JsonObject Definition()</span></h2>
+<p>Returns the tool's definition exactly as a request sends it: step <span class="step">2</span> logs it, and step <span class="step">4</span> sends it. <code>"strict": false</code> keeps optional parameters optional: in strict mode the API makes every parameter required. Throws only if the subclass's <code>ParametersJson</code> is not JSON.</p>
+<figure>
+<pre class="example"><code>{
+  "type": "function",
+  "name": "read",
+  "description": "Read a file from disk and return its contents in `cat -n` style: …",
+  "strict": false,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "path":   {"type": "string", "description": "Path to the file."},
+      "offset": {"type": "integer", "minimum": 1, "description": "…"},
+      "limit":  {"type": "integer", "minimum": 1, "description": "…"}
+    },
+    "required": ["path"]
+  }
+}</code></pre>
+<figcaption>An example: the read tool's definition, its description and two of the parameter descriptions shortened here with "…". This is everything the model is told about the tool.</figcaption>
+</figure>
+<pre class="code" data-lines="70-85"><code>    public JsonObject Definition() {
+        return new JsonObject {
+            ["type"] = "function",
+            ["name"] = Name,
+            ["description"] = Description,
+            ["strict"] = false,
+            ["parameters"] = JsonNode.Parse(ParametersJson),
+        };
+    }</code></pre>
+
+<h2 id="execute">Execute: a failure is an answer too<span class="sig">public string Execute(string argumentsJson)</span></h2>
+<p><span class="step">6</span>Runs the tool on <code>argumentsJson</code>, the arguments of the model's call as JSON text. Returns the text the model sees. Errors are returned as text, not thrown: the model reads them and can try something else, and the loop goes on.</p>
+<pre class="code" data-lines="86-99"><code>    public string Execute(string argumentsJson) {
+        try {
+            return Run(JsonNode.Parse(argumentsJson).AsObject());
+        } catch(Exception e) {
+            return $"error: {e.Message}";
+        }
+    }</code></pre>
+
+<h2 id="required">Required: an argument the model must pass<span class="sig">protected static string Required(JsonObject args, string name)</span></h2>
+<p>Returns the string argument called <code>name</code> in <code>args</code>, one the model must pass. Throws if it is missing, with a message the model can act on. With that, the class, and the file, are complete.</p>
+<pre class="code" data-lines="100-108"><code>    protected static string Required(JsonObject args, string name) {
+        return (string)args[name] ??
+            throw new ArgumentException($"missing '{name}' argument");
+    }
+}</code></pre>
+
+<p class="end">That is all of <code>Tool.cs</code>. <a href="Toolbox.cs.html">Toolbox.cs, literate</a> shows how the tools are gathered and run, and <a href="ReadTool.cs.html">ReadTool.cs, literate</a> is a whole tool.</p>
+</main>
+<script src="../../../assets/literate.js"></script>
+</body>
+</html>
