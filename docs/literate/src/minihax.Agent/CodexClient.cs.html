@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodexClient.cs, literate</title>
+<!-- PICTURE one request: the body goes out, the reply streams back and is pieced together -->
+<link rel="stylesheet" href="../../assets/literate.css">
+</head>
+<body>
+
+<main>
+
+<h1>Talking to the model, read from top to bottom</h1>
+<p class="lede">This is <code>src/minihax.Agent/CodexClient.cs</code> written out as an essay, in the manner of Donald Knuth's literate programming. The prose takes the place of the file's comment blocks, and the code appears exactly where it stands in the file, with the short comments at the ends of its lines. Join the code boxes together and you have the whole of <code>CodexClient.cs</code>, minus its comment lines, with nothing left out and nothing moved.</p>
+<p class="meta">Kept in step with CodexClient.cs: a change to the file changes this page too. If the two ever disagree, believe the code.</p>
+<nav class="files" aria-label="Literate files">In <a href="index.html">src/minihax.Agent</a>: <a href="Agent.cs.html">Agent.cs</a> · <a href="SystemContext.cs.html">SystemContext.cs</a> · <b>CodexClient.cs</b> · <a href="SseDataReader.cs.html">SseDataReader.cs</a></nav>
+
+<figure>
+<div class="wide">
+<svg viewBox="0 0 920 400" role="img" aria-label="One request. The agent calls Post with the request body. Post adds the login headers and sends it to the Codex endpoint. The reply streams back as events. Each event goes, as it arrives, to the onEvent callback, which the window uses to show the reply being written. Every line also goes into the whole body, which Post returns; SseToResponse then turns it into one response for the agent." style="min-width:640px;font-family:Literata,Georgia,serif">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker>
+</defs>
+<g stroke-width="2" fill="var(--bg)">
+<rect x="20" y="60" width="160" height="70" rx="6" stroke="var(--ink)"/>
+<rect x="330" y="40" width="260" height="300" rx="6" stroke="var(--ink)" fill="var(--panel)"/>
+<rect x="740" y="60" width="160" height="70" rx="6" stroke="var(--ink)"/>
+<rect x="20" y="270" width="160" height="70" rx="6" stroke="var(--ink)"/>
+<rect x="355" y="90" width="210" height="46" rx="4" stroke="var(--mute)"/>
+<rect x="355" y="180" width="210" height="46" rx="4" stroke="var(--mute)"/>
+<rect x="355" y="270" width="210" height="46" rx="4" stroke="var(--mute)"/>
+</g>
+<g fill="none" stroke-width="2">
+<path d="M180,95 H353" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M565,113 C650,113 660,95 738,95" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M740,120 C660,140 650,203 567,203" stroke="var(--acc)" stroke-dasharray="7 5" marker-end="url(#aa)"/>
+<path d="M355,203 H122" stroke="var(--acc)" marker-end="url(#aa)"/>
+<path d="M460,226 V268" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M355,293 H182" stroke="var(--ink)" marker-end="url(#ah)"/>
+</g>
+<g font-size="16" text-anchor="middle" fill="var(--ink)">
+<text x="100" y="92">Agent</text>
+<text x="100" y="302">Agent</text>
+<text x="820" y="92">Codex endpoint</text>
+<text x="460" y="30" font-family="JetBrains Mono,Consolas,monospace" font-size="15">CodexClient</text>
+</g>
+<g font-size="14" text-anchor="middle" fill="var(--mute)">
+<text x="100" y="114">step 4: Post(body)</text>
+<text x="100" y="324">step 5: the response</text>
+<text x="820" y="114">chatgpt.com</text>
+<text x="460" y="118" fill="var(--ink)">AddHeaders: the login</text>
+<text x="460" y="208" fill="var(--ink)">SseDataReader: events</text>
+<text x="460" y="298" fill="var(--ink)">SseToResponse</text>
+<text x="660" y="178" text-anchor="start">streamed events</text>
+<text x="190" y="194" text-anchor="start" fill="var(--acc)">onEvent, as each arrives</text>
+<text x="474" y="252" text-anchor="start">whole body</text>
+<text x="20" y="200" text-anchor="start" fill="var(--acc)">the window</text>
+<text x="20" y="218" text-anchor="start" fill="var(--acc)">shows it live</text>
+</g>
+</svg>
+</div>
+<figcaption>One request to the model. <code>Post</code> adds the login and sends the body. The reply streams back as events: each one is handed on as soon as it is complete, so that the window can show the answer being written, and every line is also kept. When the stream ends, <code>SseToResponse</code> turns the kept lines into the one response the agent loop works from.</figcaption>
+</figure>
+
+<nav class="toc" aria-label="Sections">
+<a href="#essay">The way to the model</a><a href="#usings">Usings</a><a href="#class">The class</a><a href="#fields">Fields</a><a href="#constructor">Constructor</a><a href="#login-error">LoginError</a><a href="#add-headers">AddHeaders</a><a href="#post">Post</a><a href="#sse-to-response">SseToResponse</a><a href="#data-as-json-object">DataAsJsonObject</a><a href="#get-models">GetModels</a>
+</nav>
+
+<h2 id="essay">The way to the model</h2>
+<p>The file opens with its licence, MIT, and a note that it is written in the literate style. minihax is a small agentic coding harness for teaching, derived from Oleksandr Chekhovskyi's <a href="https://github.com/OleksandrChekhovskyi/hax">hax</a>. This file is how minihax talks to the model, and like this page it is meant to be read from top to bottom.</p>
+<p>The agent loop <a class="xref" href="Agent.cs.html#ask">[see Agent.cs]</a> decides what to send and what the reply means. This class only carries it out: it finds the login, adds the headers, sends the request and reads the reply. It knows nothing about tools, turns or the context. To it, a request is a string of JSON to post, and a reply is a string of text that comes back. Keeping it that ignorant is deliberate: everything that is about <em>agents</em> stays in <code>Agent.cs</code>, and everything that is about <em>HTTP</em> stays here.</p>
+<p>The model is reached through your ChatGPT account, not an API key. minihax borrows the login that the codex CLI saved in <code>~/.codex/auth.json</code>, and calls the endpoint that the codex CLI calls, saying in its headers that it is the codex CLI. hax does the same with the codex CLI's credentials (<code>src/providers/codex_auth.c</code>). This endpoint is not publicly documented, and it could change at any time.</p>
+<p>There are two kinds of request:</p>
+<table class="api">
+<tr><td>POST …/codex/responses</td><td>A request to the model: the agent loop's steps <span class="step">4</span>and <span class="step">5</span>. The body is the system prompt, the tools and the context, in the OpenAI Responses format. The reply is streamed.</td></tr>
+<tr><td>GET …/codex/models</td><td>The catalog of models this client may use, fetched once when the agent starts. The reply is one JSON object.</td></tr>
+</table>
+<p>A model may take minutes to write a long answer, so the endpoint does not wait until it is finished. It streams the reply as <em>server-sent events</em> (SSE), a standard way, part of the HTML Living Standard, for a server to send many small messages down one HTTP response. Each event is a few lines of text ending in a blank line, and its data is a small JSON object saying what just happened: a few more words of text, a finished output item, and at the very end the completed response with its token counts. <code>SseDataReader</code> reads the event format <a class="xref" href="SseDataReader.cs.html">[see SseDataReader.cs]</a>.</p>
+<p>This file does two things with the events. As they arrive, it hands each to whoever wants to show the reply being written. And when the stream has ended, it pieces them back together into the one response object a non-streaming API would have returned, which is all that the agent loop needs.</p>
+<p>Every call here is synchronous: it returns when the whole reply is in. The caller picks the thread.</p>
+
+<h2 id="usings">What the file uses</h2>
+<p>Like the agent, this file needs nothing beyond .NET itself. Each <code>using</code> line says, at its end, what the file takes from it.</p>
+<pre class="code" data-lines="49-58"><code>using System;                      // Environment, TimeSpan, Action, and the exceptions thrown
+using System.IO;                   // File and Path for the login; streams and readers for replies
+using System.Net.Http;             // HttpClient and its requests, responses and handlers
+using System.Text;                 // Encoding for the body; StringBuilder for the whole reply
+using System.Text.Json;            // JsonException, when the login file is not JSON
+using System.Text.Json.Nodes;      // JsonNode and JsonArray: the login, events and responses
+using System.Threading;            // CancellationTokenSource, the time limit on a whole reply</code></pre>
+
+<h2 id="class">The class, and what it offers</h2>
+<p>The client is one class: the Codex endpoint, reached with the codex CLI's saved login. The agent creates one and keeps it for as long as it runs. What it offers:</p>
+<table class="api">
+<tr><td>CodexClient(log, …)</td><td>Reads the login, and logs where it came from and where requests go. Throws if there is no login.</td></tr>
+<tr><td>Post(body, …)</td><td>Steps 4 and 5: sends a request to the model, hands each event of the reply on as it arrives, and returns the whole reply.</td></tr>
+<tr><td>SseToResponse(sse)</td><td>Step 5: turns a whole streamed reply back into one response.</td></tr>
+<tr><td>GetModels()</td><td>Gets the catalog of models.</td></tr>
+<tr class="grp"><td colspan="2">What it tells</td></tr>
+<tr><td>DefaultApiUrl, ApiUrl</td><td>Where requests go: the endpoint, unless <code>MINIHAX_API_URL</code> says otherwise.</td></tr>
+<tr><td>ModelsUrl</td><td>Where the catalog is.</td></tr>
+<tr><td>AuthPath</td><td>The file the login was read from.</td></tr>
+<tr><td>CodexClientVersion</td><td>The codex CLI version minihax claims to be.</td></tr>
+<tr><td>LoginExpired</td><td>What to tell the user when the endpoint answers 401.</td></tr>
+</table>
+<p>Only the constructor logs, and never the login itself. The headers hold the login, so they are never logged, and the agent logs what is sent and received, so there is nothing more for this class to say.</p>
+<pre class="code" data-lines="59-81"><code>public class CodexClient {</code></pre>
+
+<h2 id="fields">What the client holds</h2>
+<h3>Constants</h3>
+<p><code>DefaultApiUrl</code> is where requests go unless the environment variable <code>MINIHAX_API_URL</code> says otherwise. The smoke tests use that to point minihax at a fake server.</p>
+<p><code>CodexClientVersion</code> is the codex CLI version minihax says it is, in the <code>User-Agent</code> header and when it asks for the model catalog. The catalog lists only the models a client of that version can use, so an old version here hides newer models. If the catalog seems to be missing a model, this is the number to raise.</p>
+<p><code>LoginExpired</code> is what to tell the user when the endpoint answers 401, which means the login has expired. It is the one failure the user can fix at once, so it gets its own message; both the agent and <code>ModelSettings</code> use it.</p>
+<pre class="code" data-lines="82-96"><code>    public const string DefaultApiUrl = "https://chatgpt.com/backend-api/codex/responses";
+
+    public const string CodexClientVersion = "0.173.0";
+
+    public const string LoginExpired =
+        "The ChatGPT login has expired. Open the ChatGPT app to refresh it.";</code></pre>
+
+<h3>The connection and the login</h3>
+<p><code>http</code> is the HTTP client every request goes through. Tests give it a handler that answers in place of the network. The login is read once, by the constructor: a bearer token, and the ChatGPT account it belongs to. Both go in the headers of every request, and nowhere else.</p>
+<pre class="code" data-lines="97-105"><code>    readonly HttpClient http;
+
+    readonly string accessToken;
+    readonly string accountId;</code></pre>
+
+<h3>Where things are</h3>
+<p><code>ApiUrl</code> is where requests go, and <code>AuthPath</code> the file the login was read from; the constructor logs both. <code>ModelsUrl</code>, where the model catalog is, is worked out from <code>ApiUrl</code>: the same address with <code>responses</code> replaced by <code>models</code>, and the version asked about. So a fake server named by <code>MINIHAX_API_URL</code> serves the catalog too.</p>
+<pre class="code" data-lines="106-116"><code>    public string ApiUrl { get; }
+    public string AuthPath { get; }
+
+    public string ModelsUrl => ApiUrl.Substring(0, ApiUrl.LastIndexOf('/')) +
+                               "/models?client_version=" + CodexClientVersion;</code></pre>
+
+<h2 id="constructor">Constructor: no login, no agent<span class="sig">public CodexClient(Logger log, HttpMessageHandler httpHandler, string authPath)</span></h2>
+<p>The constructor reads the codex CLI's saved login, and logs to <code>log</code> where it came from and where requests go. Tests pass the last two arguments: <code>httpHandler</code> answers requests in place of the network, and <code>authPath</code> replaces the codex login file. Null means the real ones. It logs and throws if there is no login, or it cannot be read: minihax cannot work without one.</p>
+<p>First, where requests go. The smoke tests point the built apps at a fake server on localhost with this variable.</p>
+<pre class="code" data-lines="117-128"><code>    public CodexClient(Logger log, HttpMessageHandler httpHandler, string authPath) {
+        ApiUrl = Environment.GetEnvironmentVariable("MINIHAX_API_URL") ?? DefaultApiUrl;</code></pre>
+<p>Then the HTTP client. Long answers take minutes, and <code>Post</code> reads the whole reply before it returns, so the limit is a generous ten minutes. (How <code>Post</code> makes that limit cover the whole reply, and not just its start, is a story of its own, told there.)</p>
+<pre class="code" data-lines="129-135"><code>        http = new HttpClient(httpHandler ?? new HttpClientHandler()) {
+            Timeout = TimeSpan.FromMinutes(10),
+        };</code></pre>
+<p>Then the credentials: the codex CLI's saved login. minihax never refreshes it; the ChatGPT app does. Like codex, it looks in <code>$CODEX_HOME</code> if that is set, and otherwise in <code>~/.codex</code>. The file is JSON, and the two values minihax needs are in its <code>tokens</code> object, shaped like this (an example, with the values shortened):</p>
+<pre class="example"><code>{ "tokens": { "access_token": "eyJhbGciOi…", "account_id": "6f1c…", … }, … }</code></pre>
+<pre class="code" data-lines="136-153"><code>        string codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                         ".codex");
+        AuthPath = authPath ?? Path.Combine(codexHome, "auth.json");
+        try {
+            JsonNode tokens = File.Exists(AuthPath)
+                ? JsonNode.Parse(File.ReadAllText(AuthPath))?["tokens"]
+                : null;
+            accessToken = (string)tokens?["access_token"];
+            accountId = (string)tokens?["account_id"];
+        } catch(Exception ex) when(ex is JsonException || ex is InvalidOperationException) {</code></pre>
+<p>A file that is not JSON, or not in the shape the codex CLI writes, is reported as a login that cannot be read.</p>
+<pre class="code" data-lines="154-157"><code>            throw LoginError(log, $"The ChatGPT login in {AuthPath} cannot be read: " +
+                                  $"{ex.Message} Sign in to the ChatGPT app again.");
+        }</code></pre>
+<p>A missing file, and a file without the two values, are the same problem to the user: there is no login. Nothing else can work, so this is where the agent stops. Otherwise, the one line this class ever logs says where the login came from and where requests will go.</p>
+<pre class="code" data-lines="158-168"><code>        if(accessToken is null || accountId is null) {
+            throw LoginError(log,
+                $"No ChatGPT login in {AuthPath}. Sign in to the ChatGPT app first.");
+        }
+        log($"Credentials read from {AuthPath}; requests go to {ApiUrl}");
+    }</code></pre>
+
+<h2 id="login-error">LoginError: logged as well as thrown<span class="sig">static InvalidOperationException LoginError(Logger log, string message)</span></h2>
+<p>Log <code>message</code>, why there is no login, to <code>log</code>, and return it as the error for the constructor to throw. It is logged as well as thrown so that the window, which shows the log, can say why there is no agent.</p>
+<pre class="code" data-lines="169-179"><code>    static InvalidOperationException LoginError(Logger log, string message) {
+        log(message);
+        return new InvalidOperationException(message);
+    }</code></pre>
+
+<h2 id="add-headers">AddHeaders: who is asking<span class="sig">void AddHeaders(HttpRequestMessage request)</span></h2>
+<p>Add to <code>request</code> the headers hax sends to the Codex endpoint (<code>codex_auth_headers</code> in <code>src/providers/codex_auth.c</code>, plus the codex entry in <code>src/providers/registry.c</code>). Both kinds of request carry them. The first two are the login: the token, and the account it is for. The others say that this is the codex CLI, at version <code>CodexClientVersion</code>, and ask for the Responses API. They hold the login, so they are never logged.</p>
+<pre class="code" data-lines="180-195"><code>    void AddHeaders(HttpRequestMessage request) {
+        request.Headers.Add("Authorization", "Bearer " + accessToken);
+        request.Headers.Add("chatgpt-account-id", accountId);
+        request.Headers.Add("OpenAI-Beta", "responses=experimental");
+        request.Headers.Add("originator", "codex_cli_rs");
+        request.Headers.Add("User-Agent", $"codex_cli_rs/{CodexClientVersion} minihax");
+    }</code></pre>
+
+<h2 id="post">Post: steps 4 and 5, over the wire<span class="sig">public string Post(string body, string sessionId, Action&lt;JsonNode&gt; onEvent, out int status)</span></h2>
+<p><span class="step">4</span>Send <code>body</code>, the request's JSON, and <span class="step">5</span>receive the reply. <code>Post</code> returns the entire response body, once its last event has arrived, and sets <code>status</code> to the HTTP status. Along the way, each server-sent event of a successful reply is parsed and passed to <code>onEvent</code> (if not null) as soon as it is complete, so a front end can show the reply while it is still being written.</p>
+<p><code>sessionId</code> goes in the <code>session-id</code> header: the same id as the body's <code>prompt_cache_key</code>, as hax and the codex CLI send it. An error status is returned, not thrown; this throws only if the endpoint cannot be reached, or the reply takes longer than the ten minutes set in the constructor.</p>
+<p>First, the request: the address, the headers, the session id, and the body.</p>
+<pre class="code" data-lines="196-213"><code>    public string Post(string body, string sessionId, Action&lt;JsonNode> onEvent, out int status) {
+        var request = new HttpRequestMessage(HttpMethod.Post, ApiUrl);
+        AddHeaders(request);
+        request.Headers.Add("session-id", sessionId);
+        request.Content = new StringContent(body, Encoding.UTF8, "application/json");</code></pre>
+<p>Now the send. <code>ResponseHeadersRead</code> makes <code>Send</code> return as soon as the headers arrive, so that the body can be read as it streams in. Without it, <code>Send</code> would wait for the whole body, and nothing could be shown until the model had finished. But there is a catch. <code>HttpClient.Timeout</code> then covers only the wait for the headers, which arrive at once, and not the minutes the body may take. So a new local <code>timeout</code> keeps the same ten-minute limit on the whole reply.</p>
+<pre class="code" data-lines="214-224"><code>        using var timeout = new CancellationTokenSource(http.Timeout);
+        HttpResponseMessage response = http.Send(request, HttpCompletionOption.ResponseHeadersRead,
+                                                 timeout.Token); // throws on no connection
+        status = (int)response.StatusCode;</code></pre>
+<figure>
+<div class="wide">
+<svg viewBox="0 0 860 190" role="img" aria-label="A timeline of one reply. The headers arrive quickly; HttpClient.Timeout covers only that wait. The body streams for minutes. The local timeout covers both, from the send to ten minutes later; if it expires, it disposes the response, which makes the blocked read fail." style="min-width:600px;font-family:Literata,Georgia,serif">
+<defs>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+</defs>
+<line x1="40" y1="70" x2="820" y2="70" stroke="var(--ink)" stroke-width="2" marker-end="url(#ab)"/>
+<rect x="60" y="56" width="70" height="28" fill="var(--grey1)"/>
+<rect x="130" y="56" width="500" height="28" fill="var(--tint)"/>
+<line x1="60" y1="40" x2="60" y2="96" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="740" y1="40" x2="740" y2="150" stroke="var(--acc)" stroke-width="2" stroke-dasharray="5 4"/>
+<g fill="none" stroke-width="2">
+<path d="M60,112 H128" stroke="var(--mute)"/>
+<path d="M60,140 H738" stroke="var(--acc)"/>
+</g>
+<g font-size="14" fill="var(--ink)">
+<text x="60" y="32" text-anchor="middle">Send</text>
+<text x="95" y="75" text-anchor="middle" font-size="12">headers</text>
+<text x="380" y="75" text-anchor="middle">the body streams in, event by event</text>
+<text x="740" y="32" text-anchor="middle" fill="var(--acc)">10 minutes</text>
+<text x="830" y="75" fill="var(--mute)">time</text>
+</g>
+<g font-size="13" fill="var(--mute)">
+<text x="138" y="116">HttpClient.Timeout covers only this wait</text>
+<text x="68" y="164" fill="var(--acc)">the local "timeout" covers the whole reply; when it expires it disposes the response</text>
+</g>
+</svg>
+</div>
+<figcaption>Why <code>Post</code> needs a time limit of its own. Once <code>Send</code> returns at the headers, <code>HttpClient.Timeout</code> has nothing left to guard. The local <code>timeout</code> runs from the send, and if the reply is not complete ten minutes later, it ends it. The proportions are illustrative.</figcaption>
+</figure>
+<p>A blocking read cannot be cancelled, but it fails once the response is disposed. So the expiry of the whole-reply timeout is made to call <code>Dispose()</code> on the response, and the read that is waiting fails with an exception, which reaches the caller. The <code>using</code> declarations make sure that the registration, the stream and the reader are all disposed when <code>Post</code> returns, whichever way it does.</p>
+<pre class="code" data-lines="225-233"><code>        using CancellationTokenRegistration abort = timeout.Token.Register(response.Dispose);
+        using Stream stream = response.Content.ReadAsStream(timeout.Token);
+        using var reader = new StreamReader(stream);</code></pre>
+<p>Now the reading. Every line goes into <code>whole</code>, the entire body as it came, for the log and for <code>SseToResponse</code>. Each event is also handed to <code>onEvent</code> as soon as the blank line that ends it arrives. <code>SseDataReader</code> collects an event's data lines and hands back the data when the event is complete <a class="xref" href="SseDataReader.cs.html#take-line">[see SseDataReader.cs]</a>. By the standard, only a blank line completes an event; the end of the stream does not.</p>
+<pre class="code" data-lines="234-242"><code>        var whole = new StringBuilder();
+        var sseData = new SseDataReader();
+        string line;</code></pre>
+<pre class="code" data-lines="243-245"><code>        while((line = reader.ReadLine()) is not null) {
+            whole.Append(line).Append('\n');</code></pre>
+<p>Only the events of a successful reply (HTTP 200) are handed on: an error's body is not a stream of events, and the agent reports it from the whole body instead. Data that is not a JSON object is skipped, as <a href="#data-as-json-object"><code>DataAsJsonObject</code></a> explains.</p>
+<pre class="code" data-lines="246-256"><code>            string data = sseData.TakeLine(line);
+            if(data is not null &amp;&amp; onEvent is not null &amp;&amp; status == 200) {
+                JsonNode sseEvent = DataAsJsonObject(data);
+                if(sseEvent is not null) onEvent(sseEvent);
+            }
+        }
+        return whole.ToString();
+    }</code></pre>
+
+<h2 id="sse-to-response">SseToResponse: putting the reply back together<span class="sig">public static JsonNode SseToResponse(string sse)</span></h2>
+<p><span class="step">5</span>Turn <code>sse</code>, a buffered server-sent-event stream, back into the single response object a non-streaming API would have returned. <code>SseDataReader</code> finds each event's data, which is a JSON object, and the object's <code>type</code> says what kind of event it is. Only two kinds matter here:</p>
+<ul>
+<li><code>response.output_item.done</code> events carry finished output items: a reasoning item, a message, a tool call.</li>
+<li>The last <code>response.completed</code> event (or <code>response.failed</code>, or <code>response.incomplete</code>) carries the response's status, its settings and its token usage.</li>
+</ul>
+<p>Every other event is an incremental piece of an item, which a done event repeats in full, reasoning summary text included. Those pieces are what a front end shows as they arrive, but once the stream is over they add nothing.</p>
+<figure>
+<ol class="ctx" aria-label="An example stream, with the events SseToResponse keeps">
+<li><span class="i">1</span><span class="w">response.created</span><span class="pl">skipped</span></li>
+<li><span class="i">2</span><span class="w">response.output_item.added · reasoning</span><span class="pl">skipped</span></li>
+<li class="user"><span class="i">3</span><span class="w">response.output_item.done · reasoning</span><span class="pl">output[0]</span></li>
+<li><span class="i">4</span><span class="w">response.output_item.added · message</span><span class="pl">skipped</span></li>
+<li><span class="i">5</span><span class="w">response.output_text.delta · "The README"</span><span class="pl">skipped</span></li>
+<li><span class="i">6</span><span class="w">response.output_text.delta · " says to run"</span><span class="pl">skipped</span></li>
+<li><span class="i">…</span><span class="w">more deltas</span><span class="pl">skipped</span></li>
+<li class="user"><span class="i">40</span><span class="w">response.output_item.done · message, the whole text</span><span class="pl">output[1]</span></li>
+<li class="tool"><span class="i">41</span><span class="w">response.completed · status, settings, usage</span><span class="pl">the response</span></li>
+</ol>
+<figcaption>An example stream for a short answer. The deltas are what the window shows as they arrive; <code>SseToResponse</code> keeps only the finished items, in order, and the response from the final event, then puts the items into it as its <code>output</code>.</figcaption>
+</figure>
+<p>It returns the response, or null if the stream has no final event. It throws if an event's data looks like a JSON object but is not JSON. It reads the stream with a new <code>SseDataReader</code> of its own, exactly as <code>Post</code> did as the lines arrived.</p>
+<pre class="code" data-lines="257-281"><code>    public static JsonNode SseToResponse(string sse) {
+        var output = new JsonArray();
+        JsonNode response = null;
+        var sseData = new SseDataReader();
+        var lines = new StringReader(sse);
+        string line;
+        while((line = lines.ReadLine()) is not null) {
+            string data = sseData.TakeLine(line);
+            JsonNode sseEvent = data is null ? null : DataAsJsonObject(data);
+            if(sseEvent is null) continue;</code></pre>
+<p>Keep each finished item, in order, and the response that the final event carries.</p>
+<pre class="code" data-lines="282-291"><code>            string type = (string)sseEvent["type"];
+            if(type == "response.output_item.done") {
+                output.Add(sseEvent["item"].DeepClone());
+            } else if(type == "response.completed" || type == "response.failed" ||
+                      type == "response.incomplete") {
+                response = sseEvent["response"];
+            }
+        }</code></pre>
+<p>The finished items become the response's <code>output</code>, as if it had never been streamed. From here on, the agent loop sees just what a non-streaming API would have given it.</p>
+<pre class="code" data-lines="292-297"><code>        response?["output"] = output;
+        return response;
+    }</code></pre>
+
+<h2 id="data-as-json-object">DataAsJsonObject: what counts as an event<span class="sig">static JsonNode DataAsJsonObject(string data)</span></h2>
+<p>Return <code>data</code>, one event's data, as JSON, or null if it is not a JSON object, such as the <code>[DONE]</code> that some endpoints send last. It throws if the data starts like a JSON object but is not JSON, since that means the stream is broken. Both <code>Post</code> and <code>SseToResponse</code> use it, so they agree on which events there are.</p>
+<pre class="code" data-lines="298-308"><code>    static JsonNode DataAsJsonObject(string data) {
+        return data.TrimStart().StartsWith('{') ? JsonNode.Parse(data) : null;
+    }</code></pre>
+
+<h2 id="get-models">GetModels: the other request<span class="sig">public string GetModels(out int status)</span></h2>
+<p>Get the model catalog, from <code>ModelsUrl</code>. It returns the entire response body, and sets <code>status</code> to the HTTP status. A model list is small, so this gives up after 30 seconds rather than the ten minutes a model's answer may take. It needs no streaming, so <code>Send</code> waits for the whole body. An error status is returned, not thrown; this throws if the endpoint cannot be reached in time. <code>ModelSettings.cs</code> reads the catalog. With it, the class, and the file, are complete.</p>
+<pre class="code" data-lines="309-326"><code>    public string GetModels(out int status) {
+        var request = new HttpRequestMessage(HttpMethod.Get, ModelsUrl);
+        AddHeaders(request);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        HttpResponseMessage response = http.Send(request, timeout.Token);
+        status = (int)response.StatusCode;
+        return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
+    }
+}</code></pre>
+
+<p class="end">That is all of <code>CodexClient.cs</code>. The agent loop that uses it is set out the same way in <a href="Agent.cs.html">Agent.cs, literate</a>, and <code>docs/architecture.md</code> describes how minihax is built, configured and tested.</p>
+</main>
+<script src="../../assets/literate.js"></script>
+</body>
+</html>

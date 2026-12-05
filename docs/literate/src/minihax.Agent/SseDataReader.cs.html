@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SseDataReader.cs, literate</title>
+<!-- PICTURE one event: lines go in, the data comes out at the blank line -->
+<link rel="stylesheet" href="../../assets/literate.css">
+</head>
+<body>
+
+<main>
+
+<h1>Reading a stream, read from top to bottom</h1>
+<p class="lede">This is <code>src/minihax.Agent/SseDataReader.cs</code> written out as an essay, in the manner of Donald Knuth's literate programming. The prose takes the place of the file's comment blocks, and the code appears exactly where it stands in the file, with the short comments at the ends of its lines. Join the code boxes together and you have the whole of <code>SseDataReader.cs</code>, minus its comment lines, with nothing left out and nothing moved.</p>
+<p class="meta">Kept in step with SseDataReader.cs: a change to the file changes this page too. If the two ever disagree, believe the code.</p>
+<nav class="files" aria-label="Literate files">In <a href="index.html">src/minihax.Agent</a>: <a href="Agent.cs.html">Agent.cs</a> · <a href="SystemContext.cs.html">SystemContext.cs</a> · <a href="CodexClient.cs.html">CodexClient.cs</a> · <b>SseDataReader.cs</b></nav>
+
+<figure>
+<div class="wide">
+<svg viewBox="0 0 900 330" role="img" aria-label="Five lines of a stream go into TakeLine one at a time. The event field is ignored. Each data line's value goes into the accumulator. The comment is ignored. The blank line ends the event: TakeLine returns the accumulated data and empties the accumulator." style="min-width:620px;font-family:Literata,Georgia,serif">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--acc)"/></marker>
+</defs>
+<g font-family="JetBrains Mono,Consolas,monospace" font-size="13.5" fill="var(--ink)">
+<text x="20" y="54">event: response.output_text.delta</text>
+<text x="20" y="104">data: {"type":"response.output_text.delta",</text>
+<text x="20" y="154">data: "delta":"Hi"}</text>
+<text x="20" y="204">: keep-alive</text>
+<text x="20" y="254" fill="var(--mute)">(a blank line)</text>
+</g>
+<g font-size="14" fill="var(--mute)">
+<text x="20" y="24">the stream, a line at a time</text>
+<text x="420" y="58">a field, but not data: ignored</text>
+<text x="420" y="208">a comment: ignored</text>
+</g>
+<g fill="none" stroke-width="2">
+<path d="M396,100 C470,100 520,120 588,130" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M200,150 C380,150 500,148 588,146" stroke="var(--ink)" marker-end="url(#ah)"/>
+<path d="M140,250 C420,250 560,250 588,180" stroke="var(--acc)" marker-end="url(#aa)"/>
+<path d="M745,186 V258" stroke="var(--acc)" marker-end="url(#aa)"/>
+</g>
+<rect x="590" y="110" width="290" height="74" rx="6" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+<g text-anchor="middle">
+<text x="735" y="136" font-size="15" fill="var(--ink)">data, so far</text>
+<text x="735" y="160" font-family="JetBrains Mono,Consolas,monospace" font-size="12" fill="var(--ink)">{"type":"…",⏎"delta":"Hi"}</text>
+<text x="735" y="176" font-size="12" fill="var(--mute)">hasData: true</text>
+<text x="745" y="282" font-size="15" fill="var(--acc)">TakeLine returns the data,</text>
+<text x="745" y="302" font-size="15" fill="var(--acc)">and empties it for the next event</text>
+</g>
+<text x="150" y="278" font-size="14" fill="var(--acc)">the blank line ends the event</text>
+</svg>
+</div>
+<figcaption>One event, read a line at a time. Only the data lines go into the reader's accumulator, joined with a line break (⏎). Everything else is ignored, until the blank line ends the event and <code>TakeLine</code> hands back what was gathered. For every other line, it returns null.</figcaption>
+</figure>
+
+<nav class="toc" aria-label="Sections">
+<a href="#essay">Server-sent events</a><a href="#usings">Usings</a><a href="#class">The class</a><a href="#fields">Fields</a><a href="#take-line">TakeLine</a>
+</nav>
+
+<h2 id="essay">Server-sent events</h2>
+<p>The file opens with its licence, MIT, and a note that it is written in the literate style. minihax is a small agentic coding harness for teaching. This file reads server-sent events, and like this page it is meant to be read from top to bottom.</p>
+<p>Server-sent events (SSE) are the standard way for a server to stream a reply over one HTTP response, as text events one after another. A model may take minutes to write its answer, and nobody wants to stare at nothing for that long, so the model's endpoint streams every reply this way: each event says a little more about the answer as it is being written. An MCP server may answer this way too.</p>
+<p>The format is part of the HTML Living Standard (WHATWG, "Server-sent events"). It is plain text, a line at a time. An event is a run of lines, each one a field, and a blank line ends it. For example, here is one event:</p>
+<pre class="example"><code>event: response.output_text.delta
+data: {"type":"response.output_text.delta",
+data: "delta":"Hi"}
+: keep-alive
+</code></pre>
+<p>A field is its name, a colon, an optional space, and its value: the first three lines are fields. Several data lines in one event are joined with line breaks, so this event's data is a JSON object with a line break in the middle, which JSON does not mind. A line starting with a colon is a comment. And the blank line ends the event.</p>
+<p>Only the data matters to minihax. The event's name is in its JSON too, and the <code>id</code> and <code>retry</code> fields, which are for reconnecting, are not used. So this file hands back each event's data, and nothing else of it.</p>
+<p>Why follow the standard so carefully, when the model's endpoint happens to put each event's data on one line? Because nothing promises that it always will, and other servers lay their events out in other ways. A reader that follows the standard's rules does not depend on how any one server happens to lay its events out: a reply may use any of the three line endings, split an event's data over several data lines, leave out the space after <code>data:</code>, or send comments to keep the connection open, and the data comes out the same.</p>
+<p>This file does not read from the network. Its caller does, a line at a time, and gives each line to the reader here. <code>CodexClient.Post</code> and <code>SseToResponse</code> use it for the model's replies <a class="xref" href="CodexClient.cs.html#post">[see CodexClient.cs]</a>, and <code>McpHttpTransport</code> for an MCP server's.</p>
+
+<h2 id="usings">What the file uses</h2>
+<p>The file needs only one <code>using</code> line, and its comment says what for.</p>
+<pre class="code" data-lines="44-47"><code>using System.Text;  // StringBuilder, for the data of the event being read</code></pre>
+
+<h2 id="class">The class, and what it offers</h2>
+<p>The reader reads an event stream one line at a time and hands back each event's data, and nothing else of it, when the event ends. It offers one method:</p>
+<table class="api">
+<tr><td>TakeLine(line)</td><td>Reads one line of the stream. Returns the event's data when the line ends an event that has some; otherwise null.</td></tr>
+</table>
+<p>One reader is for one stream: it keeps the data of the event that is not finished yet. Lines are given without their line endings, as <code>StreamReader.ReadLine</code> returns them, which accepts all three endings the standard allows (<code>\n</code>, <code>\r\n</code> and <code>\r</code>). If the stream ends before a blank line ends the last event, that event is dropped, as the standard says.</p>
+<pre class="code" data-lines="48-61"><code>public class SseDataReader {</code></pre>
+
+<h2 id="fields">What the reader holds</h2>
+<p>An accumulator of the data of the event read so far, and whether it has a data line yet. A data line can have an empty (0 length) value, which still counts, so an empty accumulator alone cannot say whether there was a data line.</p>
+<pre class="code" data-lines="62-66"><code>    readonly StringBuilder data = new StringBuilder();
+    bool hasData;</code></pre>
+
+<h2 id="take-line">TakeLine: one line, by the standard's rules<span class="sig">public string TakeLine(string line)</span></h2>
+<p>Read <code>line</code>, one line of the stream. It returns the event's data if the line is the blank line that ends an event with data; otherwise null. An event without data lines, such as one that is only a comment, gives nothing.</p>
+<figure>
+<ol class="ctx" aria-label="What TakeLine returns for each line of an example stream">
+<li><span class="i">1</span><span class="w">event: response.output_text.delta</span><span class="pl">null</span></li>
+<li><span class="i">2</span><span class="w">data: {"type":"response.output_text.delta",</span><span class="pl">null</span></li>
+<li><span class="i">3</span><span class="w">data: "delta":"Hi"}</span><span class="pl">null</span></li>
+<li><span class="i">4</span><span class="w">: keep-alive</span><span class="pl">null</span></li>
+<li class="user"><span class="i">5</span><span class="w">(blank)</span><span class="pl">the data of lines 2 and 3</span></li>
+<li><span class="i">6</span><span class="w">: ping</span><span class="pl">null</span></li>
+<li><span class="i">7</span><span class="w">(blank)</span><span class="pl">null: no data lines</span></li>
+<li><span class="i">8</span><span class="w">data:[DONE]</span><span class="pl">null</span></li>
+<li class="user"><span class="i">9</span><span class="w">(blank)</span><span class="pl">[DONE]</span></li>
+</ol>
+<figcaption>An example stream, and what <code>TakeLine</code> returns for each of its lines. Only a blank line can return anything, and only when its event had a data line. The last event has no space after <code>data:</code>, which the standard allows; its data is not JSON, which is for the caller to notice.</figcaption>
+</figure>
+<p>A blank line, and only a blank line, ends the event. The data is handed back, and the reader is made ready for the next event.</p>
+<pre class="code" data-lines="67-83"><code>    public string TakeLine(string line) {
+        if(line.Length == 0) {
+            if(!hasData) return null;
+            string eventData = data.ToString();
+            data.Clear();
+            hasData = false;
+            return eventData;
+        }</code></pre>
+<p>A comment. Servers send these to keep a quiet connection from being closed.</p>
+<pre class="code" data-lines="84-86"><code>        if(line[0] == ':') return null;</code></pre>
+<p>A field: its name up to the first colon, and its value after it, less one space if the value starts with one. A line with no colon is a field with an empty value.</p>
+<pre class="code" data-lines="87-93"><code>        int colon = line.IndexOf(':');
+        string field = colon &lt; 0 ? line : line.Substring(0, colon);
+        string value = colon &lt; 0 ? "" : line.Substring(colon + 1);
+        if(value.StartsWith(' ')) value = value.Substring(1);</code></pre>
+<p>Of all the fields, only <code>data</code> is kept. A second data line in the same event is joined to the first with a line break, as the standard says. Every other field (<code>event</code>, <code>id</code>, <code>retry</code>, or one the standard does not know) is ignored. With that, the class, and the file, are complete.</p>
+<pre class="code" data-lines="94-105"><code>        if(field == "data") {
+            if(hasData) data.Append('\n');
+            data.Append(value);
+            hasData = true;
+        }
+        return null;
+    }
+}</code></pre>
+
+<p class="end">That is all of <code>SseDataReader.cs</code>. <a href="CodexClient.cs.html">CodexClient.cs, literate</a> shows it at work on the model's replies, and <code>docs/architecture.md</code> describes how minihax is built, configured and tested.</p>
+</main>
+<script src="../../assets/literate.js"></script>
+</body>
+</html>

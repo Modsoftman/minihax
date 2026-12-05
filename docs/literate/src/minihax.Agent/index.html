@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>src/minihax.Agent</title>
+<!-- PICTURE no picture: an index is a list -->
+<link rel="stylesheet" href="../../assets/literate.css">
+</head><body>
+<main>
+<p class="crumbs"><a href="https://github.com/Modsoftman/minihax">the minihax repository</a> / <a href="../../index.html">minihax</a> / <a href="../index.html">src</a> / minihax.Agent</p>
+<h1>src/minihax.Agent</h1>
+<p class="lede">The agent library. Everything about agents is here, and nothing about windows: the agent reports what it does through callbacks, so the window and the command line can each show it in their own way.</p>
+<h2>Literate files</h2>
+<p>In reading order. Each is the file set out as an essay, with all of its code.</p>
+<dl class="dirs">
+<dt><a href="Agent.cs.html">Agent.cs</a></dt><dd>The agent itself: the context, and the nine steps of the agent loop.</dd>
+<dt><a href="SystemContext.cs.html">SystemContext.cs</a></dt><dd>What the model is told before the conversation: the seven parts of the system prompt and the tools, each of which can be left out.</dd>
+<dt><a href="CodexClient.cs.html">CodexClient.cs</a></dt><dd>How a request reaches the model, with the codex CLI's login, and how the streamed reply is pieced back together.</dd>
+<dt><a href="SseDataReader.cs.html">SseDataReader.cs</a></dt><dd>How a stream of server-sent events is read, a line at a time, by the standard's rules.</dd>
+</dl>
+<h2>Folders</h2>
+<dl class="dirs">
+<dt class="plain">Commands/</dt><dd>The / commands both front ends share, one class per command.</dd>
+<dt class="plain">Mcp/</dt><dd>The MCP client: reading mcp.json, talking to each server, and its tools as the model sees them.</dd>
+<dt class="plain">Tools/</dt><dd>The tools the model can call, one class per tool, and the toolbox that holds them.</dd>
+</dl>
+<p class="end">Only literate files are listed: files written to be read from top to bottom, each set out as an essay on a page of its own. Every source folder is listed, but only those that hold literate files, somewhere below them, link to a page of their own. These folders mirror the repository's own.</p>
+</main>
+</body>
+</html>

@@ -10,10 +10,11 @@
 // This file is the agent itself, and it is meant to be read from top to bottom.
 //
 // A language model only turns tokens into tokens. It remembers nothing between requests, and it
-// cannot touch anything. A harness supplies both. It keeps the conversation and sends all of it
-// with every request; and when the model's reply asks for a tool to be run, the harness runs it
-// and sends back the result. Doing that until the model has nothing more to ask for is the
-// agent loop:
+// cannot touch anything: not a file, not a network, not a clock. A harness supplies both of the
+// things it lacks. It keeps the conversation and sends all of it with every request, which is
+// how the model appears to remember. And when the model's reply asks for a tool to be run, the
+// harness runs it and sends back the result, which is how the model appears to act. Doing that
+// until the model has nothing more to ask for is the agent loop, and it has nine steps:
 //
 //   1. construct the system prompt       6. execute the requested tool calls
 //   2. define the tools                  7. append the response and tool results to the context
@@ -35,7 +36,7 @@
 // response that asks for tools, so a turn may be several requests.
 //
 // There is no user interface code here. Everything the agent does is reported back through
-// callbacks passed to the constructor.
+// callbacks passed to it, so the same agent serves the window and the command line alike.
 //
 // The agent leaves the details to these helpers:
 //
@@ -43,6 +44,7 @@
 //                            with a default mcp.json on the first run.
 //
 //   SystemContext            What goes into the system prompt, and which of its parts are sent.
+//                            [see SystemContext.cs]
 //
 //   McpServerConnections     The MCP servers in ~/.minihax/mcp.json, connected before step 1,
 //                            so that what they say goes into steps 1 and 2.
@@ -60,11 +62,15 @@
 //     UsageTotals            and their totals for the turn and the conversation.
 //
 //   CodexClient              How a request reaches the model, with the codex CLI's login.
+//                            [see CodexClient.cs]
 //
 //   Json                     The JSON options used to write requests and log entries readably.
 //
 //   Logger                   The callback everything is reported through: a one-line summary,
 //                            and optionally the detail behind it.
+//
+// The agent needs nothing beyond .NET itself. Of what it uses, the JSON nodes matter most: the
+// context and every request are plain JSON.
 
 
 using System;                      // Action, Guid, IDisposable, and the exceptions thrown
@@ -117,11 +123,15 @@ using System.Text.Json.Nodes;      // JsonNode, JsonObject and JsonArray: the co
 //   ItemPlace                Where a context item belongs: its turn, and its request numbered
 //                            across the conversation. ContextChanged passes one per item.
 //
+// The class is disposable because it may have started MCP server processes, which should end
+// with it. Its first member is the most requests a single turn may make.
+//
 public class Agent: IDisposable {
     const int MaxRequests = 20; // guard against a model that never stops calling tools
 
     // Callback function where the agent reports what it does: a one-line summary and,
-    // optionally, the full detail behind it.
+    // optionally, the full detail behind it. The window shows the summaries as a log, and the
+    // detail when you open one.
     readonly Logger log;
 
     // Callback function called with a copy of the whole context each time it changes:
@@ -136,10 +146,11 @@ public class Agent: IDisposable {
     public Action<JsonNode> StreamEvent { get; set; }
 
     // The way to the model: the codex CLI's login, and the endpoint requests are posted to.
+    // [see CodexClient.cs]
     readonly CodexClient codex;
 
     // Which parts of the system context requests send, and what each part holds. Change them
-    // with Agent.IncludePart(...).
+    // with Agent.IncludePart(...). [see SystemContext.cs]
     public SystemContext SystemContext { get; }
 
     // The MCP servers in ~/.minihax/mcp.json, in its order, each connected or with
@@ -212,28 +223,30 @@ public class Agent: IDisposable {
                   string                 authPath = null      ) {
         this.log = log;
 
-        // Nothing works without the model, so the login comes first. Throws if there is none.
+        // Nothing works without the model, so the login comes first, and that is the one thing
+        // here that throws. [see CodexClient.cs]
         codex = new CodexClient(log, httpHandler, authPath);
 
+        // Next, the statistics, and the model settings. Creating the settings fetches the
+        // endpoint's model catalog: which reasoning efforts each model accepts, and each
+        // model's own guidance, which step 1 may put in the system prompt. minihax works
+        // without the catalog, so a failure is only logged; Settings.AvailableModels is then
+        // null. Then ~/.minihax is made sure of, with a default mcp.json if it has none, so that
+        // even a first run has the default servers.
         Stats = new UsageTotals();
 
-        // The model settings, which fetch the endpoint's model catalog, which efforts each
-        // model accepts, and each model's guidance, which step 1 may use. minihax works
-        // without it, so a failure is only logged; Settings.AvailableModels is then null.
         Settings = new ModelSettings(log, codex);
 
-        // ~/.minihax, with the default mcp.json if it has none, so a first run already has
-        // the default servers.
         MinihaxHome.EnsureCreated(log);
 
         // Connect to the MCP servers before steps 1 and 2, because both need them: their
         // instructions go into the system prompt, and their tools into the toolbox. This can
-        // take a while, since a server may have to be started or reached over the network, so
-        // a responsive UI should  construct the agent in the background.
+        // take a while, since a server may have to be started or reached over the network,
+        // which is why a responsive front end constructs the agent in the background.
         McpServers = McpServerConnections.ConnectAll(log, httpHandler);
 
         // What the system prompt will be built from. This also finds this machine's public IP
-        // address, which means a web request.
+        // address, which means a web request. [see SystemContext.cs]
         SystemContext = new SystemContext(log, Settings, McpServers, httpHandler);
 
         // 1. Construct the system prompt, as part of starting the first conversation.
@@ -263,7 +276,8 @@ public class Agent: IDisposable {
     // CLEAR
     // Forget the conversation and its statistics. Since the context is the only copy of the
     // conversation, emptying it is all that forgetting takes. Tools and settings stay; step 1
-    // runs again.
+    // runs again, inside StartConversation, and anyone watching the context is shown the empty
+    // one.
     //
     public void Clear() {
         log("Context cleared");
@@ -273,8 +287,9 @@ public class Agent: IDisposable {
 
 
     // BUILD SYSTEM PROMPT
-    // 1. Construct the system prompt: the parts SystemContext.Build makes, each logged there,
-    //    joined by blank lines. A part left out with IncludePart is logged as omitted instead.
+    // 1. Construct the system prompt: the parts SystemContext.Build makes, each logged there
+    //    [see SystemContext.cs], joined by blank lines. A part left out with IncludePart is
+    //    logged as omitted instead.
     //    The system prompt is included in every request, so changing it in mid-conversation would
     //    lose the prompt cache. It is therefore built only between conversations: by the
     //    constructor and by Clear, so that each conversation reads the memory index afresh;
@@ -300,8 +315,10 @@ public class Agent: IDisposable {
     public string Ask(string userPrompt) {
         Stats.StartTurn();
 
-        // 3. Append the user prompt to the context. After earlier prompts, the context
-        //    still holds that whole conversation. It is first sent by the next request.
+        // 3. Append the user prompt to the context. After earlier prompts, the context still
+        //    holds that whole conversation, so this new item simply goes on the end of it. It
+        //    is first sent by the next request, which is why its place is the number of
+        //    requests so far, plus one.
         JsonObject jPrompt = new JsonObject {
                                  ["type"] = "message",
                                  ["role"] = "user",
@@ -311,7 +328,9 @@ public class Agent: IDisposable {
         ReportContext(); // (because the context just changed)
 
         // Steps 4-8, once per request, until a response has no tool calls. A model could go
-        // on calling tools for ever, so there are at most MaxRequests requests.
+        // on calling tools for ever, so there are at most MaxRequests requests. "output" and
+        // "toolResults" are declared outside the loop, because what the last time round left
+        // in them decides what happens after it.
         JsonArray output = null;
         List<JsonObject> toolResults = null;
         for(int requestNumber = 1; requestNumber <= MaxRequests; requestNumber++) {
@@ -341,15 +360,17 @@ public class Agent: IDisposable {
         }
 
         // The loop ended in one of two ways: a response with no tool calls (the break), or
-        // MaxRequests requests that all called tools.
+        // MaxRequests requests that all called tools. The second has no answer to give, so the
+        // turn stops with an exception.
         if(toolResults.Count > 0) {
             string stopped = $"The model was still calling tools after {MaxRequests} requests.";
             log($"8. {stopped} The turn stops without a final answer.");
             throw new InvalidOperationException(stopped);
         }
 
-        // 9. Return the final response. It is already in the context, so the next prompt
-        //    continues from it.
+        // 9. Return the final response. It is already in the context, put there by step 7, so
+        //    the next prompt carries on from it. The turn's usage, and the conversation's so
+        //    far, are logged on the way out.
         string answer = FinalAnswer(output);
         log($"8-9. No tool calls, so this is the final answer ({answer.Length:N0} chars)", answer);
         log("9. Usage: this turn", RequestStats.DescribeLines(Stats.Turn));
@@ -381,7 +402,7 @@ public class Agent: IDisposable {
         };
 
         // The tools on offer; "auto" leaves it to the model whether to call one. With every
-        // tool left out, the request offers no tools at all.
+        // tool left out, the request offers no tools at all, not even an empty list.
         JsonArray tools = toolbox.Definitions(SystemContext.Offers);
         if(tools.Count > 0) {
             request["tools"] = tools;
@@ -408,7 +429,8 @@ public class Agent: IDisposable {
     //    BuildRequest made, as request number "requestNumber" of this turn, and sets "seconds"
     //    to how long the reply took. The reply arrives as a stream of events. codex.Post()
     //    hands each one to StreamEvent as it comes, but the loop needs the reply whole, so it
-    //    waits for the end and SseToResponse pieces the events back together.
+    //    waits for the end and SseToResponse pieces the events back together
+    //    [see CodexClient.cs].
     //    (Sse = Server-Sent Events, part of the HTML Living Standard)
     //    Returns that response. Throws if the request cannot be sent or the response did not
     //    complete.
@@ -421,6 +443,8 @@ public class Agent: IDisposable {
         string responseBody = codex.Post(requestBody, conversationId, StreamEvent, out int status);
         seconds = clock.Elapsed.TotalSeconds;
 
+        // Only a reply with HTTP status 200 is pieced together; anything else leaves
+        // "response" null.
         log($"5. HTTP {status}: received {responseBody.Length:N0} chars in {seconds:0.0} s",
             responseBody);
 
@@ -430,7 +454,8 @@ public class Agent: IDisposable {
                 response.ToJsonString(Json.Readable));
         }
 
-        // Anything but a completed response ends the turn. minihax does not retry.
+        // Anything but a completed response ends the turn: minihax does not retry. An expired
+        // login gets its own message, since it is the one failure the user can fix at once.
         if( (string)response?["status"] != "completed" ) {
             throw new InvalidOperationException(status == 401
                 ? CodexClient.LoginExpired
@@ -460,7 +485,9 @@ public class Agent: IDisposable {
         long? written = Stats.Add(stats, Settings.Model); // which also prices it (Cost.cs)
 
         // The log line says only what the figures are for; its detail has them, one to a
-        // line, then the usage object as the API sent it.
+        // line, then the usage object as the API sent it. Last, when the API reported no cache
+        // writes but this request read back tokens the previous one must have written, the
+        // inferred figure is logged.
         log("5. Usage: this request",
             RequestStats.DescribeLines(new[] { stats }) + "\n\nAs the API sent it:\n" +
             (response["usage"]?.ToJsonString(Json.Readable) ?? "none"));
@@ -474,7 +501,8 @@ public class Agent: IDisposable {
 
 
     // LOG OUTPUT
-    // 5. Log each item in "output", the items the model produced, with its JSON as the detail.
+    // 5. Log each item in "output", the items the model produced, with a one-line description
+    //    and the item's JSON as the detail.
     //
     void LogOutput(JsonArray output) {
         foreach(JsonNode item in output) {
@@ -571,8 +599,9 @@ public class Agent: IDisposable {
 
 
     // ADD TO CONTEXT
-    // Adds "item" to "context" and where it belongs to "places". "request" is
-    // the number of the request that first sends it or that returns it.
+    // Adds "item" to "context", and where it belongs to "places", so that the two lists always
+    // stay the same length. "request" is the number of the request that first sends the item,
+    // or that returns it.
     //
     void AddToContext(JsonNode item, int request) {
         context.Add(item);
@@ -582,11 +611,11 @@ public class Agent: IDisposable {
 
     // INCLUDE PART
     // Puts "name", one of SystemContext.PartNames, in every request if "included" is true, or
-    // leaves it out. Only between conversations, like SetModel: the prompt cache needs what is
-    // sent to stay the same for a whole conversation. Rebuilds the system prompt, and logs
-    // the tool definitions if the part is one of the three that decide which tools are offered.
-    // Throws if there is no such part, if a conversation has started,
-    // or if the part cannot be included with the current model.
+    // leaves it out [see SystemContext.cs]. Only between conversations, like SetModel: the
+    // prompt cache needs what is sent to stay the same for a whole conversation. Rebuilds the
+    // system prompt, and logs the new tool definitions if the part is one of the three that
+    // decide which tools are offered. Throws if there is no such part, if a conversation has
+    // started, or if the part cannot be included with the current model.
     //
     public void IncludePart(string name, bool included) {
         if(!SystemContext.Include(name, included, HasConversation)) return;

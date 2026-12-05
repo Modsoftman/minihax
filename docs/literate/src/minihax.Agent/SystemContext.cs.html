@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SystemContext.cs, literate</title>
+<!-- PICTURE what a request sends: five prompt parts, three groups of tools, the conversation -->
+<link rel="stylesheet" href="../../assets/literate.css">
+</head>
+<body>
+
+<main>
+
+<h1>The system context, read from top to bottom</h1>
+<p class="lede">This is <code>src/minihax.Agent/SystemContext.cs</code> written out as an essay, in the manner of Donald Knuth's literate programming. The prose takes the place of the file's comment blocks, and the code appears exactly where it stands in the file, with the short comments at the ends of its lines. Join the code boxes together and you have the whole of <code>SystemContext.cs</code>, minus its comment lines, with nothing left out and nothing moved.</p>
+<p class="meta">Kept in step with SystemContext.cs: a change to the file changes this page too. If the two ever disagree, believe the code.</p>
+<nav class="files" aria-label="Literate files">In <a href="index.html">src/minihax.Agent</a>: <a href="Agent.cs.html">Agent.cs</a> · <b>SystemContext.cs</b> · <a href="CodexClient.cs.html">CodexClient.cs</a> · <a href="SseDataReader.cs.html">SseDataReader.cs</a></nav>
+
+<figure>
+<div class="wide">
+<svg viewBox="0 0 900 470" role="img" aria-label="A request holds the system prompt, the tool definitions and the conversation. The system prompt is made of five parts in order: Fixed guidance or Model guidance, Environment, Project Context, Memory, and the MCP servers' instructions. The tool definitions are the Local Tools, the memory tools, and the MCP servers' tools. The Memory part brings the memory tools with it, and the MCP Tools part brings the MCP servers' tools." style="min-width:640px;font-family:Literata,Georgia,serif">
+<g font-size="14" fill="var(--mute)">
+<text x="40" y="26">instructions: the system prompt, step 1</text>
+<text x="500" y="26">tools: the tool definitions, step 2</text>
+</g>
+<g stroke-width="2" fill="var(--panel)" stroke="var(--ink)">
+<rect x="40" y="40" width="160" height="48" rx="5"/>
+<rect x="240" y="40" width="160" height="48" rx="5" stroke-dasharray="6 4" fill="var(--bg)"/>
+<rect x="40" y="100" width="360" height="48" rx="5"/>
+<rect x="40" y="160" width="360" height="48" rx="5"/>
+<rect x="40" y="220" width="360" height="48" rx="5" fill="var(--tint)"/>
+<rect x="40" y="280" width="360" height="48" rx="5" fill="var(--grey2)"/>
+<rect x="500" y="100" width="360" height="48" rx="5"/>
+<rect x="500" y="220" width="360" height="48" rx="5" fill="var(--tint)"/>
+<rect x="500" y="280" width="360" height="48" rx="5" fill="var(--grey2)"/>
+</g>
+<g font-size="15" fill="var(--ink)" text-anchor="middle">
+<text x="120" y="69">Fixed guidance</text>
+<text x="320" y="69">Model guidance</text>
+<text x="220" y="129">Environment</text>
+<text x="220" y="189">Project Context: ./AGENTS.md</text>
+<text x="220" y="249">Memory: guidance and the index</text>
+<text x="220" y="309">MCP Tools: the servers' instructions</text>
+<text x="680" y="129">Local Tools: list, find, search, read…</text>
+<text x="680" y="249">the memory tools</text>
+<text x="680" y="309">the MCP servers' tools</text>
+</g>
+<g font-size="13" fill="var(--mute)" text-anchor="middle">
+<text x="220" y="69" font-style="italic">or</text>
+</g>
+<g fill="none" stroke="var(--acc)" stroke-width="2">
+<path d="M400,244 H500"/>
+<path d="M400,304 H500"/>
+</g>
+<g font-size="13" fill="var(--acc)" text-anchor="middle">
+<text x="450" y="238">same part</text>
+<text x="450" y="298">same part</text>
+</g>
+<line x1="40" y1="360" x2="860" y2="360" stroke="var(--rule)" stroke-width="1.5"/>
+<rect x="40" y="380" width="820" height="48" rx="5" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="3 4"/>
+<text x="450" y="409" font-size="15" text-anchor="middle" fill="var(--mute)">the conversation: the context, which Agent.cs keeps</text>
+<text x="450" y="456" font-size="14" text-anchor="middle" fill="var(--mute)">every request sends all three; this file decides the first two</text>
+</svg>
+</div>
+<figcaption>The seven parts of the system context, in what a request sends. Five make the system prompt, one after another; the guidance is one of two alternatives. The tools come in three groups, and two of them go with a part of the prompt: leave out Memory or MCP Tools, and their tools go too. Each part can be left out on its own.</figcaption>
+</figure>
+
+<nav class="toc" aria-label="Sections">
+<a href="#essay">What the model is told</a><a href="#usings">Usings</a><a href="#prompt-part">PromptPart</a><a href="#class">The class</a><a href="#fields">Fields</a><a href="#constructor">Constructor</a><a href="#is-included">IsIncluded</a><a href="#is-available">IsAvailable</a><a href="#offers">Offers</a><a href="#include">Include</a><a href="#build">Build</a><a href="#fall-back">FallBackToFixedGuidance</a><a href="#make-environment">MakeEnvironment</a><a href="#make-project-context">MakeProjectContext</a><a href="#make-mcp-instructions">MakeMcpInstructions</a><a href="#log-parts">LogParts</a>
+</nav>
+
+<h2 id="essay">What the model is told</h2>
+<p>The file opens with its licence, MIT, and a note that it is written in the literate style. minihax is a small agentic coding harness for teaching, derived from Oleksandr Chekhovskyi's <a href="https://github.com/OleksandrChekhovskyi/hax">hax</a>. This file is the system context, and like this page it is meant to be read from top to bottom.</p>
+<p>Every request to the model sends three things: the system prompt, the tools on offer, and the conversation so far. The system context is the first two: everything the harness sends with every request besides the conversation. It is what the model knows before the user has said a word, and it is how the harness tells the model who it is, where it is running, what the project expects, and what it can do.</p>
+<p>The system prompt is built by step <span class="step">1</span>of the agent loop <a class="xref" href="Agent.cs.html#build-system-prompt">[see Agent.cs]</a> from parts made here, one after another, joined by blank lines. The tool definitions are step <span class="step">2</span>'s. Each part has a name, and seven names cover it all:</p>
+<dl class="cast">
+<dt>Fixed guidance</dt><dd>minihax's own guidance: who the model is, and how it should work.</dd>
+<dt>Model guidance</dt><dd>Or instead, the guidance the model catalog gives for this model.</dd>
+<dt>Environment</dt><dd>Facts about this machine that the model cannot find with its tools.</dd>
+<dt>Project Context</dt><dd>The whole of <code>./AGENTS.md</code>, if the project has one.</dd>
+<dt>Memory</dt><dd>The index of memories kept from earlier conversations, and the memory tools that keep them.</dd>
+<dt>MCP Tools</dt><dd>What the MCP servers asked the model to know, and their tools.</dd>
+<dt>Local Tools</dt><dd>minihax's own tools, but for the memory tools.</dd>
+</dl>
+<p>The last three bring tools with them, so leaving one out also leaves its tools out of the requests.</p>
+<p>Each part can be left out, to see what the model does without it: that is what this file is for. A part left out of a request is simply not there; the model cannot tell it was ever meant to be. Try asking where the project's rules are with Project Context left out, or what machine it is on without Environment, and the difference between what a model knows and what a harness tells it becomes plain.</p>
+<p>The agent holds one of these as <code>Agent.SystemContext</code>, and the window's menu of parts reads and changes it through the agent. Which parts are included changes only between conversations (<code>Agent.IncludePart</code>) <a class="xref" href="Agent.cs.html#include-part">[see Agent.cs]</a>, so that what is sent stays the same for a whole conversation: the prompt cache, and a fair experiment, both need that.</p>
+
+<h2 id="usings">What the file uses</h2>
+<p>Each <code>using</code> line says, at its end, what the file takes from it.</p>
+<pre class="code" data-lines="44-52"><code>using System;                         // Environment, and the exceptions thrown
+using System.Collections.Generic;     // List, HashSet and IReadOnlyList, of parts and names
+using System.IO;                      // File, to read ./AGENTS.md
+using System.Linq;                    // Contains, Where and Any, over parts and names
+using System.Net.Http;                // HttpMessageHandler the tests pass in place of the network
+using System.Runtime.InteropServices; // RuntimeInformation, for the operating system's name</code></pre>
+
+<h2 id="prompt-part">PromptPart: a part, and where it came from<span class="sig">public record PromptPart(string Name, string Source, string Text)</span></h2>
+<p>One part of the system prompt: its name, one of <code>SystemContext.PartNames</code>; where its text came from, for the log; and the text itself.</p>
+<pre class="code" data-lines="53-58"><code>public record PromptPart(string Name, string Source, string Text);</code></pre>
+
+<h2 id="class">The class, and what it offers</h2>
+<p>Which parts of the system context are included, and how the system prompt's parts are made for step <span class="step">1</span>. What it offers:</p>
+<table class="api">
+<tr><td>SystemContext(…)</td><td>Keeps what the parts are made from, and finds the public IP.</td></tr>
+<tr><td>PartNames</td><td>The seven names, in order, and a constant for each.</td></tr>
+<tr><td>IsIncluded(name)</td><td>Whether a part is in every request.</td></tr>
+<tr><td>IsAvailable(name)</td><td>Whether a part can be included now.</td></tr>
+<tr><td>Offers(tool)</td><td>Whether requests offer a tool, which depends on its part.</td></tr>
+<tr><td>Include(name, on, …)</td><td>Puts a part in every request, or leaves it out.</td></tr>
+<tr><td>Build(conversationId)</td><td>Step 1: makes the included parts of the system prompt.</td></tr>
+</table>
+<pre class="code" data-lines="59-73"><code>public class SystemContext {</code></pre>
+
+<h2 id="fields">What the system context holds</h2>
+<h3>The seven names</h3>
+<p>The seven parts: five that can be in the system prompt, MCP Tools, then the tool definitions of step <span class="step">2</span>. MCP Tools is everything from the MCP servers: their instructions, a part of the system prompt, and their tools' definitions. Local Tools is minihax's own tools but for the memory tools, which go with Memory.</p>
+<p>Fixed guidance is minihax's own (<code>FixedGuidanceText</code>); Model guidance is the guidance the catalog gives for the current model, written for the codex CLI. At most one of the two is included. Model guidance starts left out, and needs a model the catalog has guidance for (<code>IsAvailable</code>).</p>
+<pre class="code" data-lines="74-93"><code>    public const string FixedGuidance = "Fixed guidance";
+    public const string ModelGuidance = "Model guidance";
+    public const string EnvironmentPart = "Environment";
+    public const string ProjectContext = "Project Context";
+    public const string MemoryPart = "Memory";
+    public const string McpToolsPart = "MCP Tools";
+    public const string ToolDefinitionsPart = "Local Tools";
+    public static readonly IReadOnlyList&lt;string> PartNames = new[] {
+        FixedGuidance, ModelGuidance, EnvironmentPart, ProjectContext, MemoryPart,
+        McpToolsPart, ToolDefinitionsPart,
+    };</code></pre>
+
+<h3>minihax's own guidance</h3>
+<p>Adapted from hax's <code>DEFAULT_SYSTEM_PROMPT</code> (<code>src/agent_core.c</code>), keeping only what fits a read-only agent. The other parts come after it. Each paragraph is wrapped to fit the source width; the model reads a line break inside a paragraph as a space. Notice how little it says: the model already knows how to code, so the guidance only says what kind of assistant to be.</p>
+<pre class="code" data-lines="94-113"><code>    const string FixedGuidanceText = """
+        You are minihax, a minimalist coding assistant running as a desktop app on the user's
+        computer. You can list folders, find files by name, search their contents and read
+        them, but you cannot edit files or run commands.
+
+        Prefer action over explanation: when a question can be answered by reading a file, do
+        so. Use tools to find files and to find where something is, rather than reading
+        file after file. Call several tools in one response when they are independent. Be
+        concise: no filler, no trailing summaries. Reference code as path:line.
+
+        When something is ambiguous, infer from the code and pick a sensible default rather
+        than stopping. If a task needs changes you cannot make, say exactly what should be
+        changed.
+        """;</code></pre>
+
+<h3>Where the project's rules are</h3>
+<p>Files in the project are named relative to the working directory, which Environment gives in full, so that the prompt's lines stay short.</p>
+<pre class="code" data-lines="114-117"><code>    const string AgentsMd = "./AGENTS.md";</code></pre>
+
+<h3>What the parts are made from</h3>
+<p>What the parts are made from, kept by the constructor. And the names of the parts left out of every request: at the start only Model guidance, since Fixed guidance is in.</p>
+<pre class="code" data-lines="118-125"><code>    readonly Logger log; // the agent's log callback
+    readonly ModelSettings settings; // the model, which Environment names, and its guidance
+    readonly McpServerConnections mcpServers; // whose instructions are the MCP Tools part
+    readonly string publicIp; // as the internet sees this machine (PublicIp.cs)
+    readonly HashSet&lt;string> omittedParts = new HashSet&lt;string> { ModelGuidance };</code></pre>
+
+<h2 id="constructor">Constructor: one web request, once<span class="sig">public SystemContext(Logger log, ModelSettings settings, McpServerConnections mcpServers, HttpMessageHandler httpHandler)</span></h2>
+<p>Keep <code>log</code>, <code>settings</code>, the model the Environment part names, and <code>mcpServers</code>, whose instructions are the MCP Tools part. Then find this machine's public IP address, for the Environment part, by asking a web service. That is done once, here, not each time the prompt is built, since it means a web request. <code>httpHandler</code> is for tests, as in <code>Agent</code>. An address that cannot be found is only logged, so this does not throw for it.</p>
+<pre class="code" data-lines="126-141"><code>    public SystemContext(Logger log, ModelSettings settings,
+                         McpServerConnections mcpServers, HttpMessageHandler httpHandler) {
+        this.log = log;
+        this.settings = settings;
+        this.mcpServers = mcpServers;
+        publicIp = PublicIp.Find(log, httpHandler);
+    }</code></pre>
+
+<h2 id="is-included">IsIncluded: not left out<span class="sig">public bool IsIncluded(string name)</span></h2>
+<p>Return whether the part <code>name</code> is in every request: whether it is not among the parts left out.</p>
+<pre class="code" data-lines="142-148"><code>    public bool IsIncluded(string name) => !omittedParts.Contains(name);</code></pre>
+
+<h2 id="is-available">IsAvailable: only one part can be missing<span class="sig">public bool IsAvailable(string name)</span></h2>
+<p>Return whether the part <code>name</code> can be included now. Only Model guidance can be unavailable: when there is no catalog, or it has no guidance for the current model.</p>
+<pre class="code" data-lines="149-156"><code>    public bool IsAvailable(string name) =>
+        name != ModelGuidance || settings.ModelInfo?.BaseInstructions is not null;</code></pre>
+
+<h2 id="offers">Offers: tools go with their part<span class="sig">public bool Offers(Tool tool)</span></h2>
+<p>Return whether requests offer <code>tool</code>: an MCP server's while MCP Tools is included, a memory tool while Memory is, and minihax's other tools while Local Tools is. The memory tools go with the Memory part, which says how to use them and holds the index they keep; offering one without the other would make no sense. Step <span class="step">2</span>and every request ask this of each tool, through the toolbox.</p>
+<pre class="code" data-lines="157-169"><code>    public bool Offers(Tool tool) =>
+        IsIncluded(tool is McpTool ? McpToolsPart
+                   : tool is MemoryTool ? MemoryPart
+                   : ToolDefinitionsPart);</code></pre>
+
+<h2 id="include">Include: between conversations only<span class="sig">public bool Include(string name, bool included, bool duringConversation)</span></h2>
+<p>Put <code>name</code>, one of <code>PartNames</code>, in every request if <code>included</code> is true, or leave it out. Including one guidance part leaves the other out. <code>duringConversation</code>, which the agent says, is true if a conversation has started. It returns false if the part was already so, and true if it changed. It throws if there is no such part, if it would change during a conversation, or if it is Model guidance and the model has none.</p>
+<p>First the reasons to refuse, in order. Asking for what is already so is not one of them: it changes nothing, so it is allowed even during a conversation.</p>
+<pre class="code" data-lines="170-191"><code>    public bool Include(string name, bool included, bool duringConversation) {
+        if(!PartNames.Contains(name)) throw new ArgumentException(
+                $"There is no part called {name}.");
+
+        if(IsIncluded(name) == included) return false;
+
+        if(duringConversation) throw new InvalidOperationException(
+                "Changing the system context starts a new conversation. Clear this one first.");
+
+        if(included &amp;&amp; !IsAvailable(name)) throw new InvalidOperationException(
+                $"The model catalog has no guidance for {settings.Model}.");</code></pre>
+<p>Then the change. The two guidance parts are alternatives, so including one leaves the other out; leaving one out does not bring the other in, so both can be out.</p>
+<table class="api">
+<tr><td>include Fixed guidance</td><td>Fixed guidance in, Model guidance out.</td></tr>
+<tr><td>include Model guidance</td><td>Model guidance in, Fixed guidance out.</td></tr>
+<tr><td>leave out either</td><td>That one out; the other as it was.</td></tr>
+</table>
+<pre class="code" data-lines="192-206"><code>        if(!included) {
+            omittedParts.Add(name);
+        } else {
+            omittedParts.Remove(name);
+            if(name == FixedGuidance) {
+                omittedParts.Add(ModelGuidance);
+            } else if(name == ModelGuidance) {
+                omittedParts.Add(FixedGuidance);
+            }
+        }
+        return true;
+    }</code></pre>
+
+<h2 id="build">Build: step 1, part by part<span class="sig">public List&lt;PromptPart&gt; Build(string conversationId)</span></h2>
+<p><span class="step">1</span>Make the parts of the system prompt, in order: guidance (Fixed or Model), facts about this machine, <code>./AGENTS.md</code> if there is one, the memory index (<code>Memories.cs</code>), then what the MCP servers asked the model to know, if any did. Each is logged, or logged as omitted. <code>conversationId</code> is the conversation the memory tools save in. It returns only the included parts. It throws if <code>AGENTS.md</code> cannot be read. (A memory index that cannot be read is reported in the Memory part instead.)</p>
+<pre class="code" data-lines="207-218"><code>    public List&lt;PromptPart> Build(string conversationId) {
+        FallBackToFixedGuidance();</code></pre>
+<p>Every part that exists is made, included or not, so that the log can account for each. The parts left out are removed at the end.</p>
+<pre class="code" data-lines="219-234"><code>        var parts = new List&lt;PromptPart>();
+        parts.Add(new PromptPart(FixedGuidance, "the FixedGuidanceText constant in " +
+                                 "SystemContext.cs", FixedGuidanceText));
+
+        if(IsAvailable(ModelGuidance)) {
+            parts.Add(new PromptPart(ModelGuidance,
+                $"base_instructions in the model catalog's entry for {settings.Model}",
+                settings.ModelInfo.BaseInstructions));
+        }
+
+        parts.Add(MakeEnvironment());
+
+        if(File.Exists(AgentsMd)) parts.Add(MakeProjectContext());</code></pre>
+<p>The Memory part is built even when it is left out, because it also tells the memory tools which conversation they save in.</p>
+<pre class="code" data-lines="235-246"><code>        parts.Add(Memories.PromptPart(conversationId));
+
+        if(mcpServers.Instructions is not null) parts.Add(MakeMcpInstructions());
+
+        LogParts(parts);
+        parts.RemoveAll(part => !IsIncluded(part.Name));
+
+        return parts;
+    }</code></pre>
+
+<h2 id="fall-back">FallBackToFixedGuidance: never no guidance by accident<span class="sig">void FallBackToFixedGuidance()</span></h2>
+<p><span class="step">1</span>Model guidance can stop being available while it is included: after a switch to a model the catalog has none for, or a new catalog. Fixed guidance then takes its place, and the log says so. It does not switch back by itself.</p>
+<pre class="code" data-lines="247-260"><code>    void FallBackToFixedGuidance() {
+        if(!IsIncluded(ModelGuidance) || IsAvailable(ModelGuidance)) return;
+        omittedParts.Add(ModelGuidance);
+        omittedParts.Remove(FixedGuidance);
+        log($"1. Model guidance unavailable: the model catalog has none for " +
+            $"{settings.Model}, so Fixed guidance is used");
+    }</code></pre>
+
+<h2 id="make-environment">MakeEnvironment: what the model cannot find out<span class="sig">PromptPart MakeEnvironment()</span></h2>
+<p>Return the Environment part: facts about this machine that the model cannot find with its tools, such as the working directory and the model's own name. A model knows a great deal, but not which machine it runs on, or even which model it is, unless it is told.</p>
+<pre class="code" data-lines="261-275"><code>    PromptPart MakeEnvironment() =>
+        new PromptPart(EnvironmentPart, "this machine, read when the prompt is built",
+            "# Environment\n\n" +
+            "- Harness: minihax by Dave Penny\n" +
+            $"- Working directory: {Environment.CurrentDirectory}\n" +
+            $"- Operating system: {RuntimeInformation.OSDescription}\n" +
+            $"- Public IP address: {publicIp}\n" +
+            $"- Model: {settings.Model}");</code></pre>
+
+<h2 id="make-project-context">MakeProjectContext: the project's own rules<span class="sig">static PromptPart MakeProjectContext()</span></h2>
+<p>Return the Project Context part: the whole of <code>./AGENTS.md</code>. Coding models tend to open <code>AGENTS.md</code> first, so it says it is already here in full. It throws if the file cannot be read.</p>
+<pre class="code" data-lines="276-289"><code>    static PromptPart MakeProjectContext() =>
+        new PromptPart(ProjectContext, AgentsMd,
+            "# Project Context\n\n" +
+            $"The full text of {AgentsMd} is included below, so there is no need to read " +
+            "it. Its guidance overrides the assistant defaults above.\n\n" +
+            $"## {AgentsMd}\n\n" +
+            File.ReadAllText(AgentsMd));</code></pre>
+
+<h2 id="make-mcp-instructions">MakeMcpInstructions: words from the servers<span class="sig">PromptPart MakeMcpInstructions()</span></h2>
+<p>Return the MCP Tools part: the instructions the MCP servers gave. A server's instructions are text it wrote, which goes to the model unchecked, as its tools' descriptions do. Claude Code does the same.</p>
+<pre class="code" data-lines="290-302"><code>    PromptPart MakeMcpInstructions() =>
+        new PromptPart(McpToolsPart, "replies from MCP servers",
+            "# MCP Server Instructions\n\n" +
+            "Tools named mcp__&lt;server>__&lt;tool> belong to MCP servers. These servers gave " +
+            "instructions for using their tools:\n\n" +
+            mcpServers.Instructions);</code></pre>
+
+<h2 id="log-parts">LogParts: accounting for every part<span class="sig">void LogParts(List&lt;PromptPart&gt; parts)</span></h2>
+<p><span class="step">1</span>Log each of <code>parts</code> that is included, with its text as the detail; then each part that was left out, and each included part that has nothing to hold.</p>
+<pre class="code" data-lines="303-313"><code>    void LogParts(List&lt;PromptPart> parts) {
+        foreach(PromptPart part in parts.Where(part => IsIncluded(part.Name))) {
+            log($"1. System prompt part: {part.Name}, from {part.Source} " +
+                $"({part.Text.Length:N0} chars)", part.Text);
+        }</code></pre>
+<p>A guidance part left out because the other one is in is not worth a line of its own. Local Tools is not a part of the system prompt, so it has no line here either.</p>
+<pre class="code" data-lines="314-327"><code>        bool otherGuidance(string name) =>
+            name == FixedGuidance ?
+                IsIncluded(ModelGuidance) :
+                (name==ModelGuidance &amp;&amp; IsIncluded(FixedGuidance));
+
+        foreach(string name in PartNames.Where(name => name != ToolDefinitionsPart &amp;&amp;
+                                                       !IsIncluded(name) &amp;&amp;
+                                                       !otherGuidance(name))) {
+            log($"1. System prompt part omitted: {name}, as the system context asks");
+        }</code></pre>
+<p>A part that is included but could not be made, because there was nothing to make it from, is logged too, so that its absence is not a mystery. With that, the class, and the file, are complete.</p>
+<pre class="code" data-lines="328-338"><code>        bool built(string name) => parts.Any(part => part.Name == name);
+        if(IsIncluded(ProjectContext) &amp;&amp; !built(ProjectContext)) {
+            log($"1. No Project Context part: there is no {AgentsMd}");
+        }
+        if(IsIncluded(McpToolsPart) &amp;&amp; !built(McpToolsPart)) {
+            log("1. No MCP Tools part: no MCP server gave instructions");
+        }
+    }
+}</code></pre>
+
+<p class="end">That is all of <code>SystemContext.cs</code>. The agent loop that builds the system prompt from it is set out the same way in <a href="Agent.cs.html">Agent.cs, literate</a>, and <code>docs/architecture.md</code> describes how minihax is built, configured and tested.</p>
+</main>
+<script src="../../assets/literate.js"></script>
+</body>
+</html>

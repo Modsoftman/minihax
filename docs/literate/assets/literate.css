@@ -1,0 +1,88 @@
+/* The style shared by the literate documents and their indexes (docs/literate.md). */
+@import url("https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,650;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap");
+
+/* VOICE work: a technical essay, read slowly, like a chapter of a well-set programming book
+   IDEA Knuth's literate programs: prose that carries the code inline, in the code's own order
+   COLOUR white page, black ink, warm grey code panels, one vermilion for step numbers
+   TYPE Literata for reading, JetBrains Mono for code
+   LAYOUT one column: prose up to 68ch, code panels a little wider; stacks as is on a phone
+   Each page says what its own main diagram pictures, in a PICTURE comment in its head. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#141312);
+  --ink:light-dark(#1b1a19,#e8e5e0);
+  --mute:light-dark(#625e58,#a29d95);
+  --rule:light-dark(#e3e0db,#302d2a);
+  --panel:light-dark(#f6f5f2,#1c1b19);
+  --acc:light-dark(#c8341a,#ff7d5c);
+  --tint:light-dark(#f6d3c9,#5a2a1f);
+  --grey1:light-dark(#cfcbc4,#4a4642);
+  --grey2:light-dark(#e6e3de,#34312e);
+  --model:light-dark(#6b665f,#8f8981)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Literata,Georgia,"Times New Roman",serif;font-optical-sizing:auto;overflow-x:clip}
+main{max-width:900px;margin:0 auto;padding:clamp(28px,5vw,72px) max(5vw,16px) 96px}
+.prose,h1,h2,h3,p,ul,ol,dl,figure figcaption{max-width:68ch}
+h1{font-size:clamp(34px,5vw,50px);line-height:1.05;letter-spacing:-.02em;font-weight:650;margin:0 0 18px;text-wrap:balance}
+h2{font-size:27px;line-height:1.15;letter-spacing:-.01em;font-weight:650;margin:72px 0 6px;text-wrap:balance}
+h2 .sig{display:block;font:400 14px/1.5 "JetBrains Mono",Consolas,monospace;color:var(--mute);letter-spacing:0;margin-top:8px;overflow-wrap:anywhere}
+h3{font-size:19px;font-weight:650;margin:36px 0 4px}
+p{margin:0 0 14px}
+.lede{font-size:20px;line-height:1.55;color:var(--ink)}
+.meta{color:var(--mute);font-size:15px;margin-bottom:28px}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:.86em "JetBrains Mono",Consolas,monospace;overflow-wrap:anywhere}
+pre.code,pre.example{margin:6px 0 26px;padding:14px 18px;background:var(--panel);border:1px solid var(--rule);border-radius:6px;overflow-x:auto;font:13.5px/1.6 "JetBrains Mono",Consolas,monospace;tab-size:4}
+pre.code code{font:inherit;overflow-wrap:normal}
+.k{font-weight:600}
+.s{color:var(--acc)}
+.c{color:var(--mute);font-style:italic}
+.step{display:inline-flex;align-items:center;justify-content:center;min-width:1.6em;height:1.6em;padding:0 .35em;border-radius:1em;background:var(--acc);color:var(--bg);font:600 13px/1 "JetBrains Mono",Consolas,monospace;vertical-align:.12em;margin-right:.35em;white-space:nowrap}
+nav.toc{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;padding:14px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin:8px 0 40px}
+nav.toc a{text-decoration:none;color:var(--mute);white-space:nowrap}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--ink);text-decoration:underline;text-decoration-color:var(--acc)}
+nav.files{font-size:15px;color:var(--mute);margin:-14px 0 28px}
+nav.files a{color:var(--mute)}
+nav.files b{color:var(--ink);font-weight:500}
+a.xref{white-space:nowrap}
+figure{margin:28px 0 34px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{color:var(--mute);font-size:15px;margin-top:10px}
+.wide{overflow-x:auto}
+dl.cast{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 22px;margin:10px 0 22px}
+dl.cast dt{font:14px/1.75 "JetBrains Mono",Consolas,monospace}
+dl.cast dd{margin:0}
+table.api{border-collapse:collapse;width:100%;max-width:68ch;margin:8px 0 24px;font-size:16px}
+table.api td{padding:7px 10px 7px 0;border-top:1px solid var(--rule);vertical-align:top}
+table.api td:first-child{font:13.5px/1.9 "JetBrains Mono",Consolas,monospace;white-space:nowrap;padding-right:18px}
+table.api tr.grp td{border-top:none;padding-top:18px;font:600 15px/1.4 Literata,Georgia,serif;color:var(--mute)}
+.bars{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;align-items:center;font-size:14px}
+.bar{display:flex;height:30px;border-radius:3px;overflow:hidden}
+.bar span{display:block;height:100%;border-right:2px solid var(--bg)}
+.under{position:relative;height:22px;font-size:13px;color:var(--mute)}
+.under i{position:absolute;left:0;top:3px;height:7px;border:1.5px solid var(--mute);border-top:none;font-style:normal}
+.under b{position:absolute;top:8px;left:0;font-weight:400;white-space:nowrap;padding-top:2px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin:0 0 12px}
+.key span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+ol.ctx{list-style:none;padding:0;margin:0;max-width:none;font:13.5px/1.5 "JetBrains Mono",Consolas,monospace;border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+ol.ctx li{display:grid;grid-template-columns:2.2em minmax(0,1fr) max-content;gap:12px;padding:9px 14px;border-top:1px solid var(--rule);align-items:baseline}
+ol.ctx li:first-child{border-top:none}
+ol.ctx .i{color:var(--mute)}
+ol.ctx .w{overflow-wrap:anywhere}
+ol.ctx .pl{color:var(--mute);white-space:nowrap}
+ol.ctx li.user{background:color-mix(in srgb,var(--tint) 45%,transparent)}
+ol.ctx li.tool{background:var(--panel)}
+.end{margin-top:72px;padding-top:18px;border-top:1px solid var(--rule);color:var(--mute);font-size:15px}
+@media(max-width:600px){body{font-size:16px}.lede{font-size:18px}pre.code{font-size:12.5px;padding:12px 12px;margin-inline:-4px}dl.cast{grid-template-columns:minmax(0,1fr);gap:0}dl.cast dd{margin-bottom:10px}ol.ctx li{grid-template-columns:1.6em minmax(0,1fr)}ol.ctx .pl{grid-column:2}table.api td:first-child{white-space:normal}}
+
+/* The indexes */
+.crumbs{font-size:15px;color:var(--mute);margin:0 0 22px}
+h1{overflow-wrap:anywhere}
+.crumbs a{color:var(--mute)}
+dl.dirs{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 22px;margin:10px 0 26px;max-width:68ch}
+dl.dirs dt{font:14px/1.75 "JetBrains Mono",Consolas,monospace}
+dl.dirs dt.plain{color:var(--mute)}
+dl.dirs dd{margin:0}
+@media(max-width:600px){dl.dirs{grid-template-columns:minmax(0,1fr);gap:0}dl.dirs dd{margin-bottom:12px}}

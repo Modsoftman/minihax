@@ -103,6 +103,12 @@ Type a prompt at the bottom left. **Enter** sends it and **Ctrl+Enter** starts a
 
 The **Model** menu chooses the model, from the list the endpoint offers, and the model's reasoning effort and reasoning summary. The status bar at the bottom shows the current choices and the tokens used. The **Usage and Cost** panel estimates what the conversation would cost at API prices, which are kept in `src/minihax.Agent/pricing.json`. `/model`, `/models`, `/effort` and `/summary` do the same from the prompt box or the command line. Changing the model starts a new conversation. To compare models and settings, see [docs/reasoning.md](docs/reasoning.md).
 
+## Read it as essays
+
+Some of minihax's source files are written in the style of Donald Knuth's literate programming: each is meant to be read from top to bottom, as an explanation of what it does and why, with the code where the explanation needs it. You can tell one by its second line, `// STYLE: Literate`. Each is also set out (with some extra AI judgment) as an essay on a web page of its own, with diagrams. All the code is on the page, so reading the file or the page gives you the same story; the page adds pictures. [docs/literate.md](docs/literate.md) says how they are written.
+
+[The literate index](https://modsoftman.github.io/minihax/docs/literate/index.html) lists them, folder by folder. Start with [Agent.cs](https://modsoftman.github.io/minihax/docs/literate/src/minihax.Agent/Agent.cs.html), the agent loop itself: the most important class to understand, and the one the others serve. Its page links to the pages of the files it uses, at the places it uses them.
+
 ## Explore it in VS Code
 
 Visual Studio Code is a free editor. With it you can read the code, build and run minihax, and pause the agent loop partway through to see exactly what it sends and receives.
@@ -185,9 +191,14 @@ A few things worth knowing:
 
 ## How it works
 
-See [docs/architecture.md](docs/architecture.md). It covers the nine-step agent loop, how each step maps to hax, and the tests (`dotnet test`). [docs/conventions.md](docs/conventions.md) says how the code is written. [docs/reasoning.md](docs/reasoning.md) explains reasoning effort, reasoning items and their summaries, and token counts, with experiments to try. One of the tests sends a real request with your ChatGPT login, so sign in to the ChatGPT app before running them.
+The documents, and when to read each:
 
-The most important class to understand is `Agent`, in `Agent.cs`. It is written in the style of Donald Knuth's literate programming. That file is intended to be read from top to bottom. In addition, it has been set out (with some extra AI judgment) as an essay, with diagrams. [Read it that way online](https://modsoftman.github.io/minihax/docs/literate/Agent.cs.html) (all the code is there, either way).
+- [docs/architecture.md](docs/architecture.md): how minihax works, the nine-step agent loop and how each step maps to hax. Read it first to understand the code.
+- [docs/working-on-minihax.md](docs/working-on-minihax.md): building, debugging and the tests (`dotnet test`), and minihax's own rules. Read it before you change anything. One of the tests sends a real request with your ChatGPT login, so sign in to the ChatGPT app before running them.
+- [docs/conventions.md](docs/conventions.md): how the code is written. Read it before you write code. It is not tied to minihax, so other projects can use it too.
+- [docs/literate.md](docs/literate.md): how literate files (marked `// STYLE: Literate` under their license line) and their essay pages are written. Read it before you change one. Also not tied to minihax.
+- [docs/reasoning.md](docs/reasoning.md): reasoning effort, reasoning items and their summaries, and token counts, with experiments to try. Read it when you want to see what a reasoning model does inside the loop.
+- [AGENTS.md](AGENTS.md): the same list, for a coding agent working on minihax.
 
 ## License
 
