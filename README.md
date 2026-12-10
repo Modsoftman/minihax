@@ -200,6 +200,9 @@ The documents, and when to read each:
 - [docs/reasoning.md](docs/reasoning.md): reasoning effort, reasoning items and their summaries, and token counts, with experiments to try. Read it when you want to see what a reasoning model does inside the loop.
 - [AGENTS.md](AGENTS.md): the same list, for a coding agent working on minihax.
 
+## Contributions
+Pull requests are not currently being accepted. Bug reports and suggestions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
 ## License
 
 MIT. Copyright (c) 2026 David Penny. minihax is derived from hax, copyright (c) 2026 Oleksandr Chekhovskyi. See `LICENSE`.
