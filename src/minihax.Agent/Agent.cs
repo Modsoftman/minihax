@@ -256,7 +256,7 @@ public class Agent: IDisposable {
         // 2. Define the available tools and their schemas. Each of minihax's own tools is a
         //    class of its own in the Tools folder, and the toolbox finds them all; then come
         //    the MCP servers' tools. The toolbox runs any of them by name in step 6.
-    //    [see Toolbox.cs]
+        //    [see Toolbox.cs]
         toolbox = new Toolbox(log, McpServers.Tools);
     }
 
