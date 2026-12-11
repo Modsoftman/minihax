@@ -1,5 +1,5 @@
 // Light syntax highlighting for the code boxes of the literate documents
-// (docs/literate.md): keywords bold, strings in the accent, end-of-line comments grey.
+// (docs/literate-conventions.md): keywords bold, strings in the accent, end-of-line comments grey.
 // Also opens the [see Other.cs] links in the text, and links to other sites, in a new tab, so
 // the reader keeps their place.
 for (const a of document.querySelectorAll("a[href]"))

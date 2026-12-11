@@ -33,7 +33,7 @@ There are two test projects. Run both with `dotnet test` from the top-level fold
 
 ## Conventions
 
-How the code is written, from principles to brace placement, is in [conventions.md](conventions.md), and how literate files and their documents are written is in [literate.md](literate.md). Both are written to be used in other projects too, so the rules of minihax's own are here:
+How the code is written, from principles to brace placement, is in [conventions.md](conventions.md), and how literate files and their documents are written is in [literate-conventions.md](literate-conventions.md). Both are written to be used in other projects too, so the rules of minihax's own are here:
 
 - minihax is for teaching, so clarity matters more than features. Don't add retries, abstractions or extra files unless the change is the point of the lesson. Comments are written for a reader learning how agents work.
 - Agent logic goes in `minihax.Agent`, and UI code goes in `minihax.GUI`. Keep the library free of Windows-only packages, and keep it targeting plain `net10.0`.

@@ -105,7 +105,7 @@ The **Model** menu chooses the model, from the list the endpoint offers, and the
 
 ## Read it as essays
 
-Some of minihax's source files are written in the style of Donald Knuth's literate programming: each is meant to be read from top to bottom, as an explanation of what it does and why, with the code where the explanation needs it. You can tell one by its second line, `// STYLE: Literate`. Each is also set out (with some extra AI judgment) as an essay on a web page of its own, with diagrams. All the code is on the page, so reading the file or the page gives you the same story; the page adds pictures. [docs/literate.md](docs/literate.md) says how they are written.
+Some of minihax's source files are written in the style of Donald Knuth's literate programming: each is meant to be read from top to bottom, as an explanation of what it does and why, with the code where the explanation needs it. You can tell one by its second line, `// STYLE: Literate`. Each is also set out (with some extra AI judgment) as an essay on a web page of its own, with diagrams. All the code is on the page, so reading the file or the page gives you the same story; the page adds pictures. [docs/literate-conventions.md](docs/literate-conventions.md) says how they are written.
 
 [The literate index](https://modsoftman.github.io/minihax/docs/literate/index.html) lists them, folder by folder. Start with [Agent.cs](https://modsoftman.github.io/minihax/docs/literate/src/minihax.Agent/Agent.cs.html), the agent loop itself: the most important class to understand, and the one the others serve. Its page links to the pages of the files it uses, at the places it uses them.
 
@@ -196,7 +196,7 @@ The documents, and when to read each:
 - [docs/architecture.md](docs/architecture.md): how minihax works, the nine-step agent loop and how each step maps to hax. Read it first to understand the code.
 - [docs/working-on-minihax.md](docs/working-on-minihax.md): building, debugging and the tests (`dotnet test`), and minihax's own rules. Read it before you change anything. One of the tests sends a real request with your ChatGPT login, so sign in to the ChatGPT app before running them.
 - [docs/conventions.md](docs/conventions.md): how the code is written. Read it before you write code. It is not tied to minihax, so other projects can use it too.
-- [docs/literate.md](docs/literate.md): how literate files (marked `// STYLE: Literate` under their license line) and their essay pages are written. Read it before you change one. Also not tied to minihax.
+- [docs/literate-conventions.md](docs/literate-conventions.md): how literate files (marked `// STYLE: Literate` under their license line) and their essay pages are written. Read it before you change one. Also not tied to minihax.
 - [docs/reasoning.md](docs/reasoning.md): reasoning effort, reasoning items and their summaries, and token counts, with experiments to try. Read it when you want to see what a reasoning model does inside the loop.
 - [AGENTS.md](AGENTS.md): the same list, for a coding agent working on minihax.
 

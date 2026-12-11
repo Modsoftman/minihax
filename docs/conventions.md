@@ -1,6 +1,6 @@
 # Conventions
 
-How code is written in a project that adopts these conventions. They are not tied to one project: a project keeps its own rules, such as which code goes in which project and which folders must follow the stricter rules below, in a document of its own, which its `AGENTS.md` names. Follow both for every change. [literate.md](literate.md) goes with this document, for files written in the literate style.
+How code is written in a project that adopts these conventions. They are not tied to one project: a project keeps its own rules, such as which code goes in which project and which folders must follow the stricter rules below, in a document of its own, which its `AGENTS.md` names. Follow both for every change. [literate-conventions.md](literate-conventions.md) goes with this document, for files written in the literate style.
 
 ## Principles
 
@@ -12,7 +12,7 @@ How code is written in a project that adopts these conventions. They are not tie
 
 - `ImplicitUsings` and `Nullable` are disabled on purpose. Write explicit `using` lines and don't add nullable annotations.
 - Types go in the global namespace, with no `namespace` line. In a small app that is not a library others build on, a namespace would only be one more thing between the reader and the code. `.editorconfig` turns off the warning (CA1050) about it.
-- Every source file starts with an SPDX license line, such as `// SPDX-License-Identifier: MIT`. A literate file has `// STYLE: Literate` on the next line (see [Literate files](#literate-files) and [literate.md](literate.md)).
+- Every source file starts with an SPDX license line, such as `// SPDX-License-Identifier: MIT`. A literate file has `// STYLE: Literate` on the next line (see [Literate files](#literate-files) and [literate-conventions.md](literate-conventions.md)).
 - Indent with 4 spaces.
 - An opening brace goes on the same line as what it opens, whether a type, a method, a statement or an initializer, as in `void Clear() {`. `else`, `catch` and `finally` follow the closing brace: `} else {`.
 - Write `if(`, `for(`, `foreach(`, `while(`, `using(` and `catch(` with no space before the parenthesis.
@@ -56,7 +56,7 @@ A literate file is written to be read from top to bottom as an explanation, in t
 // STYLE: Literate
 ```
 
-How a literate file is written, and how its document is written, laid out and kept in step, is in [literate.md](literate.md).
+How a literate file is written, and how its document is written, laid out and kept in step, is in [literate-conventions.md](literate-conventions.md).
 
 ## Files
 
