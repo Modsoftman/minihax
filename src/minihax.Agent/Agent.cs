@@ -235,9 +235,7 @@ public class Agent: IDisposable {
         // null. Then ~/.minihax is made sure of, with a default mcp.json if it has none, so that
         // even a first run has the default servers.
         Stats = new UsageTotals();
-
         Settings = new ModelSettings(log, codex);
-
         MinihaxHome.EnsureCreated(log);
 
         // Connect to the MCP servers before steps 1 and 2, because both need them: their
@@ -268,9 +266,9 @@ public class Agent: IDisposable {
     // saved during the conversation.
     //
     void StartConversation() {
-        context = new JsonArray();
-        places = new List<ItemPlace>();
-        conversationId = Guid.NewGuid().ToString();
+        context         = new JsonArray();
+        places          = new List<ItemPlace>();
+        conversationId  = Guid.NewGuid().ToString();
         Memories.StartConversation(conversationId);
         Stats.Clear();
         BuildSystemPrompt(); // step 1
@@ -341,7 +339,8 @@ public class Agent: IDisposable {
             // 4. Submit the system prompt, the tools and the entire context: all of it, every
             //    time, because the model has no other way to know what came before. And
             // 5. receive the response, pieced together from the stream.
-            JsonNode response = Submit(BuildRequest(), requestNumber, out double seconds);
+            string request = BuildRequest();
+            JsonNode response = Submit(request, requestNumber, out double seconds);
 
             // 5. Process the response. Its "output" array holds the items the model produced:
             //    "reasoning", "message" (text) and "function_call" (tool requests).
