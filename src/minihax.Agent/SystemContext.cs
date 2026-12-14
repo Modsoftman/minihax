@@ -68,7 +68,9 @@ public record PromptPart(string Name, string Source, string Text);
 //   IsAvailable(name)        Whether a part can be included now.
 //   Offers(tool)             Whether requests offer a tool, which depends on its part.
 //   Include(name, on, ...)   Puts a part in every request, or leaves it out.
-//   Build(conversationId)    Step 1: makes the included parts of the system prompt.
+//   OmitModelGuidanceIfUnavailable()
+//                            Leaves out Model guidance after a switch to a model with none.
+//   Build()                  Step 1: makes the included parts of the system prompt.
 //
 public class SystemContext {
     // The seven parts: five that can be in the system prompt, MCP Tools, then the tool
@@ -206,57 +208,50 @@ public class SystemContext {
     }
 
 
-    // BUILD
-    // 1. Makes the parts of the system prompt, in order: guidance (Fixed or Model), facts
-    //    about this machine, ./AGENTS.md if there is one, the memory index (Memories.cs), then
-    //    what the MCP servers asked the model to know, if any did. Each is logged, or logged
-    //    as omitted. "conversationId" is the conversation the memory tools save in. Returns
-    //    only the included parts. Throws if AGENTS.md cannot be read. (A memory index that
-    //    cannot be read is reported in the Memory part instead.)
+    // OMIT MODEL GUIDANCE IF UNAVAILABLE
+    // Model guidance can stop being available while it is included: after a switch to a model
+    // the catalog has none for. It is then left out, and the log says so. Nothing takes its
+    // place, and it is not included again by itself. The agent calls this after a switch.
     //
-    public List<PromptPart> Build(string conversationId) {
-        FallBackToFixedGuidance();
+    public void OmitModelGuidanceIfUnavailable() {
+        if(!IsIncluded(ModelGuidance) || IsAvailable(ModelGuidance)) return;
+        omittedParts.Add(ModelGuidance);
+        log($"1. Model guidance omitted: the model catalog has none for {settings.Model}");
+    }
 
-        // Every part that exists is made, included or not, so that the log can account for
-        // each. The parts left out are removed at the end.
+
+    // BUILD
+    // 1. Makes the included parts of the system prompt, in order: guidance (Fixed or Model),
+    //    facts about this machine, ./AGENTS.md if there is one, the memory index (Memories.cs),
+    //    then what the MCP servers asked the model to know, if any did. A part left out is not
+    //    made at all. Each is logged, or logged as omitted. Returns the parts. Throws if
+    //    AGENTS.md is included but cannot be read. (A memory index that cannot be read is
+    //    reported in the Memory part instead.)
+    //
+    public List<PromptPart> Build() {
         var parts = new List<PromptPart>();
-        parts.Add(new PromptPart(FixedGuidance, "the FixedGuidanceText constant in " +
-                                 "SystemContext.cs", FixedGuidanceText));
-
-        if(IsAvailable(ModelGuidance)) {
+        if(IsIncluded(FixedGuidance)) {
+            parts.Add(new PromptPart(FixedGuidance, "the FixedGuidanceText constant in " +
+                                     "SystemContext.cs", FixedGuidanceText));
+        }
+        if(IsIncluded(ModelGuidance)) {
             parts.Add(new PromptPart(ModelGuidance,
                 $"base_instructions in the model catalog's entry for {settings.Model}",
                 settings.ModelInfo.BaseInstructions));
         }
 
-        parts.Add(MakeEnvironment());
+        if(IsIncluded(EnvironmentPart)) parts.Add(MakeEnvironment());
 
-        if(File.Exists(AgentsMd)) parts.Add(MakeProjectContext());
+        if(IsIncluded(ProjectContext) && File.Exists(AgentsMd)) parts.Add(MakeProjectContext());
 
-        // Built even when it is left out, because it also tells the memory tools which
-        // conversation they save in.
-        parts.Add(Memories.PromptPart(conversationId));
+        if(IsIncluded(MemoryPart)) parts.Add(Memories.PromptPart());
 
-        if(mcpServers.Instructions is not null) parts.Add(MakeMcpInstructions());
+        if(IsIncluded(McpToolsPart) && mcpServers.AnyGaveInstructions) {
+            parts.Add(MakeMcpInstructions());
+        }
 
         LogParts(parts);
-        parts.RemoveAll(part => !IsIncluded(part.Name));
-
         return parts;
-    }
-
-
-    // FALL BACK TO FIXED GUIDANCE
-    // 1. Model guidance can stop being available while it is included: after a switch to a
-    //    model the catalog has none for, or a new catalog. Fixed guidance then takes its
-    //    place, and the log says so. It does not switch back by itself.
-    //
-    void FallBackToFixedGuidance() {
-        if(!IsIncluded(ModelGuidance) || IsAvailable(ModelGuidance)) return;
-        omittedParts.Add(ModelGuidance);
-        omittedParts.Remove(FixedGuidance);
-        log($"1. Model guidance unavailable: the model catalog has none for " +
-            $"{settings.Model}, so Fixed guidance is used");
     }
 
 
@@ -303,11 +298,11 @@ public class SystemContext {
 
 
     // LOG PARTS
-    // 1. Logs each of "parts" that is included, with its text as the detail; then each part
-    //    that was left out, and each included part that has nothing to hold.
+    // 1. Logs each of "parts", all of them included, with its text as the detail; then each
+    //    part that was left out, and each included part that has nothing to hold.
     //
     void LogParts(List<PromptPart> parts) {
-        foreach(PromptPart part in parts.Where(part => IsIncluded(part.Name))) {
+        foreach(PromptPart part in parts) {
             log($"1. System prompt part: {part.Name}, from {part.Source} " +
                 $"({part.Text.Length:N0} chars)", part.Text);
         }

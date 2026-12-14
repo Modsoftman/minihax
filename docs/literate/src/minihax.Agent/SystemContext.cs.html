@@ -66,7 +66,7 @@
 </figure>
 
 <nav class="toc" aria-label="Sections">
-<a href="#essay">What the model is told</a><a href="#usings">Usings</a><a href="#prompt-part">PromptPart</a><a href="#class">The class</a><a href="#fields">Fields</a><a href="#constructor">Constructor</a><a href="#is-included">IsIncluded</a><a href="#is-available">IsAvailable</a><a href="#offers">Offers</a><a href="#include">Include</a><a href="#build">Build</a><a href="#fall-back">FallBackToFixedGuidance</a><a href="#make-environment">MakeEnvironment</a><a href="#make-project-context">MakeProjectContext</a><a href="#make-mcp-instructions">MakeMcpInstructions</a><a href="#log-parts">LogParts</a>
+<a href="#essay">What the model is told</a><a href="#usings">Usings</a><a href="#prompt-part">PromptPart</a><a href="#class">The class</a><a href="#fields">Fields</a><a href="#constructor">Constructor</a><a href="#is-included">IsIncluded</a><a href="#is-available">IsAvailable</a><a href="#offers">Offers</a><a href="#include">Include</a><a href="#omit-model-guidance">OmitModelGuidanceIfUnavailable</a><a href="#build">Build</a><a href="#make-environment">MakeEnvironment</a><a href="#make-project-context">MakeProjectContext</a><a href="#make-mcp-instructions">MakeMcpInstructions</a><a href="#log-parts">LogParts</a>
 </nav>
 
 <h2 id="essay">What the model is told</h2>
@@ -108,15 +108,16 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 <tr><td>IsAvailable(name)</td><td>Whether a part can be included now.</td></tr>
 <tr><td>Offers(tool)</td><td>Whether requests offer a tool, which depends on its part.</td></tr>
 <tr><td>Include(name, on, …)</td><td>Puts a part in every request, or leaves it out.</td></tr>
-<tr><td>Build(conversationId)</td><td>Step 1: makes the included parts of the system prompt.</td></tr>
+<tr><td>OmitModelGuidanceIfUnavailable()</td><td>Leaves out Model guidance after a switch to a model with none.</td></tr>
+<tr><td>Build()</td><td>Step 1: makes the included parts of the system prompt.</td></tr>
 </table>
-<pre class="code" data-lines="59-73"><code>public class SystemContext {</code></pre>
+<pre class="code" data-lines="59-75"><code>public class SystemContext {</code></pre>
 
 <h2 id="fields">What the system context holds</h2>
 <h3>The seven names</h3>
 <p>The seven parts: five that can be in the system prompt, MCP Tools, then the tool definitions of step <span class="step">2</span>. MCP Tools is everything from the MCP servers: their instructions, a part of the system prompt, and their tools' definitions. Local Tools is minihax's own tools but for the memory tools, which go with Memory.</p>
 <p>Fixed guidance is minihax's own (<code>FixedGuidanceText</code>); Model guidance is the guidance the catalog gives for the current model, written for the codex CLI. At most one of the two is included. Model guidance starts left out, and needs a model the catalog has guidance for (<code>IsAvailable</code>).</p>
-<pre class="code" data-lines="74-93"><code>    public const string FixedGuidance = "Fixed guidance";
+<pre class="code" data-lines="76-95"><code>    public const string FixedGuidance = "Fixed guidance";
     public const string ModelGuidance = "Model guidance";
     public const string EnvironmentPart = "Environment";
     public const string ProjectContext = "Project Context";
@@ -130,7 +131,7 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 
 <h3>minihax's own guidance</h3>
 <p>Adapted from hax's <code>DEFAULT_SYSTEM_PROMPT</code> (<code>src/agent_core.c</code>), keeping only what fits a read-only agent. The other parts come after it. Each paragraph is wrapped to fit the source width; the model reads a line break inside a paragraph as a space. Notice how little it says: the model already knows how to code, so the guidance only says what kind of assistant to be.</p>
-<pre class="code" data-lines="94-113"><code>    const string FixedGuidanceText = """
+<pre class="code" data-lines="96-115"><code>    const string FixedGuidanceText = """
         You are minihax, a minimalist coding assistant running as a desktop app on the user's
         computer. You can list folders, find files by name, search their contents and read
         them, but you cannot edit files or run commands.
@@ -147,11 +148,11 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 
 <h3>Where the project's rules are</h3>
 <p>Files in the project are named relative to the working directory, which Environment gives in full, so that the prompt's lines stay short.</p>
-<pre class="code" data-lines="114-117"><code>    const string AgentsMd = "./AGENTS.md";</code></pre>
+<pre class="code" data-lines="116-119"><code>    const string AgentsMd = "./AGENTS.md";</code></pre>
 
 <h3>What the parts are made from</h3>
 <p>What the parts are made from, kept by the constructor. And the names of the parts left out of every request: at the start only Model guidance, since Fixed guidance is in.</p>
-<pre class="code" data-lines="118-125"><code>    readonly Logger log; // the agent's log callback
+<pre class="code" data-lines="120-127"><code>    readonly Logger log; // the agent's log callback
     readonly ModelSettings settings; // the model, which Environment names, and its guidance
     readonly McpServerConnections mcpServers; // whose instructions are the MCP Tools part
     readonly string publicIp; // as the internet sees this machine (PublicIp.cs)
@@ -159,7 +160,7 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 
 <h2 id="constructor">Constructor: one web request, once<span class="sig">public SystemContext(Logger log, ModelSettings settings, McpServerConnections mcpServers, HttpMessageHandler httpHandler)</span></h2>
 <p>Keep <code>log</code>, <code>settings</code>, the model the Environment part names, and <code>mcpServers</code>, whose instructions are the MCP Tools part. Then find this machine's public IP address, for the Environment part, by asking a web service. That is done once, here, not each time the prompt is built, since it means a web request. <code>httpHandler</code> is for tests, as in <code>Agent</code>. An address that cannot be found is only logged, so this does not throw for it.</p>
-<pre class="code" data-lines="126-141"><code>    public SystemContext(Logger log, ModelSettings settings,
+<pre class="code" data-lines="128-143"><code>    public SystemContext(Logger log, ModelSettings settings,
                          McpServerConnections mcpServers, HttpMessageHandler httpHandler) {
         this.log = log;
         this.settings = settings;
@@ -169,16 +170,16 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 
 <h2 id="is-included">IsIncluded: not left out<span class="sig">public bool IsIncluded(string name)</span></h2>
 <p>Return whether the part <code>name</code> is in every request: whether it is not among the parts left out.</p>
-<pre class="code" data-lines="142-148"><code>    public bool IsIncluded(string name) => !omittedParts.Contains(name);</code></pre>
+<pre class="code" data-lines="144-150"><code>    public bool IsIncluded(string name) => !omittedParts.Contains(name);</code></pre>
 
 <h2 id="is-available">IsAvailable: only one part can be missing<span class="sig">public bool IsAvailable(string name)</span></h2>
 <p>Return whether the part <code>name</code> can be included now. Only Model guidance can be unavailable: when there is no catalog, or it has no guidance for the current model.</p>
-<pre class="code" data-lines="149-156"><code>    public bool IsAvailable(string name) =>
+<pre class="code" data-lines="151-158"><code>    public bool IsAvailable(string name) =>
         name != ModelGuidance || settings.ModelInfo?.BaseInstructions is not null;</code></pre>
 
 <h2 id="offers">Offers: tools go with their part<span class="sig">public bool Offers(Tool tool)</span></h2>
 <p>Return whether requests offer <code>tool</code>: an MCP server's while MCP Tools is included, a memory tool while Memory is, and minihax's other tools while Local Tools is. The memory tools go with the Memory part, which says how to use them and holds the index they keep; offering one without the other would make no sense. Step <span class="step">2</span>and every request ask this of each tool, through the toolbox.</p>
-<pre class="code" data-lines="157-169"><code>    public bool Offers(Tool tool) =>
+<pre class="code" data-lines="159-171"><code>    public bool Offers(Tool tool) =>
         IsIncluded(tool is McpTool ? McpToolsPart
                    : tool is MemoryTool ? MemoryPart
                    : ToolDefinitionsPart);</code></pre>
@@ -186,7 +187,7 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 <h2 id="include">Include: between conversations only<span class="sig">public bool Include(string name, bool included, bool duringConversation)</span></h2>
 <p>Put <code>name</code>, one of <code>PartNames</code>, in every request if <code>included</code> is true, or leave it out. Including one guidance part leaves the other out. <code>duringConversation</code>, which the agent says, is true if a conversation has started. It returns false if the part was already so, and true if it changed. It throws if there is no such part, if it would change during a conversation, or if it is Model guidance and the model has none.</p>
 <p>First the reasons to refuse, in order. Asking for what is already so is not one of them: it changes nothing, so it is allowed even during a conversation.</p>
-<pre class="code" data-lines="170-191"><code>    public bool Include(string name, bool included, bool duringConversation) {
+<pre class="code" data-lines="172-193"><code>    public bool Include(string name, bool included, bool duringConversation) {
         if(!PartNames.Contains(name)) throw new ArgumentException(
                 $"There is no part called {name}.");
 
@@ -203,7 +204,7 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 <tr><td>include Model guidance</td><td>Model guidance in, Fixed guidance out.</td></tr>
 <tr><td>leave out either</td><td>That one out; the other as it was.</td></tr>
 </table>
-<pre class="code" data-lines="192-206"><code>        if(!included) {
+<pre class="code" data-lines="194-208"><code>        if(!included) {
             omittedParts.Add(name);
         } else {
             omittedParts.Remove(name);
@@ -216,48 +217,45 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
         return true;
     }</code></pre>
 
-<h2 id="build">Build: step 1, part by part<span class="sig">public List&lt;PromptPart&gt; Build(string conversationId)</span></h2>
-<p><span class="step">1</span>Make the parts of the system prompt, in order: guidance (Fixed or Model), facts about this machine, <code>./AGENTS.md</code> if there is one, the memory index (<code>Memories.cs</code>), then what the MCP servers asked the model to know, if any did. Each is logged, or logged as omitted. <code>conversationId</code> is the conversation the memory tools save in. It returns only the included parts. It throws if <code>AGENTS.md</code> cannot be read. (A memory index that cannot be read is reported in the Memory part instead.)</p>
-<pre class="code" data-lines="207-218"><code>    public List&lt;PromptPart> Build(string conversationId) {
-        FallBackToFixedGuidance();</code></pre>
-<p>Every part that exists is made, included or not, so that the log can account for each. The parts left out are removed at the end.</p>
-<pre class="code" data-lines="219-234"><code>        var parts = new List&lt;PromptPart>();
-        parts.Add(new PromptPart(FixedGuidance, "the FixedGuidanceText constant in " +
-                                 "SystemContext.cs", FixedGuidanceText));
+<h2 id="omit-model-guidance">OmitModelGuidanceIfUnavailable: nothing in its place<span class="sig">public void OmitModelGuidanceIfUnavailable()</span></h2>
+<p>Model guidance can stop being available while it is included: after a switch to a model the catalog has none for. It is then left out, and the log says so. Nothing takes its place, and it is not included again by itself. The agent calls this after a switch.</p>
+<pre class="code" data-lines="209-220"><code>    public void OmitModelGuidanceIfUnavailable() {
+        if(!IsIncluded(ModelGuidance) || IsAvailable(ModelGuidance)) return;
+        omittedParts.Add(ModelGuidance);
+        log($"1. Model guidance omitted: the model catalog has none for {settings.Model}");
+    }</code></pre>
 
-        if(IsAvailable(ModelGuidance)) {
+<h2 id="build">Build: step 1, part by part<span class="sig">public List&lt;PromptPart&gt; Build()</span></h2>
+<p><span class="step">1</span>Make the included parts of the system prompt, in order: guidance (Fixed or Model), facts about this machine, <code>./AGENTS.md</code> if there is one, the memory index (<code>Memories.cs</code>), then what the MCP servers asked the model to know, if any did. A part left out is not made at all. Each is logged, or logged as omitted. It returns the parts. It throws if <code>AGENTS.md</code> is included but cannot be read. (A memory index that cannot be read is reported in the Memory part instead.)</p>
+<pre class="code" data-lines="221-255"><code>    public List&lt;PromptPart> Build() {
+        var parts = new List&lt;PromptPart>();
+        if(IsIncluded(FixedGuidance)) {
+            parts.Add(new PromptPart(FixedGuidance, "the FixedGuidanceText constant in " +
+                                     "SystemContext.cs", FixedGuidanceText));
+        }
+        if(IsIncluded(ModelGuidance)) {
             parts.Add(new PromptPart(ModelGuidance,
                 $"base_instructions in the model catalog's entry for {settings.Model}",
                 settings.ModelInfo.BaseInstructions));
         }
 
-        parts.Add(MakeEnvironment());
+        if(IsIncluded(EnvironmentPart)) parts.Add(MakeEnvironment());
 
-        if(File.Exists(AgentsMd)) parts.Add(MakeProjectContext());</code></pre>
-<p>The Memory part is built even when it is left out, because it also tells the memory tools which conversation they save in.</p>
-<pre class="code" data-lines="235-246"><code>        parts.Add(Memories.PromptPart(conversationId));
+        if(IsIncluded(ProjectContext) &amp;&amp; File.Exists(AgentsMd)) parts.Add(MakeProjectContext());
 
-        if(mcpServers.Instructions is not null) parts.Add(MakeMcpInstructions());
+        if(IsIncluded(MemoryPart)) parts.Add(Memories.PromptPart());
+
+        if(IsIncluded(McpToolsPart) &amp;&amp; mcpServers.AnyGaveInstructions) {
+            parts.Add(MakeMcpInstructions());
+        }
 
         LogParts(parts);
-        parts.RemoveAll(part => !IsIncluded(part.Name));
-
         return parts;
-    }</code></pre>
-
-<h2 id="fall-back">FallBackToFixedGuidance: never no guidance by accident<span class="sig">void FallBackToFixedGuidance()</span></h2>
-<p><span class="step">1</span>Model guidance can stop being available while it is included: after a switch to a model the catalog has none for, or a new catalog. Fixed guidance then takes its place, and the log says so. It does not switch back by itself.</p>
-<pre class="code" data-lines="247-260"><code>    void FallBackToFixedGuidance() {
-        if(!IsIncluded(ModelGuidance) || IsAvailable(ModelGuidance)) return;
-        omittedParts.Add(ModelGuidance);
-        omittedParts.Remove(FixedGuidance);
-        log($"1. Model guidance unavailable: the model catalog has none for " +
-            $"{settings.Model}, so Fixed guidance is used");
     }</code></pre>
 
 <h2 id="make-environment">MakeEnvironment: what the model cannot find out<span class="sig">PromptPart MakeEnvironment()</span></h2>
 <p>Return the Environment part: facts about this machine that the model cannot find with its tools, such as the working directory and the model's own name. A model knows a great deal, but not which machine it runs on, or even which model it is, unless it is told.</p>
-<pre class="code" data-lines="261-275"><code>    PromptPart MakeEnvironment() =>
+<pre class="code" data-lines="256-270"><code>    PromptPart MakeEnvironment() =>
         new PromptPart(EnvironmentPart, "this machine, read when the prompt is built",
             "# Environment\n\n" +
             "- Harness: minihax by Dave Penny\n" +
@@ -268,7 +266,7 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 
 <h2 id="make-project-context">MakeProjectContext: the project's own rules<span class="sig">static PromptPart MakeProjectContext()</span></h2>
 <p>Return the Project Context part: the whole of <code>./AGENTS.md</code>. Coding models tend to open <code>AGENTS.md</code> first, so it says it is already here in full. It throws if the file cannot be read.</p>
-<pre class="code" data-lines="276-289"><code>    static PromptPart MakeProjectContext() =>
+<pre class="code" data-lines="271-284"><code>    static PromptPart MakeProjectContext() =>
         new PromptPart(ProjectContext, AgentsMd,
             "# Project Context\n\n" +
             $"The full text of {AgentsMd} is included below, so there is no need to read " +
@@ -278,7 +276,7 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
 
 <h2 id="make-mcp-instructions">MakeMcpInstructions: words from the servers<span class="sig">PromptPart MakeMcpInstructions()</span></h2>
 <p>Return the MCP Tools part: the instructions the MCP servers gave. A server's instructions are text it wrote, which goes to the model unchecked, as its tools' descriptions do. Claude Code does the same.</p>
-<pre class="code" data-lines="290-302"><code>    PromptPart MakeMcpInstructions() =>
+<pre class="code" data-lines="285-297"><code>    PromptPart MakeMcpInstructions() =>
         new PromptPart(McpToolsPart, "replies from MCP servers",
             "# MCP Server Instructions\n\n" +
             "Tools named mcp__&lt;server>__&lt;tool> belong to MCP servers. These servers gave " +
@@ -286,14 +284,14 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
             mcpServers.Instructions);</code></pre>
 
 <h2 id="log-parts">LogParts: accounting for every part<span class="sig">void LogParts(List&lt;PromptPart&gt; parts)</span></h2>
-<p><span class="step">1</span>Log each of <code>parts</code> that is included, with its text as the detail; then each part that was left out, and each included part that has nothing to hold.</p>
-<pre class="code" data-lines="303-313"><code>    void LogParts(List&lt;PromptPart> parts) {
-        foreach(PromptPart part in parts.Where(part => IsIncluded(part.Name))) {
+<p><span class="step">1</span>Log each of <code>parts</code>, all of them included, with its text as the detail; then each part that was left out, and each included part that has nothing to hold.</p>
+<pre class="code" data-lines="298-308"><code>    void LogParts(List&lt;PromptPart> parts) {
+        foreach(PromptPart part in parts) {
             log($"1. System prompt part: {part.Name}, from {part.Source} " +
                 $"({part.Text.Length:N0} chars)", part.Text);
         }</code></pre>
 <p>A guidance part left out because the other one is in is not worth a line of its own. Local Tools is not a part of the system prompt, so it has no line here either.</p>
-<pre class="code" data-lines="314-327"><code>        bool otherGuidance(string name) =>
+<pre class="code" data-lines="309-322"><code>        bool otherGuidance(string name) =>
             name == FixedGuidance ?
                 IsIncluded(ModelGuidance) :
                 (name==ModelGuidance &amp;&amp; IsIncluded(FixedGuidance));
@@ -304,7 +302,7 @@ using System.Runtime.InteropServices; // RuntimeInformation, for the operating s
             log($"1. System prompt part omitted: {name}, as the system context asks");
         }</code></pre>
 <p>A part that is included but could not be made, because there was nothing to make it from, is logged too, so that its absence is not a mystery. With that, the class, and the file, are complete.</p>
-<pre class="code" data-lines="328-338"><code>        bool built(string name) => parts.Any(part => part.Name == name);
+<pre class="code" data-lines="323-333"><code>        bool built(string name) => parts.Any(part => part.Name == name);
         if(IsIncluded(ProjectContext) &amp;&amp; !built(ProjectContext)) {
             log($"1. No Project Context part: there is no {AgentsMd}");
         }

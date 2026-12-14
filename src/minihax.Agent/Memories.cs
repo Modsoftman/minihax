@@ -72,9 +72,9 @@ public static class Memories {
 
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false); // no byte order mark
 
-    // The conversation that saved memories are written in, as originSessionId. PromptPart sets
-    // it when step 1 builds the prompt for a conversation. It is static because the tools that
-    // read it are created by reflection, with no arguments to pass it in.
+    // The conversation that saved memories are written in, as originSessionId. The agent sets
+    // it with StartConversation whenever a conversation starts. It is static because the tools
+    // that read it are created by reflection, with no arguments to pass it in.
     public static string SessionId { get; private set; } = "";
 
     // The memory folder, in minihax's own folder rather than the project's, so one memory
@@ -130,15 +130,22 @@ public static class Memories {
         """;
 
 
+    // START CONVERSATION
+    // Records "conversationId", the id of the conversation that has just started, so that
+    // the memories saved from now on name it as their originSessionId. The agent calls this
+    // each time it starts a conversation.
+    //
+    public static void StartConversation(string conversationId) {
+        SessionId = conversationId;
+    }
+
+
     // PROMPT PART
     // 1. Returns the Memory part of the system prompt (a PromptPart, hence the name): the
     //    guidance above, then the index as it is on disk now, or a note that there is none.
-    //    Step 1 calls this once per conversation and passes "sessionId", that conversation's
-    //    id, which saved memories record. It never throws: an index that cannot be read is
-    //    reported in the part.
+    //    It never throws: an index that cannot be read is reported in the part.
     //
-    public static PromptPart PromptPart(string sessionId) {
-        SessionId = sessionId;
+    public static PromptPart PromptPart() {
         string text = "# Memory\n\n" + Guidance + "\n\n";
         string source;
         try {

@@ -398,8 +398,8 @@ public class AgentLoopTests {
 
     // Model guidance is the catalog's base_instructions for the model, in place of Fixed
     // guidance: including either guidance part leaves the other out, and both can be out.
-    // Without a catalog, or for a model with no guidance, it cannot be included, and a
-    // switch to such a model goes back to Fixed guidance.
+    // Without a catalog, or for a model with no guidance, it cannot be included; a switch to
+    // such a model leaves it out, with nothing in its place.
     [Fact]
     public void ModelGuidance_ReplacesFixedGuidance_WhenTheModelHasSome() {
         using var t = new TestSetup();
@@ -436,10 +436,11 @@ public class AgentLoopTests {
         agent.SetModel("gpt-hidden");
         Assert.False(agent.SystemContext.IsAvailable(SystemContext.ModelGuidance));
         Assert.False(agent.SystemContext.IsIncluded(SystemContext.ModelGuidance));
-        Assert.True(agent.SystemContext.IsIncluded(SystemContext.FixedGuidance));
-        Assert.Equal(SystemContext.FixedGuidance, agent.InstructionParts[0].Name);
+        Assert.False(agent.SystemContext.IsIncluded(SystemContext.FixedGuidance));
+        Assert.DoesNotContain(agent.InstructionParts, part =>
+            part.Name == SystemContext.FixedGuidance || part.Name == SystemContext.ModelGuidance);
         Assert.Contains(t.Log, entry =>
-            entry.Summary.StartsWith("1. Model guidance unavailable") &&
+            entry.Summary.StartsWith("1. Model guidance omitted") &&
             entry.Summary.Contains("gpt-hidden"));
     }
 

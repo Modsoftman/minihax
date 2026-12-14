@@ -264,12 +264,14 @@ public class Agent: IDisposable {
     // START CONVERSATION
     // Starts a conversation: empty, with a new id and no requests counted, and with step 1 run
     // so that it sees the memory index as it is now. The constructor starts the first one;
-    // Clear each one after.
+    // Clear each one after. The memory is told the new id, which it records in each memory
+    // saved during the conversation.
     //
     void StartConversation() {
         context = new JsonArray();
         places = new List<ItemPlace>();
         conversationId = Guid.NewGuid().ToString();
+        Memories.StartConversation(conversationId);
         Stats.Clear();
         BuildSystemPrompt(); // step 1
     }
@@ -299,7 +301,7 @@ public class Agent: IDisposable {
     //    and by IncludePart.
     //
     void BuildSystemPrompt() {
-        InstructionParts = SystemContext.Build(conversationId);
+        InstructionParts = SystemContext.Build();
         string prompt = Instructions;
         log($"1. System prompt built from {InstructionParts.Count} parts, joined by blank " +
             $"lines ({prompt.Length:N0} chars)", prompt);
@@ -645,8 +647,9 @@ public class Agent: IDisposable {
     // Switch to the model "id". Only between conversations: a conversation's encrypted
     // reasoning was written by its model and is re-sent with every request, and another model
     // cannot read it. Any id is accepted; the endpoint says whether it knows it on the next
-    // request. Builds the system prompt again, because it names the model. Throws if "id" is
-    // empty, or if it is a different model and a conversation has started.
+    // request. Leaves out Model guidance if the new model has none [see SystemContext.cs].
+    // Builds the system prompt again, because it names the model. Throws if "id" is empty, or
+    // if it is a different model and a conversation has started.
     //
     public void SetModel(string id) {
         id = id?.Trim() ?? "";
@@ -656,6 +659,7 @@ public class Agent: IDisposable {
                 "Changing the model starts a new conversation. Clear this one first (/clear)."
                 );
         Settings.SetModel(id);
+        SystemContext.OmitModelGuidanceIfUnavailable();
         BuildSystemPrompt();
     }
 

@@ -60,17 +60,15 @@ public class McpServerConnections: ReadOnlyCollection<McpServer>, IDisposable {
     // Every server's tools, server by server. A server that is not connected has none.
     public IEnumerable<McpTool> Tools => this.SelectMany(server => server.Tools);
 
-    // The servers' instructions for the model, each under a "## <server>" heading, or null if
-    // none gave any. Step 1 puts them in the MCP Tools part of the system prompt.
-    public string Instructions {
-        get {
-            List<string> sections = this
-                .Where(server => server.Instructions is not null)
-                .Select(server => $"## {server.Name}\n\n{server.Instructions}")
-                .ToList();
-            return sections.Count == 0 ? null : string.Join("\n\n", sections);
-        }
-    }
+    // Whether any server gave instructions for the model. Step 1 makes the MCP Tools part of
+    // the system prompt only if one did.
+    public bool AnyGaveInstructions => this.Any(server => server.Instructions is not null);
+
+    // The servers' instructions for the model, each under a "## <server>" heading, for the
+    // MCP Tools part. Empty if none gave any.
+    public string Instructions => string.Join("\n\n", this
+        .Where(server => server.Instructions is not null)
+        .Select(server => $"## {server.Name}\n\n{server.Instructions}"));
 
 
     // DISPOSE
